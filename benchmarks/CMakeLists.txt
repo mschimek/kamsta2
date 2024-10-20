@@ -12,22 +12,27 @@ if (USE_EXPLICIT_INSTANTIATION)
 else()
   set(ALGO_EDGE_INSTANTIATIONS )
 endif()
-OPTION(USE_BACKWARD_CPP "Use Backward CPP" OFF)
-if (USE_BACKWARD_CPP)
-  set(BACKWARD_ENABLE_LIST ${BACKWARD_ENABLE})
-else()
-  set(BACKWARD_ENABLE_LIST "")
-endif()
-
-add_executable(mst_benchmarks mst.cpp ${BACKWARD_ENABLE_LIST} ${ALGO_EDGE_INSTANTIATIONS})
+#OPTION(USE_BACKWARD_CPP "Use Backward CPP" OFF)
+#if (USE_BACKWARD_CPP)
+#  set(BACKWARD_ENABLE_LIST ${BACKWARD_ENABLE})
+#else()
+#  set(BACKWARD_ENABLE_LIST "")
+#endif()
+#
+#add_executable(mst_benchmarks mst.cpp ${BACKWARD_ENABLE_LIST} ${ALGO_EDGE_INSTANTIATIONS})
+add_executable(mst_benchmarks mst.cpp  ${ALGO_EDGE_INSTANTIATIONS})
 target_include_directories(mst_benchmarks PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
-
-if (USE_BACKWARD_CPP)
-  add_backward(mst_benchmarks)
-  target_include_directories(mst_benchmarks PRIVATE ${LIBDW_INCLUDE_DIR})
-  target_link_libraries(mst_benchmarks PRIVATE ${LIBDW_LIBRARY})
-endif()
+#
+#if (USE_BACKWARD_CPP)
+#  add_backward(mst_benchmarks)
+#  target_include_directories(mst_benchmarks PRIVATE ${LIBDW_INCLUDE_DIR})
+#  target_link_libraries(mst_benchmarks PRIVATE ${LIBDW_LIBRARY})
+#endif()
 
 
 target_link_libraries(mst_benchmarks PRIVATE base_target timer kadis graphs)
 configure_file(build_config.hpp.in build_config.hpp @ONLY)
+
+
+add_executable(mst_benchmark2 mst2.cpp)
+target_link_libraries(mst_benchmark2 PRIVATE base_target base_target2 timer kadis graphs Backward::Interface)

@@ -1,8 +1,43 @@
-
-cmake_minimum_required(VERSION 3.10) #not sure what we really need
+cmake_minimum_required(VERSION 3.26)
 project(HybridMST)
 
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 include(cmake_helpers/target_link_libraries_system.cmake)
+include(FetchContent)
+
+FetchContent_Declare(
+  cli11
+  GIT_REPOSITORY https://github.com/CLIUtils/CLI11.git
+  GIT_TAG v2.3.2
+  SYSTEM)
+
+FetchContent_Declare(
+  kamping
+  GIT_REPOSITORY https://github.com/kamping-site/kamping.git
+  GIT_TAG e2c5e6e
+  SYSTEM)
+
+FetchContent_Declare(
+  bakward-mpi
+  GIT_REPOSITORY https://github.com/kamping-site/bakward-mpi.git
+  GIT_TAG d53ecf1
+  SYSTEM)
+
+FetchContent_MakeAvailable(bakward-mpi)
+
+
+FetchContent_MakeAvailable(
+  kamping
+  cli11
+)
+
+
+add_library(base_target2 INTERFACE )
+target_link_libraries(base_target2 INTERFACE kamping::kamping CLI11::CLI11)
+
+
+
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_BUILD_TYPE RELEASE)
@@ -16,7 +51,6 @@ find_package(Threads REQUIRED)
 add_subdirectory(external/tlx EXCLUDE_FROM_ALL)
 add_subdirectory(external/graphs EXCLUDE_FROM_ALL)
 add_subdirectory(external/parlay EXCLUDE_FROM_ALL)
-add_subdirectory(external/backward EXCLUDE_FROM_ALL)
 
 add_library(growt INTERFACE)
 target_include_directories(growt SYSTEM INTERFACE external/growt/)
