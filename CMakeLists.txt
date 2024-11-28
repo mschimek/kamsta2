@@ -6,6 +6,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 include(cmake_helpers/target_link_libraries_system.cmake)
 include(FetchContent)
 
+
 FetchContent_Declare(
   cli11
   GIT_REPOSITORY https://github.com/CLIUtils/CLI11.git
@@ -13,10 +14,32 @@ FetchContent_Declare(
   SYSTEM)
 
 FetchContent_Declare(
+  tlx
+  GIT_REPOSITORY https://github.com/tlx/tlx.git
+  GIT_TAG cf83363
+  SYSTEM)
+
+FetchContent_MakeAvailable(tlx)
+
+set(KAGEN_USE_SPARSEHASH OFF)
+set(KAGEN_ENABLE_BRAIN_GRAPH OFF)
+FetchContent_Declare(
+  kagen
+  GIT_REPOSITORY https://github.com/KarlsruheGraphGeneration/KaGen.git
+  GIT_TAG a084ae8
+  SYSTEM)
+FetchContent_Declare(
   kamping
   GIT_REPOSITORY https://github.com/kamping-site/kamping.git
   GIT_TAG e2c5e6e
   SYSTEM)
+
+FetchContent_Declare(
+  kadis
+  GIT_REPOSITORY https://github.com/mschimek/KaDiS.git
+  GIT_TAG 988c23a
+  SYSTEM)
+
 
 FetchContent_Declare(
   bakward-mpi
@@ -30,11 +53,14 @@ FetchContent_MakeAvailable(bakward-mpi)
 FetchContent_MakeAvailable(
   kamping
   cli11
+  kagen
+  kadis
 )
 
 
 add_library(base_target2 INTERFACE )
-target_link_libraries(base_target2 INTERFACE kamping::kamping CLI11::CLI11)
+target_link_libraries(base_target2 INTERFACE KaGen::KaGen kamping::kamping CLI11::CLI11)
+target_include_directories(base_target2 INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 
 
@@ -48,8 +74,7 @@ find_package(TBB REQUIRED)
 find_package(OpenMP REQUIRED)
 find_package(Threads REQUIRED)
 
-add_subdirectory(external/tlx EXCLUDE_FROM_ALL)
-add_subdirectory(external/graphs EXCLUDE_FROM_ALL)
+#add_subdirectory(external/graphs EXCLUDE_FROM_ALL)
 add_subdirectory(external/parlay EXCLUDE_FROM_ALL)
 
 add_library(growt INTERFACE)

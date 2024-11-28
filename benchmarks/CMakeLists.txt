@@ -35,4 +35,4 @@ configure_file(build_config.hpp.in build_config.hpp @ONLY)
 
 
 add_executable(mst_benchmark2 mst2.cpp)
-target_link_libraries(mst_benchmark2 PRIVATE base_target base_target2 timer kadis graphs Backward::Interface)
+target_link_libraries(mst_benchmark2 PRIVATE base_target base_target2 timer kadis Backward::Interface KaGen::KaGen)
