@@ -14,6 +14,7 @@
 
 #include "CLI_mpi.hpp"
 #include "kamsta/algorithms/base_mst_algorithms.hpp"
+#include "kamsta/algorithms/boruvka.hpp"
 #include "kamsta/definitions.hpp"
 
 namespace mst {
@@ -162,12 +163,13 @@ bool check_result(std::vector<kamsta::WEdge> const _mst_edges, std::vector<kamst
     return expected_mst_weight_sum == mst_weight_sum;
 }
 
-std::vector<kamsta::WEdge> run_algorithm(Parameters const& params, std::vector<kamsta::WEdge> const& edgelist) {
+std::vector<kamsta::WEdge> run_algorithm(Parameters const& params, std::vector<kamsta::WEdge>&& edgelist) {
     switch (params.algorithm) {
         case Algorithm::gather_kruskal: {
-            return kamsta::gather_mst(edgelist);
+            return kamsta::gather_mst(std::move(edgelist));
         }
         case Algorithm::boruvka: {
+            return kamsta::boruvka(std::move(edgelist));
         }
         case Algorithm::filter_boruvka: {
         }
@@ -195,10 +197,11 @@ void run_experiments(Parameters const& params, std::vector<kamsta::WEdge> const&
     std::vector<std::string> timer_output;
     std::vector<std::string> counter_output;
     for (std::size_t i = 0; i < params.num_iterations; ++i) {
+        auto edgelist_copy = edgelist;
         timer().clear();
         counter().clear();
         timer().synchronize_and_start("overall_algorithm");
-        auto const mst_edges = run_algorithm(params, edgelist);
+        auto const mst_edges = run_algorithm(params, std::move(edgelist_copy));
         timer().stop_and_append();
         auto const mst_weight = kamsta::accumulate_edge_weights(mst_edges);
         if(comm.is_root()) {

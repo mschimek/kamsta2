@@ -3,6 +3,7 @@
 #include <numeric>
 
 #include "kamsta/definitions.hpp"
+#include "parallelism.hpp"
 
 namespace kamsta {
 
@@ -24,6 +25,18 @@ std::uint64_t accumulate_edge_weights(Edges const& edges) {
     return std::accumulate(edges.begin(), edges.end(), std::uint64_t{0u}, [](std::uint64_t sum, auto const& edge) {
         return static_cast<std::uint64_t>(sum + edge.get_weight());
     });
+}
+
+template <typename Container, typename T = typename Container::value_type>
+default_init_vector<T> parallel_init(Container const& data) {
+    default_init_vector<T> vec(data.size());
+    parallel_for(0ull, data.size(), [&](std::size_t i) { vec[i] = data[i]; });
+    return vec;
+}
+
+template<typename WeightedEdge>
+Edge get_unweighted_edge(const WeightedEdge& wedge) {
+    return Edge{wedge.get_src(), wedge.get_dst()};
 }
 
 } // namespace kamsta

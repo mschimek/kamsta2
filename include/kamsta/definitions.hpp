@@ -13,8 +13,7 @@
 
 namespace kamsta {
 template <typename T>
-using non_init_vector        = std::vector<T, default_init_allocator<T>>;
-using concurrent_bool_vector = std::vector<std::uint8_t, default_init_allocator<std::uint8_t>>;
+using default_init_vector        = std::vector<T, default_init_allocator<T>>;
 
 using VId          = std::uint64_t;
 using LocalVId     = std::uint32_t;
@@ -52,7 +51,7 @@ static_assert(GLOBAL_EDGEID_UNDEFINED == VID_UNDEFINED);
 // GLOBAL_EDGEID_UNDEFINED; } same type as VId (use strong typing?)
 constexpr GlobalEdgeId GLOBAL_EDGEID_MAX = std::numeric_limits<GlobalEdgeId>::max() - 1;
 
-using VertexRange = kagen::VertexRange;
+//using VertexRange = kagen::VertexRange;
 
 struct VertexRange_ {
     VertexRange_() = default;
