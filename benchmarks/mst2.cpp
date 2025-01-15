@@ -5,11 +5,15 @@
 #include <CLI/Config.hpp>
 #include <CLI/Formatter.hpp>
 #include <backward.hpp>
+#include <kamping/collectives/allreduce.hpp>
+#include <kamping/collectives/reduce.hpp>
 #include <kamping/measurements/counter.hpp>
 #include <kamping/measurements/printer.hpp>
 #include <kamping/measurements/timer.hpp>
+#include <kassert/kassert.hpp>
 
 #include "CLI_mpi.hpp"
+#include "kamsta/algorithms/base_mst_algorithms.hpp"
 #include "kamsta/definitions.hpp"
 
 namespace mst {
@@ -18,7 +22,7 @@ namespace benchmark {
 
 enum class Graphtype { gnm, rgg2d, rgg3d, rhg, rmat, grid2d };
 enum class CheckLevel { no_checks, check_result };
-enum class Algorithm { boruvka, filter_boruvka, sequential_kruskal };
+enum class Algorithm { boruvka, filter_boruvka, gather_kruskal };
 
 template <typename Value>
 std::string get_first_key(std::map<std::string, Value> const& string_value_map, Value const& value) {
@@ -33,12 +37,28 @@ std::string get_first_key(std::map<std::string, Value> const& string_value_map, 
 std::map<std::string, Algorithm> string_algorithm{
     {"boruvka", Algorithm::boruvka},
     {"filter-boruvka", Algorithm::filter_boruvka},
-    {"sequential-kruskal", Algorithm::sequential_kruskal}
+    {"gather-kruskal", Algorithm::gather_kruskal}
 };
 
 std::map<std::string, CheckLevel> string_check_level{
     {"no_checks", CheckLevel::no_checks}, {"check_result", CheckLevel::check_result}
 };
+
+int read_omp_num_threads() {
+    std::string const env_var     = "OMP_NUM_THREADS";
+    char const*       value       = std::getenv(env_var.c_str());
+    int               num_threads = 1;
+    if (value) {
+        try {
+            num_threads = std::stoi(value);
+        } catch (std::invalid_argument const& e) {
+            std::cerr << "Error: " << env_var << " is not a valid integer." << std::endl;
+        } catch (std::out_of_range const& e) {
+            std::cerr << "Error: " << env_var << " is out of range for an integer." << std::endl;
+        }
+    }
+    return num_threads;
+}
 
 struct Parameters {
     // general setup parameter like input config, check level etc.
@@ -103,6 +123,7 @@ auto generate_graph(Parameters& params) {
     gen.EnableBasicStatistics();
     kagen::Graph graph;
 
+    // transform the edges in the requested edge representation, i.e. list of (src, dst, weight)
     auto postprocess_kagen_graphs = [&](auto&& g) {
         params.num_edges    = g.NumberOfGlobalEdges();
         params.num_vertices = g.NumberOfGlobalVertices();
@@ -121,6 +142,7 @@ auto generate_graph(Parameters& params) {
             static_cast<kagen::SInt>(params.maximum_weight)
         ); // use this setting as default if not specified otherwise in
            // the option string
+        std::cout << "options: " << params.kagen_option_string << std::endl;
         graph = gen.GenerateFromOptionString(params.kagen_option_string);
         return postprocess_kagen_graphs(std::move(graph));
     } else {
@@ -128,8 +150,99 @@ auto generate_graph(Parameters& params) {
     }
 }
 
+bool check_result(std::vector<kamsta::WEdge> const _mst_edges, std::vector<kamsta::WEdge> const& input_edges) {
+    using namespace kamping;
+    auto const expected_mst_edges        = kamsta::gather_mst(input_edges);
+    auto const expected_local_mst_weight = kamsta::accumulate_edge_weights(expected_mst_edges);
+    auto const local_mst_weight          = kamsta::accumulate_edge_weights(_mst_edges);
+    auto const expected_mst_weight_sum =
+        comm_world().allreduce_single(send_buf(expected_local_mst_weight), op(ops::plus<std::uint64_t>{}));
+    auto const mst_weight_sum =
+        comm_world().allreduce_single(send_buf(local_mst_weight), op(ops::plus<std::uint64_t>{}));
+    return expected_mst_weight_sum == mst_weight_sum;
+}
+
+std::vector<kamsta::WEdge> run_algorithm(Parameters const& params, std::vector<kamsta::WEdge> const& edgelist) {
+    switch (params.algorithm) {
+        case Algorithm::gather_kruskal: {
+            return kamsta::gather_mst(edgelist);
+        }
+        case Algorithm::boruvka: {
+        }
+        case Algorithm::filter_boruvka: {
+        }
+    }
+    return std::vector<kamsta::WEdge>{};
+}
+
+inline void print_as_jsonlist_to_file(std::vector<std::string> objects, std::string filename) {
+  std::ofstream outstream(filename);
+  outstream << "[" << std::endl;
+  for (std::size_t i = 0; i < objects.size(); ++i) {
+    if (i > 0) {
+      outstream << "," << std::endl;
+    }
+    outstream << objects[i];
+  }
+  outstream << std::endl << "]" << std::endl;
+}
+
+
+void run_experiments(Parameters const& params, std::vector<kamsta::WEdge> const& edgelist) {
+    using namespace kamping::measurements;
+    auto const & comm = kamping::comm_world();
+
+    std::vector<std::string> timer_output;
+    std::vector<std::string> counter_output;
+    for (std::size_t i = 0; i < params.num_iterations; ++i) {
+        timer().clear();
+        counter().clear();
+        timer().synchronize_and_start("overall_algorithm");
+        auto const mst_edges = run_algorithm(params, edgelist);
+        timer().stop_and_append();
+        auto const mst_weight = kamsta::accumulate_edge_weights(mst_edges);
+        if(comm.is_root()) {
+            std::cout << "MSTWeight=" << mst_weight << std::endl;
+        }
+
+        //  evaluate time measurements and other statistics
+        {
+            auto config = params.config();
+            config.emplace(config.begin(), "iteration", std::to_string(i));
+            std::stringstream                                      sstream_counter;
+            std::stringstream                                      sstream_timer;
+            std::stringstream                                      sstream_time_stamps;
+            kamping::measurements::SimpleJsonPrinter<std::int64_t> printer_counter(sstream_counter, config);
+            kamping::measurements::SimpleJsonPrinter<double>       printer_timer(sstream_timer, config);
+
+            kamping::measurements::counter().aggregate_and_print(printer_counter);
+            kamping::measurements::timer().aggregate_and_print(printer_timer);
+            timer_output.push_back(sstream_timer.str());
+            counter_output.push_back(sstream_counter.str());
+        }
+
+        if (params.check_level == benchmark::CheckLevel::check_result) {
+            bool const is_ok = check_result(mst_edges, edgelist);
+            if (!is_ok) {
+                MPI_Abort(kamping::comm_world().mpi_communicator(),
+                          1); // TODO lookup error code
+            }
+        }
+    }
+
+    if (kamping::comm_world().is_root()) {
+        auto remove_extension_if_present = [](std::string const& path) {
+            auto pos = path.find(".json");
+            return path.substr(0, pos);
+        };
+        std::string const output_path = remove_extension_if_present(params.json_output_path);
+        print_as_jsonlist_to_file(timer_output, output_path + "_timer.json");
+        print_as_jsonlist_to_file(counter_output, output_path + "_counter.json");
+    }
+}
 void run_experiments(Parameters params) {
     auto edgelist = generate_graph(params);
+    run_experiments(params, edgelist);
 }
 
 } // namespace benchmark
@@ -161,9 +274,20 @@ int main(int argc, char** argv) {
     app.add_option("--json_output_path", params.json_output_path, "path to json output");
     app.add_option("--max-weight", params.maximum_weight, "maximum weight of an edge");
     app.add_option("--max_weight", params.maximum_weight, "maximum weight of an edge");
+    app.add_option(
+        "--threads",
+        params.num_threads,
+        "number of threads per mpi process. This number must match "
+        "the number of OpenMP threads specificed via OMP_NUM_THREADS"
+    );
 
+    // parse arguments
     CLI11_PARSE_MPI(app, argc, argv);
-    params.num_pe = comm.size();
+    // setup some parameters which cannot be inferred previously
+    params.num_pe       = comm.size();
+    int omp_num_threads = read_omp_num_threads();
+    KASSERT(omp_num_threads == params.num_threads);
+    omp_set_num_threads(params.num_threads);
 
     run_experiments(params);
 }

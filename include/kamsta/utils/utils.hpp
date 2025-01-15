@@ -1,67 +1,30 @@
-#include <tuple>
+#pragma once
+
+#include <numeric>
+
+#include "kamsta/definitions.hpp"
 
 namespace kamsta {
-template <typename EdgeType>
-struct WeightOrder {
-    bool operator()(EdgeType const& lhs, EdgeType const& rhs) const {
-        return lhs.get_weight() < rhs.get_weight();
-    }
-};
-template <typename EdgeType>
-struct WeightSrcDstOrder {
-    bool operator()(EdgeType const& lhs, EdgeType const& rhs) const {
-        return std::make_tuple(lhs.get_weight(), lhs.get_src(), lhs.get_dst())
-               < std::make_tuple(rhs.get_weight(), rhs.get_src(), rhs.get_dst());
-    }
-};
-template <typename EdgeType>
-struct SrcOrder {
-    bool operator()(EdgeType const& lhs, EdgeType const& rhs) const {
-        return lhs.get_src() < rhs.get_src();
-    }
-};
-template <typename EdgeType>
-struct DstOrder {
-    bool operator()(EdgeType const& lhs, EdgeType const& rhs) const {
-        return lhs.get_dst() < rhs.get_dst();
-    }
-};
 
-template <typename EdgeType>
-struct DstSrcWeightOrder {
-    bool operator()(EdgeType const& lhs, EdgeType const& rhs) const {
-        return std::make_tuple(lhs.get_dst(), lhs.get_src(), lhs.get_weight())
-               < std::make_tuple(rhs.get_dst(), rhs.get_src(), rhs.get_weight());
+template <typename Edges>
+VId get_maximum_vertex(Edges const& edges) {
+    if (edges.empty()) {
+        return kamsta::VID_UNDEFINED;
     }
-};
+    VId max_vertex = 0;
+    for (auto const& edge: edges) {
+        max_vertex = edge.get_src() > max_vertex ? edge.get_src() : max_vertex;
+        max_vertex = edge.get_dst() > max_vertex ? edge.get_dst() : max_vertex;
+    }
+    return max_vertex;
+}
 
-template <typename EdgeType>
-struct SrcWeightOrder {
-    bool operator()(EdgeType const& lhs, EdgeType const& rhs) const {
-        return std::make_tuple(lhs.get_src(), lhs.get_weight()) < std::make_tuple(rhs.get_src(), rhs.get_weight());
-    }
-};
+template <typename Edges>
+std::uint64_t accumulate_edge_weights(Edges const& edges) {
+    return std::accumulate(edges.begin(), edges.end(), std::uint64_t{0u}, [](std::uint64_t sum, auto const& edge) {
+        return static_cast<std::uint64_t>(sum + edge.get_weight());
+    });
+}
 
-template <typename EdgeType>
-struct SrcDstOrder {
-    bool operator()(EdgeType const& lhs, EdgeType const& rhs) const {
-        return std::make_tuple(lhs.get_src(), lhs.get_dst()) < std::make_tuple(rhs.get_src(), rhs.get_dst());
-    }
-};
-
-template <typename EdgeType>
-struct SrcDstWeightOrder {
-    bool operator()(EdgeType const& lhs, EdgeType const& rhs) const {
-        return std::make_tuple(lhs.get_src(), lhs.get_dst(), lhs.get_weight())
-               < std::make_tuple(rhs.get_src(), rhs.get_dst(), rhs.get_weight());
-    }
-};
-
-template <typename EdgeTypeLhs, typename EdgeTypeRhs>
-struct SrcDstWeightEqual {
-    bool operator()(EdgeTypeLhs const& lhs, EdgeTypeRhs const& rhs) const {
-        return std::make_tuple(lhs.get_src(), lhs.get_dst(), lhs.get_weight())
-               == std::make_tuple(rhs.get_src(), rhs.get_dst(), rhs.get_weight());
-    }
-};
 } // namespace kamsta
+

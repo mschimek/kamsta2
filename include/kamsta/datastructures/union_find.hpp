@@ -9,7 +9,7 @@ namespace kamsta {
 class UnionFind {
 public:
   UnionFind(std::size_t n) : data(n, -1) {}
-  void unify(VId a, VId b) {
+  void unite(VId a, VId b) {
     VId root_a = find(a);
     VId root_b = find(b);
     if (root_a == root_b)
