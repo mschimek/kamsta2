@@ -330,11 +330,11 @@ struct LocalVertexWeight {
     }
 };
 
-struct EdgeIdWeightDst {
+struct LocalEdgeIdWeightDst {
     LocalEdgeId          edge_id;
     Weight               weight;
     VId                  dst;
-    friend std::ostream& operator<<(std::ostream& out, EdgeIdWeightDst const& elem) {
+    friend std::ostream& operator<<(std::ostream& out, LocalEdgeIdWeightDst const& elem) {
         return out << "(id: " << elem.edge_id << ", dst:" << elem.dst << ", w:" << elem.weight << ")";
     }
 };
