@@ -16,6 +16,7 @@
 #include "kamsta/algorithms/base_mst_algorithms.hpp"
 #include "kamsta/algorithms/boruvka.hpp"
 #include "kamsta/definitions.hpp"
+#include "kamsta/utils/logging.hpp"
 
 namespace mst {
 
@@ -43,6 +44,16 @@ std::map<std::string, Algorithm> string_algorithm{
 
 std::map<std::string, CheckLevel> string_check_level{
     {"no_checks", CheckLevel::no_checks}, {"check_result", CheckLevel::check_result}
+};
+
+std::map<std::string, spdlog::level::level_enum> string_spdlog_level{
+    {"trace", spdlog::level::trace},
+    {"debug", spdlog::level::debug},
+    {"info", spdlog::level::info},
+    {"warn", spdlog::level::warn},
+    {"error", spdlog::level::err},
+    {"critical", spdlog::level::critical},
+    {"off", spdlog::level::off}
 };
 
 int read_omp_num_threads() {
@@ -178,21 +189,20 @@ std::vector<kamsta::WEdge> run_algorithm(Parameters const& params, std::vector<k
 }
 
 inline void print_as_jsonlist_to_file(std::vector<std::string> objects, std::string filename) {
-  std::ofstream outstream(filename);
-  outstream << "[" << std::endl;
-  for (std::size_t i = 0; i < objects.size(); ++i) {
-    if (i > 0) {
-      outstream << "," << std::endl;
+    std::ofstream outstream(filename);
+    outstream << "[" << std::endl;
+    for (std::size_t i = 0; i < objects.size(); ++i) {
+        if (i > 0) {
+            outstream << "," << std::endl;
+        }
+        outstream << objects[i];
     }
-    outstream << objects[i];
-  }
-  outstream << std::endl << "]" << std::endl;
+    outstream << std::endl << "]" << std::endl;
 }
-
 
 void run_experiments(Parameters const& params, std::vector<kamsta::WEdge> const& edgelist) {
     using namespace kamping::measurements;
-    auto const & comm = kamping::comm_world();
+    auto const& comm = kamping::comm_world();
 
     std::vector<std::string> timer_output;
     std::vector<std::string> counter_output;
@@ -204,7 +214,7 @@ void run_experiments(Parameters const& params, std::vector<kamsta::WEdge> const&
         auto const mst_edges = run_algorithm(params, std::move(edgelist_copy));
         timer().stop_and_append();
         auto const mst_weight = kamsta::accumulate_edge_weights(mst_edges);
-        if(comm.is_root()) {
+        if (comm.is_root()) {
             std::cout << "MSTWeight=" << mst_weight << std::endl;
         }
 
@@ -255,6 +265,7 @@ void run_experiments(Parameters params) {
 int main(int argc, char** argv) {
     using namespace mst::benchmark;
     kamping::Environment env;
+    kamsta::logging::setup_spd_logging();
 
     // enable the custom MPI error handler
     // the handler will be freed upon destruction of this object
@@ -263,6 +274,7 @@ int main(int argc, char** argv) {
     backward::SignalHandling sh;
 
     kamping::Communicator comm;
+    auto                  spd_log_level = spdlog::level::info; // default level to log
 
     mst::benchmark::Parameters params;
     CLI::App                   app{"MST Benchmark"};
@@ -272,11 +284,14 @@ int main(int argc, char** argv) {
     app.add_option("--num-iterations", params.num_iterations, "number of iterations to execute");
     app.add_option("--checks-level", params.check_level, "level of checks to perform")
         ->transform(CLI::CheckedTransformer(string_check_level, CLI::ignore_case));
+    app.add_option("--log-level", spd_log_level, "level of logging")
+        ->transform(CLI::CheckedTransformer(string_spdlog_level, CLI::ignore_case));
     app.add_option("--output-file", params.output_file, "path to output file");
     app.add_option("--json-output-path", params.json_output_path, "path to json output");
     app.add_option("--json_output_path", params.json_output_path, "path to json output");
     app.add_option("--max-weight", params.maximum_weight, "maximum weight of an edge");
     app.add_option("--max_weight", params.maximum_weight, "maximum weight of an edge");
+    app.add_option("--logging-level", params.maximum_weight, "maximum weight of an edge");
     app.add_option(
         "--threads",
         params.num_threads,
@@ -287,6 +302,7 @@ int main(int argc, char** argv) {
     // parse arguments
     CLI11_PARSE_MPI(app, argc, argv);
     // setup some parameters which cannot be inferred previously
+    spdlog::set_level(spd_log_level);
     params.num_pe       = comm.size();
     int omp_num_threads = read_omp_num_threads();
     KASSERT(omp_num_threads == params.num_threads);

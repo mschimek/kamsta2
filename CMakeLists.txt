@@ -28,6 +28,7 @@ FetchContent_Declare(
   GIT_REPOSITORY https://github.com/KarlsruheGraphGeneration/KaGen.git
   GIT_TAG a084ae8
   SYSTEM)
+
 FetchContent_Declare(
   kamping
   GIT_REPOSITORY https://github.com/kamping-site/kamping.git
@@ -55,6 +56,13 @@ FetchContent_Declare(parlaylib
   SYSTEM
 )
 
+FetchContent_Declare(
+  spdlog
+  GIT_REPOSITORY https://github.com/gabime/spdlog.git
+  GIT_TAG v1.15.0
+  SYSTEM OVERRIDE_FIND_PACKAGE)
+find_package(spdlog REQUIRED)
+
 FetchContent_MakeAvailable(
   kamping
   cli11
@@ -64,8 +72,9 @@ FetchContent_MakeAvailable(
 )
 
 
+
 add_library(base_target2 INTERFACE )
-target_link_libraries(base_target2 INTERFACE KaGen::KaGen kamping::kamping CLI11::CLI11)
+target_link_libraries(base_target2 INTERFACE KaGen::KaGen kamping::kamping CLI11::CLI11 spdlog)
 target_include_directories(base_target2 INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 
