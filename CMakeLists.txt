@@ -49,12 +49,18 @@ FetchContent_Declare(
 
 FetchContent_MakeAvailable(bakward-mpi)
 
+FetchContent_Declare(parlaylib
+  GIT_REPOSITORY  https://github.com/cmuparlay/parlaylib.git
+  GIT_TAG         36459f4
+  SYSTEM
+)
 
 FetchContent_MakeAvailable(
   kamping
   cli11
   kagen
   kadis
+  parlaylib
 )
 
 
@@ -75,7 +81,7 @@ find_package(OpenMP REQUIRED)
 find_package(Threads REQUIRED)
 
 #add_subdirectory(external/graphs EXCLUDE_FROM_ALL)
-add_subdirectory(external/parlay EXCLUDE_FROM_ALL)
+#add_subdirectory(external/parlay EXCLUDE_FROM_ALL)
 
 add_library(growt INTERFACE)
 target_include_directories(growt SYSTEM INTERFACE external/growt/)
@@ -101,8 +107,8 @@ target_compile_options(base_target INTERFACE ${WARNING_FLAGS} -DPARLAY_OPENMP -O
 target_compile_definitions(base_target INTERFACE NDEBUG USE_ASSERTIONS)
 target_compile_features(base_target INTERFACE cxx_std_17)
 
-target_link_libraries(base_target INTERFACE MPI::MPI_CXX TBB::tbb OpenMP::OpenMP_CXX)
-target_link_libraries_system(base_target INTERFACE parlay)
+target_link_libraries(base_target INTERFACE MPI::MPI_CXX TBB::tbb OpenMP::OpenMP_CXX parlay)
+#target_link_libraries_system(base_target INTERFACE parlay)
 target_link_libraries_system(base_target INTERFACE kadis)
 
 OPTION(USE_THREAD_SANITIZER "Compile with Thread Sanitizer enabled" OFF)

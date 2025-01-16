@@ -34,10 +34,10 @@ public:
     DistributedGraph(default_init_vector<EdgeType>&& edges) : _edges{std::move(edges)} {
         Edge min_edge{VID_UNDEFINED, VID_UNDEFINED};
         Edge max_edge{VID_UNDEFINED, VID_UNDEFINED};
-        if (!edges.empty()) {
-            auto [min_it, max_it] = find_min_max(edges);
-            KASSERT(min_it != edges.end());
-            KASSERT(max_it != edges.end());
+        if (!_edges.empty()) {
+            auto [min_it, max_it] = find_min_max(_edges);
+            KASSERT(min_it != _edges.end());
+            KASSERT(max_it != _edges.end());
             _vertex_range   = VertexRange{min_it->get_src(), max_it->get_src()};
             _vertex_locator = VertexLocator{get_unweighted_edge(*max_it), kamping::comm_world()};
         }
@@ -65,6 +65,12 @@ public:
 
     [[nodiscard]] VertexRange get_range() const {
         return _vertex_range;
+    }
+
+    friend std::ostream& operator<<(std::ostream& out, DistributedGraph<EdgeType> const& graph) {
+        out << "[" << graph._vertex_range.begin() << ", " << graph._vertex_range.end() << ")";
+        out << " #edges=" << graph._edges.size();
+        return out;
     }
 
 private:
