@@ -299,6 +299,7 @@ int main(int argc, char** argv) {
         "the number of OpenMP threads specificed via OMP_NUM_THREADS"
     );
 
+
     // parse arguments
     CLI11_PARSE_MPI(app, argc, argv);
     // setup some parameters which cannot be inferred previously
@@ -306,7 +307,7 @@ int main(int argc, char** argv) {
     params.num_pe       = comm.size();
     int omp_num_threads = read_omp_num_threads();
     KASSERT(omp_num_threads == params.num_threads);
-    omp_set_num_threads(params.num_threads);
+    omp_set_num_threads(static_cast<int>(params.num_threads));
 
     run_experiments(params);
 }

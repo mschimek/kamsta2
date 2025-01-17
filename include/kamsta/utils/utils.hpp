@@ -28,16 +28,46 @@ std::uint64_t accumulate_edge_weights(Edges const& edges) {
 }
 
 template <typename Container, typename T = typename Container::value_type>
-default_init_vector<T> parallel_init(Container const& data) {
+default_init_vector<T> parallel_copy(Container const& data) {
     default_init_vector<T> vec(data.size());
     parallel_for(0ull, data.size(), [&](std::size_t i) { vec[i] = data[i]; });
     return vec;
 }
 
-template<typename WeightedEdge>
-Edge get_unweighted_edge(const WeightedEdge& wedge) {
+template <typename Container, typename F>
+void parallel_init(Container const& data, F&& f) {
+    parallel_for(0ull, data.size(), [&](std::size_t i) { data[i] = f(i); });
+}
+
+template <typename WeightedEdge>
+Edge get_unweighted_edge(WeightedEdge const& wedge) {
     return Edge{wedge.get_src(), wedge.get_dst()};
 }
 
-} // namespace kamsta
+/***
+ * @brief Returns a integer of type T with all bits set to but the inverse_bit_pos counting from the most signficiatn
+ * bit (0-indexed).
+ */
+template <typename T>
+constexpr T compute_bit_mask(int inverse_bit_pos) {
+    static_assert(std::is_integral_v<T>, "T must be an integral type");
+    static_assert(std::is_unsigned_v<T>, "T must be an unsigned type");
+    return T{1} << (std::numeric_limits<T>::digits - (inverse_bit_pos + 1));
+}
 
+template <typename T>
+T set_bit(T value, int inverse_bit_position) {
+    return value | compute_bit_mask<T>(inverse_bit_position);
+}
+
+template <typename T>
+T clear_bit(T value, int inverse_bit_position) {
+    return value & ~compute_bit_mask<T>(inverse_bit_position);
+}
+
+template <typename T>
+bool is_bit_set(T value, int inverse_bit_position) {
+    return (value & compute_bit_mask<T>(inverse_bit_position)) != 0;
+}
+
+} // namespace kamsta

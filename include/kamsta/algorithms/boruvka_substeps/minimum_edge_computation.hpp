@@ -15,7 +15,7 @@ namespace atomic_op {
 template <typename Comp>
 void write_min(std::atomic<LocalEdgeIdWeightDst>& a, LocalEdgeIdWeightDst const& new_a, Comp&& comp = Comp{}) {
     auto curr = a.load();
-    while (comp(new_a, curr) && !a.compare_exchange_weak(curr, new_a)) {
+    while (comp(new_a, curr) && !a.compare_exchange_weak(curr, new_a, std::memory_order_relaxed)) {
     }
 }
 } // namespace atomic_op

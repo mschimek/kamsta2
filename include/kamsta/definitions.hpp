@@ -8,7 +8,9 @@
 #include <vector>
 #include <kagen/kagen.h>
 
-#include "edge_types.hpp"
+#include <spdlog/fmt/fmt.h>
+#include <spdlog/fmt/ostr.h>
+
 #include "kamsta/utils/allocators.hpp"
 
 namespace kamsta {
@@ -31,6 +33,8 @@ constexpr Weight WEIGHT_UNDEFINED = std::numeric_limits<Weight>::max();
 inline bool      is_defined(Weight const& w) {
     return w != WEIGHT_UNDEFINED;
 }
+constexpr PEID PEID_UNDEFINED = -1;
+
 constexpr Weight      WEIGHT_INF             = std::numeric_limits<Weight>::max() - 1;
 constexpr Weight      WEIGHT_MAX             = std::numeric_limits<Weight>::max() - 2;
 constexpr LocalEdgeId LOCAL_EDGEID_UNDEFINED = std::numeric_limits<LocalEdgeId>::max();
@@ -117,7 +121,7 @@ struct WEdgeId {
         return global_id_;
     }
     void set_weight_and_edge_id(uint64_t weight, uint64_t id) {
-        weight_    = weight;
+        weight_    = static_cast<Weight>(weight);
         global_id_ = id;
     }
     std::uint64_t get_edge_id() const {
@@ -345,3 +349,6 @@ struct parallel {};
 } // namespace execution
 
 } // namespace kamsta
+
+template <>
+struct fmt::formatter<kamsta::WEdge> : fmt::ostream_formatter {};

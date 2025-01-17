@@ -69,12 +69,13 @@ FetchContent_MakeAvailable(
   kagen
   kadis
   parlaylib
+  spdlog
 )
 
 
 
 add_library(base_target2 INTERFACE )
-target_link_libraries(base_target2 INTERFACE KaGen::KaGen kamping::kamping CLI11::CLI11 spdlog)
+target_link_libraries(base_target2 INTERFACE KaGen::KaGen kamping::kamping CLI11::CLI11 spdlog::spdlog)
 target_include_directories(base_target2 INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 
@@ -125,7 +126,7 @@ if (USE_THREAD_SANITIZER)
   target_compile_options(base_target INTERFACE -fsanitize=thread -g -fno-omit-frame-pointer)
   target_link_options(base_target INTERFACE -fsanitize=thread)
 endif()
-OPTION(USE_ADDRESS_SANITIZER "Compile with Thread Sanitizer enabled" OFF)
+OPTION(USE_ADDRESS_SANITIZER "Compile with ADDRESS Sanitizer enabled" OFF)
 if (USE_ADDRESS_SANITIZER)
   message("USE_ADDRESS_SANITIZER: " ${USE_ADDRESS_SANITIZER})
   target_compile_options(base_target INTERFACE -fsanitize=address -g -fno-omit-frame-pointer)
