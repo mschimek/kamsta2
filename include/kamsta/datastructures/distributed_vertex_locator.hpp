@@ -16,6 +16,12 @@ namespace kamsta {
  * vertex might be split between PEs.
  * For that it allgathers from each PEs (min_edge, max_edge). Then it performs a binary search to locate a requested
  * edge (vertex).
+ * Note exchange only max_edge does not seem to be sufficient (at least not for duplicate edges):
+ * PE i      PE i + 1
+ * 0  1    | 1 2 2 3  |
+ * 10 2    | 2 1 1 2  |
+ * Collecting only max_edge, we cannot determine the max_pe of (1,2), however this could be resolved with pairwise
+ * communication ...
  * */
 struct NeighborSplitVertexLocator {
     struct EdgeInterval {
@@ -31,10 +37,7 @@ struct NeighborSplitVertexLocator {
             return out << "[" << interval.min_edge_ << " - " << interval.max_edge_ << "]";
         }
     };
-    static EdgeInterval inf_sentinel() {
-        auto const max_edge = Edge{VID_UNDEFINED, VID_UNDEFINED};
-        return EdgeInterval(max_edge, max_edge, PEID_UNDEFINED);
-    }
+
     NeighborSplitVertexLocator() = default;
     NeighborSplitVertexLocator(Edge min_edge, Edge max_edge, kamping::Communicator<> const& comm)
         : v_min_{min_edge.get_src()},
@@ -43,13 +46,12 @@ struct NeighborSplitVertexLocator {
         using namespace kamping;
         edge_intervals_           = comm.allgather(send_buf(EdgeInterval{min_edge, max_edge, rank_}));
         non_empty_edge_intervals_ = edge_intervals_;
-        auto it = std::remove_if(non_empty_edge_intervals_.begin(), non_empty_edge_intervals_.end(), [](auto const& interval) {
-            return interval.is_empty();
-        });
+        auto it                   = std::remove_if(
+            non_empty_edge_intervals_.begin(),
+            non_empty_edge_intervals_.end(),
+            [](auto const& interval) { return interval.is_empty(); }
+        );
         non_empty_edge_intervals_.erase(it, non_empty_edge_intervals_.end());
-    }
-    bool has_edges() const {
-        return v_min_ != VID_UNDEFINED;
     }
 
     VId get_v_max(PEID pe) const {
