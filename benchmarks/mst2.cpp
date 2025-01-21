@@ -15,9 +15,9 @@
 #include "CLI_mpi.hpp"
 #include "kamsta/algorithms/base_mst_algorithms.hpp"
 #include "kamsta/algorithms/boruvka.hpp"
+#include "kamsta/algorithms/parameters.hpp"
 #include "kamsta/definitions.hpp"
 #include "kamsta/utils/logging.hpp"
-#include "kamsta/algorithms/parameters.hpp"
 
 namespace mst {
 
@@ -301,7 +301,6 @@ int main(int argc, char** argv) {
         "number of threads per mpi process. This number must match "
         "the number of OpenMP threads specificed via OMP_NUM_THREADS"
     );
-
 
     // parse arguments
     CLI11_PARSE_MPI(app, argc, argv);

@@ -35,7 +35,7 @@ default_init_vector<T> parallel_copy(Container const& data) {
 }
 
 template <typename Container, typename F>
-void parallel_init(Container const& data, F&& f) {
+void parallel_init(Container& data, F&& f) {
     parallel_for(0ull, data.size(), [&](std::size_t i) { data[i] = f(i); });
 }
 
@@ -66,17 +66,17 @@ constexpr T compute_bit_mask(int inverse_bit_pos) {
 }
 
 template <typename T>
-T set_bit(T value, int inverse_bit_position) {
+constexpr T set_bit(T value, int inverse_bit_position) {
     return value | compute_bit_mask<T>(inverse_bit_position);
 }
 
 template <typename T>
-T clear_bit(T value, int inverse_bit_position) {
+constexpr T clear_bit(T value, int inverse_bit_position) {
     return value & ~compute_bit_mask<T>(inverse_bit_position);
 }
 
 template <typename T>
-bool is_bit_set(T value, int inverse_bit_position) {
+constexpr bool is_bit_set(T value, int inverse_bit_position) {
     return (value & compute_bit_mask<T>(inverse_bit_position)) != 0;
 }
 

@@ -6,8 +6,8 @@
 #include <tuple>
 #include <utility>
 #include <vector>
-#include <kagen/kagen.h>
 
+#include <kagen/kagen.h>
 #include <spdlog/fmt/fmt.h>
 #include <spdlog/fmt/ostr.h>
 
@@ -15,7 +15,7 @@
 
 namespace kamsta {
 template <typename T>
-using default_init_vector        = std::vector<T, default_init_allocator<T>>;
+using default_init_vector = std::vector<T, default_init_allocator<T>>;
 
 using VId          = std::uint64_t;
 using LocalVId     = std::uint32_t;
@@ -23,6 +23,11 @@ using LocalEdgeId  = std::uint32_t;
 using GlobalEdgeId = std::uint64_t;
 using Weight       = std::uint32_t;
 using PEID         = int;
+
+template <typename T>
+bool is_defined(T) {
+    return false;
+}
 
 constexpr VId VID_UNDEFINED = std::numeric_limits<VId>::max();
 inline bool   is_defined(VId const& v) {
@@ -38,6 +43,10 @@ constexpr PEID PEID_UNDEFINED = -1;
 constexpr Weight      WEIGHT_INF             = std::numeric_limits<Weight>::max() - 1;
 constexpr Weight      WEIGHT_MAX             = std::numeric_limits<Weight>::max() - 2;
 constexpr LocalEdgeId LOCAL_EDGEID_UNDEFINED = std::numeric_limits<LocalEdgeId>::max();
+template <>
+inline bool is_defined<LocalEdgeId>(LocalEdgeId elem) {
+    return elem != LOCAL_EDGEID_UNDEFINED;
+}
 static_assert(WEIGHT_UNDEFINED == LOCAL_EDGEID_UNDEFINED);
 // inline bool is_defined(const LocalEdgeId& id) { return id !=
 // LOCAL_EDGEID_UNDEFINED; } same type as Weight (use strong typing?)
@@ -55,7 +64,7 @@ static_assert(GLOBAL_EDGEID_UNDEFINED == VID_UNDEFINED);
 // GLOBAL_EDGEID_UNDEFINED; } same type as VId (use strong typing?)
 constexpr GlobalEdgeId GLOBAL_EDGEID_MAX = std::numeric_limits<GlobalEdgeId>::max() - 1;
 
-//using VertexRange = kagen::VertexRange;
+// using VertexRange = kagen::VertexRange;
 
 struct VertexRange_ {
     VertexRange_() = default;
@@ -168,88 +177,88 @@ inline bool is_equal(EdgeType const& lhs, EdgeType const& rhs) {
     return std::tie(lhs_src, lhs_dst, lhs_weight) == std::tie(rhs_src, rhs_dst, rhs_weight);
 }
 
-//inline bool operator==(WEdge_4_1 const& lhs, WEdge_4_1 const& rhs) {
-//    return is_equal(lhs, rhs);
-//}
+// inline bool operator==(WEdge_4_1 const& lhs, WEdge_4_1 const& rhs) {
+//     return is_equal(lhs, rhs);
+// }
 //
-//inline bool operator==(WEdge_5_1 const& lhs, WEdge_5_1 const& rhs) {
-//    return is_equal(lhs, rhs);
-//}
+// inline bool operator==(WEdge_5_1 const& lhs, WEdge_5_1 const& rhs) {
+//     return is_equal(lhs, rhs);
+// }
 //
-//inline bool operator==(WEdge_6_1 const& lhs, WEdge_6_1 const& rhs) {
-//    return is_equal(lhs, rhs);
-//}
+// inline bool operator==(WEdge_6_1 const& lhs, WEdge_6_1 const& rhs) {
+//     return is_equal(lhs, rhs);
+// }
 //
-//inline bool operator==(WEdge_4_4 const& lhs, WEdge_4_4 const& rhs) {
-//    return is_equal(lhs, rhs);
-//}
+// inline bool operator==(WEdge_4_4 const& lhs, WEdge_4_4 const& rhs) {
+//     return is_equal(lhs, rhs);
+// }
 //
-//inline bool operator<(WEdgeId_4_1_7 const& lhs, WEdgeId_4_1_7 const& rhs) {
-//    auto const& lhs_src    = lhs.get_src();
-//    auto const& lhs_dst    = lhs.get_dst();
-//    auto const& lhs_weight = lhs.get_weight();
-//    auto const& lhs_id     = lhs.get_edge_id();
-//    auto const& rhs_src    = rhs.get_src();
-//    auto const& rhs_dst    = rhs.get_dst();
-//    auto const& rhs_weight = rhs.get_weight();
-//    auto const& rhs_id     = rhs.get_edge_id();
-//    return std::tie(lhs_src, lhs_dst, lhs_weight, lhs_id) < std::tie(rhs_src, rhs_dst, rhs_weight, rhs_id);
-//}
-//inline bool operator==(WEdgeId_4_1_7 const& lhs, WEdgeId_4_1_7 const& rhs) {
-//    auto const& lhs_src    = lhs.get_src();
-//    auto const& lhs_dst    = lhs.get_dst();
-//    auto const& lhs_weight = lhs.get_weight();
-//    auto const& lhs_id     = lhs.get_edge_id();
-//    auto const& rhs_src    = rhs.get_src();
-//    auto const& rhs_dst    = rhs.get_dst();
-//    auto const& rhs_weight = rhs.get_weight();
-//    auto const& rhs_id     = rhs.get_edge_id();
-//    return std::tie(lhs_src, lhs_dst, lhs_weight, lhs_id) == std::tie(rhs_src, rhs_dst, rhs_weight, rhs_id);
-//}
-//inline bool operator<(WEdgeId_6_1_7 const& lhs, WEdgeId_6_1_7 const& rhs) {
-//    auto const& lhs_src    = lhs.get_src();
-//    auto const& lhs_dst    = lhs.get_dst();
-//    auto const& lhs_weight = lhs.get_weight();
-//    auto const& lhs_id     = lhs.get_edge_id();
-//    auto const& rhs_src    = rhs.get_src();
-//    auto const& rhs_dst    = rhs.get_dst();
-//    auto const& rhs_weight = rhs.get_weight();
-//    auto const& rhs_id     = rhs.get_edge_id();
-//    return std::tie(lhs_src, lhs_dst, lhs_weight, lhs_id) < std::tie(rhs_src, rhs_dst, rhs_weight, rhs_id);
-//}
-//inline bool operator==(WEdgeId_6_1_7 const& lhs, WEdgeId_6_1_7 const& rhs) {
-//    auto const& lhs_src    = lhs.get_src();
-//    auto const& lhs_dst    = lhs.get_dst();
-//    auto const& lhs_weight = lhs.get_weight();
-//    auto const& lhs_id     = lhs.get_edge_id();
-//    auto const& rhs_src    = rhs.get_src();
-//    auto const& rhs_dst    = rhs.get_dst();
-//    auto const& rhs_weight = rhs.get_weight();
-//    auto const& rhs_id     = rhs.get_edge_id();
-//    return std::tie(lhs_src, lhs_dst, lhs_weight, lhs_id) == std::tie(rhs_src, rhs_dst, rhs_weight, rhs_id);
-//}
-//inline bool operator<(WEdgeId_4_4_8 const& lhs, WEdgeId_4_4_8 const& rhs) {
-//    auto const& lhs_src    = lhs.get_src();
-//    auto const& lhs_dst    = lhs.get_dst();
-//    auto const& lhs_weight = lhs.get_weight();
-//    auto const& lhs_id     = lhs.get_edge_id();
-//    auto const& rhs_src    = rhs.get_src();
-//    auto const& rhs_dst    = rhs.get_dst();
-//    auto const& rhs_weight = rhs.get_weight();
-//    auto const& rhs_id     = rhs.get_edge_id();
-//    return std::tie(lhs_src, lhs_dst, lhs_weight, lhs_id) < std::tie(rhs_src, rhs_dst, rhs_weight, rhs_id);
-//}
-//inline bool operator==(WEdgeId_4_4_8 const& lhs, WEdgeId_4_4_8 const& rhs) {
-//    auto const& lhs_src    = lhs.get_src();
-//    auto const& lhs_dst    = lhs.get_dst();
-//    auto const& lhs_weight = lhs.get_weight();
-//    auto const& lhs_id     = lhs.get_edge_id();
-//    auto const& rhs_src    = rhs.get_src();
-//    auto const& rhs_dst    = rhs.get_dst();
-//    auto const& rhs_weight = rhs.get_weight();
-//    auto const& rhs_id     = rhs.get_edge_id();
-//    return std::tie(lhs_src, lhs_dst, lhs_weight, lhs_id) == std::tie(rhs_src, rhs_dst, rhs_weight, rhs_id);
-//}
+// inline bool operator<(WEdgeId_4_1_7 const& lhs, WEdgeId_4_1_7 const& rhs) {
+//     auto const& lhs_src    = lhs.get_src();
+//     auto const& lhs_dst    = lhs.get_dst();
+//     auto const& lhs_weight = lhs.get_weight();
+//     auto const& lhs_id     = lhs.get_edge_id();
+//     auto const& rhs_src    = rhs.get_src();
+//     auto const& rhs_dst    = rhs.get_dst();
+//     auto const& rhs_weight = rhs.get_weight();
+//     auto const& rhs_id     = rhs.get_edge_id();
+//     return std::tie(lhs_src, lhs_dst, lhs_weight, lhs_id) < std::tie(rhs_src, rhs_dst, rhs_weight, rhs_id);
+// }
+// inline bool operator==(WEdgeId_4_1_7 const& lhs, WEdgeId_4_1_7 const& rhs) {
+//     auto const& lhs_src    = lhs.get_src();
+//     auto const& lhs_dst    = lhs.get_dst();
+//     auto const& lhs_weight = lhs.get_weight();
+//     auto const& lhs_id     = lhs.get_edge_id();
+//     auto const& rhs_src    = rhs.get_src();
+//     auto const& rhs_dst    = rhs.get_dst();
+//     auto const& rhs_weight = rhs.get_weight();
+//     auto const& rhs_id     = rhs.get_edge_id();
+//     return std::tie(lhs_src, lhs_dst, lhs_weight, lhs_id) == std::tie(rhs_src, rhs_dst, rhs_weight, rhs_id);
+// }
+// inline bool operator<(WEdgeId_6_1_7 const& lhs, WEdgeId_6_1_7 const& rhs) {
+//     auto const& lhs_src    = lhs.get_src();
+//     auto const& lhs_dst    = lhs.get_dst();
+//     auto const& lhs_weight = lhs.get_weight();
+//     auto const& lhs_id     = lhs.get_edge_id();
+//     auto const& rhs_src    = rhs.get_src();
+//     auto const& rhs_dst    = rhs.get_dst();
+//     auto const& rhs_weight = rhs.get_weight();
+//     auto const& rhs_id     = rhs.get_edge_id();
+//     return std::tie(lhs_src, lhs_dst, lhs_weight, lhs_id) < std::tie(rhs_src, rhs_dst, rhs_weight, rhs_id);
+// }
+// inline bool operator==(WEdgeId_6_1_7 const& lhs, WEdgeId_6_1_7 const& rhs) {
+//     auto const& lhs_src    = lhs.get_src();
+//     auto const& lhs_dst    = lhs.get_dst();
+//     auto const& lhs_weight = lhs.get_weight();
+//     auto const& lhs_id     = lhs.get_edge_id();
+//     auto const& rhs_src    = rhs.get_src();
+//     auto const& rhs_dst    = rhs.get_dst();
+//     auto const& rhs_weight = rhs.get_weight();
+//     auto const& rhs_id     = rhs.get_edge_id();
+//     return std::tie(lhs_src, lhs_dst, lhs_weight, lhs_id) == std::tie(rhs_src, rhs_dst, rhs_weight, rhs_id);
+// }
+// inline bool operator<(WEdgeId_4_4_8 const& lhs, WEdgeId_4_4_8 const& rhs) {
+//     auto const& lhs_src    = lhs.get_src();
+//     auto const& lhs_dst    = lhs.get_dst();
+//     auto const& lhs_weight = lhs.get_weight();
+//     auto const& lhs_id     = lhs.get_edge_id();
+//     auto const& rhs_src    = rhs.get_src();
+//     auto const& rhs_dst    = rhs.get_dst();
+//     auto const& rhs_weight = rhs.get_weight();
+//     auto const& rhs_id     = rhs.get_edge_id();
+//     return std::tie(lhs_src, lhs_dst, lhs_weight, lhs_id) < std::tie(rhs_src, rhs_dst, rhs_weight, rhs_id);
+// }
+// inline bool operator==(WEdgeId_4_4_8 const& lhs, WEdgeId_4_4_8 const& rhs) {
+//     auto const& lhs_src    = lhs.get_src();
+//     auto const& lhs_dst    = lhs.get_dst();
+//     auto const& lhs_weight = lhs.get_weight();
+//     auto const& lhs_id     = lhs.get_edge_id();
+//     auto const& rhs_src    = rhs.get_src();
+//     auto const& rhs_dst    = rhs.get_dst();
+//     auto const& rhs_weight = rhs.get_weight();
+//     auto const& rhs_id     = rhs.get_edge_id();
+//     return std::tie(lhs_src, lhs_dst, lhs_weight, lhs_id) == std::tie(rhs_src, rhs_dst, rhs_weight, rhs_id);
+// }
 
 inline bool operator==(WEdgeId const& lhs, WEdgeId const& rhs) {
     return std::tie(lhs.src_, lhs.dst_, lhs.weight_, lhs.global_id_)
@@ -284,9 +293,9 @@ inline bool operator<(Edge const& lhs, Edge const& rhs) {
 inline bool operator==(Edge const& lhs, Edge const& rhs) {
     return std::tie(lhs.src_, lhs.dst_) == std::tie(rhs.src_, rhs.dst_);
 }
-using WEdgeList   = std::vector<WEdge>;
-//using WEdgeList14 = std::vector<WEdge_6_1>;
-using EdgeList    = std::vector<std::pair<long long unsigned int, long long unsigned int>>;
+using WEdgeList = std::vector<WEdge>;
+// using WEdgeList14 = std::vector<WEdge_6_1>;
+using EdgeList = std::vector<std::pair<long long unsigned int, long long unsigned int>>;
 // template <typename EdgeType> inline VId src(const EdgeType& edge) {
 //   return edge.src;
 // }
@@ -352,3 +361,5 @@ struct parallel {};
 
 template <>
 struct fmt::formatter<kamsta::WEdge> : fmt::ostream_formatter {};
+template <>
+struct fmt::formatter<kamsta::Edge> : fmt::ostream_formatter {};

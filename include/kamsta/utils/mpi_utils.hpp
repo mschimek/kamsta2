@@ -81,7 +81,10 @@ auto prepare_send_buf(
             }
         }
     });
-    auto [send_counts, send_displs] = compute_send_counts_displs(tasks, comm.size());
+    auto [send_counts_tmp, send_displs_tmp] = compute_send_counts_displs(tasks, comm.size());
+    auto send_counts                        = std::move(send_counts_tmp);
+    auto send_displs                        = std::move(send_displs_tmp);
+    // do this to silence warning, as Lambda/OpenMP not able to capture structured binding ...
     default_init_vector<T> transformed_send_buf(static_cast<std::size_t>(send_displs.back() + send_counts.back()));
 
     // iterate over data and transform/move elems to correct position in send buffer
@@ -92,11 +95,53 @@ auto prepare_send_buf(
             if (dest == -1) {
                 continue;
             }
-            auto const& elem = data[j];
-            auto const  write_offset =
-                static_cast<std::size_t>(send_displs[static_cast<std::size_t>(dest)]) + task.send_counts_[dest];
+            auto const& elem         = data[j];
+            auto const  write_offset = static_cast<std::size_t>(send_displs[static_cast<std::size_t>(dest)])
+                                      + task.send_counts_[static_cast<std::size_t>(dest)];
             transformed_send_buf[write_offset] = transform(elem, j);
             ++task.send_counts_[dest]; // increment write pos
+        }
+    });
+    return std::make_tuple(std::move(transformed_send_buf), std::move(send_counts), std::move(send_displs));
+}
+
+template <typename GeneratorOp, typename DestinationOp, typename Comm>
+auto prepare_send_buf(
+    std::size_t n, GeneratorOp& gen, DestinationOp&& destination, std::size_t num_threads, Comm const& comm
+) {
+    using T    = std::invoke_result_t<GeneratorOp, std::size_t>;
+    auto tasks = create_tasks(n, num_threads, comm.size());
+    // determine send counts
+    default_init_vector<PEID> destinations(n);
+    parallel_for(0, tasks.size(), [&](std::size_t i) {
+        auto& task = tasks[i];
+        for (std::size_t j = task.idx_begin_; j < task.idx_end_; ++j) {
+            destinations[j] = destination(j);
+            if (destinations[j] == -1) {
+                continue;
+            }
+            ++task.send_counts_[static_cast<std::size_t>(destinations[j])];
+        }
+    });
+    auto [send_counts_tmp, send_displs_tmp] = compute_send_counts_displs(tasks, comm.size());
+    auto send_counts                        = std::move(send_counts_tmp);
+    auto send_displs                        = std::move(send_displs_tmp);
+    // do this to silence warning, as Lambda/OpenMP not able to capture structured binding ...
+    default_init_vector<T> transformed_send_buf(static_cast<std::size_t>(send_displs.back() + send_counts.back()));
+
+    // iterate range and construct elements in correct position in send buffer
+    parallel_for(0, tasks.size(), [&](std::size_t task_idx) {
+        auto& task = tasks[task_idx];
+        for (std::size_t i = task.idx_begin_; i < task.idx_end_; ++i) {
+            const PEID dest = destinations[i];
+            if (dest == -1) {
+                continue;
+            }
+            auto const write_offset = static_cast<std::size_t>(send_displs[static_cast<std::size_t>(dest)])
+                                      + task.send_counts_[static_cast<std::size_t>(dest)];
+            KASSERT(write_offset < transformed_send_buf.size());
+            transformed_send_buf[write_offset] = gen(i);
+            ++task.send_counts_[static_cast<std::size_t>(dest)]; // increment write pos
         }
     });
     return std::make_tuple(std::move(transformed_send_buf), std::move(send_counts), std::move(send_displs));
