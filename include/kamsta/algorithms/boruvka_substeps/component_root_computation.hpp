@@ -109,8 +109,18 @@ public:
         KASSERT(graph.local_n() == min_edges.size(), "There is not exactly one minimum weight edge for each vertex.");
     }
 
+    /// @brief Compute the roots of the components induced by the minimum edges incident to each vertex.
+    /// Additionally, split vertices are set as component roots to avoid additional communication (and -- to some extent
+    /// -- to handle (very) high-degree vertices, which are likely to span more than one rank).
+    /// The function does the following:
+    /// 1. Mark split vertices as roots
+    /// 2. For each non-root vertex v with min edge (v,u) set u as its predecessor/(temporary) representative.
+    /// 3. Communicate for each non-root vertex v along its min edge (v,u), to check whether min_edge(v) = min_edge(u).
+    ///    If so, do some tie breaking (without further communication) to determine the actual root of the boruvka
+    ///    pseudo root {v,u}.
     VertexRepresentatives execute() {
         VertexRepresentatives vertex_representatives(graph_.local_n());
+
         // set each split vertex locally as component root
         set_split_vertices_as_roots(vertex_representatives);
 
@@ -139,6 +149,8 @@ private:
         bool const is_sum_even = (local_edge.get_src() + local_edge.get_dst()) % 2 == 0;
         return is_sum_even == (local_edge.get_src() < local_edge.get_dst());
     }
+
+    /// @brief Set split vertices as component roots
     void set_split_vertices_as_roots(VertexRepresentatives& vertex_representatives) {
         auto const& vertex_locator = graph_.vertex_locator();
         if (graph_.local_n() != 0) {
@@ -157,6 +169,7 @@ private:
         }
     }
 
+    /// @brief Set predecessors of non-root vertices (and also set isolated vertices as roots)
     void set_predecessors_without_communication(VertexRepresentatives& vertex_representatives) {
         // set final representative/predecessor without communication
         auto const& vertex_locator = graph_.vertex_locator();
@@ -168,7 +181,7 @@ private:
                 return;
             }
             if (vertex_representatives.is_representative_final(local_vertex_id)) {
-                // do not process split vertices
+                // do not process split vertices, these have been set before
                 return;
             }
             // set predecesor of non isolated, unsplit vertices
