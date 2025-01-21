@@ -17,6 +17,7 @@
 #include "kamsta/algorithms/boruvka.hpp"
 #include "kamsta/definitions.hpp"
 #include "kamsta/utils/logging.hpp"
+#include "kamsta/algorithms/parameters.hpp"
 
 namespace mst {
 
@@ -175,12 +176,14 @@ bool check_result(std::vector<kamsta::WEdge> const _mst_edges, std::vector<kamst
 }
 
 std::vector<kamsta::WEdge> run_algorithm(Parameters const& params, std::vector<kamsta::WEdge>&& edgelist) {
+    kamsta::AlgoParameters algo_params;
+    algo_params.num_threads = params.num_threads;
     switch (params.algorithm) {
         case Algorithm::gather_kruskal: {
             return kamsta::gather_mst(std::move(edgelist));
         }
         case Algorithm::boruvka: {
-            return kamsta::boruvka(std::move(edgelist));
+            return kamsta::boruvka(algo_params, std::move(edgelist));
         }
         case Algorithm::filter_boruvka: {
         }

@@ -44,6 +44,16 @@ Edge get_unweighted_edge(WeightedEdge const& wedge) {
     return Edge{wedge.get_src(), wedge.get_dst()};
 }
 
+template <typename EdgeType>
+EdgeType flip_edge(EdgeType const& edge) {
+    EdgeType flipped_edge = edge;
+    auto src = edge.get_src();
+    auto dst = edge.get_dst();
+    flipped_edge.set_src(dst);
+    flipped_edge.set_dst(src);
+    return flipped_edge;
+}
+
 /***
  * @brief Returns a integer of type T with all bits set to but the inverse_bit_pos counting from the most signficiatn
  * bit (0-indexed).

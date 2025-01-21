@@ -68,24 +68,36 @@ struct NeighborSplitVertexLocator {
 
     PEID get_min_pe(Edge const& edge) const {
         auto const rank = get_min_pe_impl(edge);
-        KASSERT(edge_intervals_[static_cast<std::size_t>(rank)].min_edge_ <= edge, "Requested does not exist.");
-        KASSERT(edge_intervals_[static_cast<std::size_t>(rank)].max_edge_ >= edge, "Requested does not exist.");
+        KASSERT(
+            !(edge < edge_intervals_[static_cast<std::size_t>(rank)].min_edge_),
+            "Requested edge " << edge << " does not exist."
+        );
+        KASSERT(
+            !(edge_intervals_[static_cast<std::size_t>(rank)].max_edge_ < edge),
+            "Requested edge " << edge << " does not exist."
+        );
         return rank;
     }
 
     PEID get_min_pe(VId const& v) const {
-        return get_min_pe(Edge{v, 0});
+        return get_min_pe_impl(Edge{v, 0});
     }
 
     PEID get_max_pe(Edge const& edge) const {
         auto const rank = get_max_pe_impl(edge);
-        KASSERT(edge_intervals_[static_cast<std::size_t>(rank)].min_edge_ <= edge, "Requested does not exist.");
-        KASSERT(edge_intervals_[static_cast<std::size_t>(rank)].max_edge_ >= edge, "Requested does not exist.");
+        KASSERT(
+            !(edge < edge_intervals_[static_cast<std::size_t>(rank)].min_edge_),
+            "Requested edge " << edge << " does not exist."
+        );
+        KASSERT(
+            !(edge_intervals_[static_cast<std::size_t>(rank)].max_edge_ < edge),
+            "Requested edge " << edge << " does not exist."
+        );
         return rank;
     }
 
     PEID get_max_pe(VId const& v) const {
-        return get_max_pe(Edge{v, VID_MAX});
+        return get_max_pe_impl(Edge{v, VID_MAX});
     }
 
 private:
