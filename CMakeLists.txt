@@ -85,7 +85,10 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_BUILD_TYPE RELEASE)
 set(RQUICK_WITHOUT_OPENMP ON)
 
+
+set(MPI_DETERMINE_LIBRARY_VERSION TRUE)
 find_package(MPI REQUIRED)
+message("MPI_CXX_LIBRARY 1.10:", ${MPI_CXX_LIBRARY_VERSION_STRING})
 find_package(TBB REQUIRED)
 find_package(OpenMP REQUIRED)
 find_package(Threads REQUIRED)
@@ -147,3 +150,8 @@ add_library(timer ${CMAKE_CURRENT_SOURCE_DIR}/include/util/timer.cpp)
 target_link_libraries(timer PRIVATE base_target)
 
 add_subdirectory(benchmarks)
+
+enable_testing()
+include(CTest)
+add_subdirectory(extern)
+add_subdirectory(tests)
