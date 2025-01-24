@@ -4,6 +4,7 @@
 #include <kamping/measurements/timer.hpp>
 #include <spdlog/spdlog.h>
 
+#include "kamsta/algorithms/boruvka_substeps/component_contraction.hpp"
 #include "kamsta/algorithms/boruvka_substeps/component_root_computation.hpp"
 #include "kamsta/algorithms/boruvka_substeps/minimum_edge_computation.hpp"
 #include "kamsta/algorithms/parameters.hpp"
@@ -32,18 +33,11 @@ inline std::vector<WEdge> boruvka(AlgoParameters const& algo_params, std::vector
     timer().synchronize_and_start("compute_min_edges");
     REORDERING_BARRIER
     auto const& min_edge_idxs = FindMinimumEdgeInParallel::execute(graph);
-    spdlog::debug("min_edges: {}", min_edge_idxs);
-    auto const& vertex_representatives =
+    spdlog::debug(fmt::runtime("min_edges: {}"), min_edge_idxs);
+    auto vertex_representatives =
         ComputeComponentRoots{min_edge_idxs, graph, comm_world(), algo_params.num_threads}.execute();
-    std::size_t count = 0;
-    for (std::size_t i = 0; i < graph.local_n(); ++i) {
-        if (vertex_representatives.is_representative_root(i, graph.get_global_id(i))) {
-            auto id = min_edge_idxs[i];
-            spdlog::debug("local: {}, global: {}, min_edge: {}", i, graph.get_global_id(i), i < graph.edges().size() ? graph.edges()[min_edge_idxs[i]] : WEdge{});
-            ++count;
-        }
-    }
-    spdlog::info("remaining vertices: {}", count);
+    ComponentContraction{graph, vertex_representatives, comm_world(), algo_params.num_threads}.compute_representatives(
+    );
 
     // VertexRepresentatives representatives(graph.local_n());
 

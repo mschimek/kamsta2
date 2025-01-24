@@ -146,4 +146,5 @@ auto prepare_send_buf(
     });
     return std::make_tuple(std::move(transformed_send_buf), std::move(send_counts), std::move(send_displs));
 }
+
 } // namespace kamsta::mpi

@@ -12,6 +12,43 @@
 
 namespace kamsta {
 
+struct Representative {
+    VId  v;
+    PEID rank;
+    VId get_vertex_value() const {
+        VId value = v;
+        value = clear_bit(value, 0);
+        value = clear_bit(value, 1);
+        value = clear_bit(value, 2);
+        return value;
+    }
+    void set_as_root() {
+        v = set_bit(v, 0);
+    }
+    void set_as_predcessor_is_root() {
+        v = set_bit(v, 1);
+    }
+    void set_as_isolated_vertex() {
+        v = set_bit(v, 2);
+    }
+    void clear_marks() {
+        v = clear_bit(v, 0);
+        v = clear_bit(v, 1);
+        v = clear_bit(v, 2);
+    }
+    bool is_root() const {
+        return is_bit_set(v, 0);
+    }
+    bool is_predecessor_root() const {
+        return is_bit_set(v, 1);
+    }
+    bool is_isolated_vertex() const {
+        return is_bit_set(v, 2);
+    }
+    bool is_final_representative() const {
+        return is_predecessor_root();
+    }
+};
 /**
  * @brief For each local vertex this class contains either the root of the component to which it belongs or its
  * predecessor in the tree spanned by the components root.
@@ -24,73 +61,112 @@ namespace kamsta {
  * */
 class VertexRepresentatives {
 public:
-    VertexRepresentatives(std::size_t n) : predecessors_(n), predecessors_owning_ranks_(n) {
+    VertexRepresentatives(std::size_t n) : representatives_(n) {
         // zero first two bits in predecessors
-        parallel_init(predecessors_, [](std::size_t) {
-            VId value = VID_UNDEFINED;
-            VertexRepresentatives::clear_marks(value);
-            return value;
+        parallel_init(representatives_, [](std::size_t) {
+            Representative r{VID_UNDEFINED, PEID_UNDEFINED};
+            r.clear_marks();
+            return r;
         });
-        parallel_init(predecessors_owning_ranks_, [](std::size_t) { return PEID_UNDEFINED; });
     }
 
     void clear_marks() {
-        parallel_for(0, predecessors_.size(), [&](std::size_t i) { clear_marks(predecessors_[i]); });
+        parallel_for(0, representatives_.size(), [&](std::size_t i) { representatives_[i].clear_marks(); });
     }
 
     auto compute_vertices_with_nonfinal_representatives() const {
-        auto nonfinal_representatives = parlay::tabulate<std::uint8_t>(predecessors_.size(), [&](std::size_t const& i) {
-            return static_cast<std::uint8_t>(!is_root(predecessors_[i]));
+        auto nonfinal_representatives =
+            parlay::tabulate<std::uint8_t>(representatives_.size(), [&](std::size_t const& i) {
+                return static_cast<std::uint8_t>(!representatives_[i].is_predecessor_root());
+            });
+        auto                             idxs = parlay::pack_index(nonfinal_representatives);
+        default_init_vector<std::size_t> nonfinal_vertices(idxs.size());
+        parallel_init(nonfinal_vertices, [&](std::size_t i) { return idxs[i]; });
+        return nonfinal_vertices;
+    }
+
+    std::size_t count_non_isolated_roots() const {
+        return parlay::count_if(representatives_, [](auto const& rep) {
+            return rep.is_root() && !rep.is_isolated_vertex();
         });
-        return parlay::pack_index(nonfinal_representatives);
     }
 
     bool is_representative_final(std::size_t i) const {
-        return is_root(predecessors_[i]);
+        return representatives_[i].is_predecessor_root();
     }
 
-    bool is_representative_root(std::size_t i, VId v) const {
-        auto pred = predecessors_[i];
-        if (!is_root(pred)) {
-            return false;
-        }
-        clear_marks(pred);
-        return pred == v;
+    static bool is_representative_final_static(VId v) {
+        return is_predecessor_root(v);
+    }
+
+    void set_as_root(std::size_t i, VId own_global_id, PEID own_rank) {
+        auto& rep = representatives_[i];
+        rep.v     = own_global_id;
+        rep.set_as_root();
+        rep.set_as_predcessor_is_root();
+        rep.rank = own_rank;
+    }
+
+    void set_as_isolated_vertex(std::size_t i, VId own_global_id, PEID own_rank) {
+        auto& rep = representatives_[i];
+        rep.v     = own_global_id;
+        rep.set_as_root();
+        rep.set_as_predcessor_is_root();
+        rep.set_as_isolated_vertex();
+        rep.rank = own_rank;
     }
 
     void set_as_final_representative(std::size_t i, VId representative, PEID owning_rank) {
-        predecessors_[i]              = representative;
-        predecessors_owning_ranks_[i] = owning_rank; // not required?
-        set_as_root(predecessors_[i]);
+        auto& rep = representatives_[i];
+        rep.v     = representative;
+        rep.set_as_predcessor_is_root();
+        rep.rank = owning_rank;
     }
 
     void set_as_nonfinal_representative(std::size_t i, VId representative, PEID owning_rank) {
-        predecessors_[i]              = representative;
-        predecessors_owning_ranks_[i] = owning_rank;
+        auto& rep                     = representatives_[i];
+        rep.v                         = representative;
+        rep.rank                      = owning_rank;
     }
 
-    auto& predecessors() {
-        return predecessors_;
+    auto& representatives() {
+        return representatives_;
     }
 
-    auto& predecessors_home_rank() {
-        return predecessors_owning_ranks_;
+    auto& operator[](std::size_t i) {
+        return representatives_[i];
+    }
+
+    auto const& operator[](std::size_t i) const {
+        return representatives_[i];
+    }
+
+    std::size_t size() const {
+        return representatives_.size();
     }
 
 private:
-    static constexpr void clear_marks(VId& v) {
-        v = clear_bit(v, 0);
-    }
     static constexpr void set_as_root(VId& v) {
         v = set_bit(v, 0);
+    }
+    static constexpr void set_as_predcessor_is_root(VId& v) {
+        v = set_bit(v, 1);
+    }
+    static constexpr void set_as_isolated_vertex(VId& v) {
+        v = set_bit(v, 2);
     }
     static constexpr bool is_root(VId v) {
         return is_bit_set(v, 0);
     }
+    static constexpr bool is_predecessor_root(VId v) {
+        return is_bit_set(v, 1);
+    }
+    static constexpr bool is_isolated_vertex(VId v) {
+        return is_bit_set(v, 2);
+    }
 
 private:
-    default_init_vector<VId> predecessors_;
-    default_init_vector<int> predecessors_owning_ranks_;
+    default_init_vector<Representative> representatives_;
 };
 
 template <typename Graph, typename Communicator>
@@ -160,11 +236,11 @@ private:
             KASSERT(v_max != VID_UNDEFINED);
             if (vertex_locator.is_vertex_split(v_min)) {
                 VId const local_id = graph_.get_local_id(v_min);
-                vertex_representatives.set_as_final_representative(local_id, v_min, comm_.rank_signed());
+                vertex_representatives.set_as_root(local_id, v_min, comm_.rank_signed());
             }
             if (vertex_locator.is_vertex_split(v_max)) {
                 VId const local_id = graph_.get_local_id(v_max);
-                vertex_representatives.set_as_final_representative(local_id, v_max, comm_.rank_signed());
+                vertex_representatives.set_as_root(local_id, v_max, comm_.rank_signed());
             }
         }
     }
@@ -177,7 +253,7 @@ private:
             LocalEdgeId const min_edge_local_id = min_edges_[local_vertex_id];
             if (!is_defined<LocalEdgeId>(min_edge_local_id)) {
                 // mark isolated vertices as final
-                vertex_representatives.set_as_final_representative(local_vertex_id, VID_UNDEFINED, comm_.rank_signed());
+                vertex_representatives.set_as_isolated_vertex(local_vertex_id, VID_UNDEFINED, comm_.rank_signed());
                 return;
             }
             if (vertex_representatives.is_representative_final(local_vertex_id)) {
@@ -206,11 +282,11 @@ private:
             if (vertex_representatives.is_representative_final(i)) {
                 return -1;
             }
-            return vertex_representatives.predecessors_home_rank()[i];
+            return vertex_representatives[i].rank;
         };
 
         auto elem_generator = [&](std::size_t i) {
-            return Edge{graph_.get_global_id(static_cast<LocalVId>(i)), vertex_representatives.predecessors()[i]};
+            return Edge{graph_.get_global_id(static_cast<LocalVId>(i)), vertex_representatives[i].v};
         };
         auto [s_buffer, s_counts, s_displs] =
             kamsta::mpi::prepare_send_buf(graph_.local_n(), elem_generator, get_destination, num_threads_, comm_);
@@ -227,12 +303,12 @@ private:
                 return;
             }
             if (is_local_src_root(local_edge, remote_edge)) {
-                vertex_representatives.set_as_final_representative(local_id, local_edge.get_src(), comm_.rank_signed());
+                vertex_representatives.set_as_root(local_id, local_edge.get_src(), comm_.rank_signed());
             } else {
                 vertex_representatives.set_as_final_representative(
                     local_id,
                     local_edge.get_dst(),
-                    vertex_representatives.predecessors_home_rank()[local_id]
+                    vertex_representatives[local_id].rank
                 );
             }
         });

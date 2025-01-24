@@ -1,0 +1,139 @@
+#pragma once
+
+#include <span>
+
+#include "kamsta/algorithms/boruvka_substeps/component_root_computation.hpp"
+#include "kamsta/definitions.hpp"
+
+namespace kamsta {
+struct Reply {
+    VId  local_v;
+    VId  predecessor;
+    PEID rank_predecessor;
+
+    friend std::ostream& operator<<(std::ostream& out, Reply const& reply) {
+        return out << "(" << reply.local_v << ", " << reply.predecessor << ", " << reply.rank_predecessor << ")";
+    }
+};
+
+struct Request {
+    VId  local_v;
+    VId  predecessor;
+    PEID rank_v;
+
+    friend std::ostream& operator<<(std::ostream& out, Request const& request) {
+        return out << "(" << request.local_v << ", " << request.predecessor << ", " << request.rank_v << ")";
+    }
+};
+
+template <typename Graph, typename Communicator>
+class PointerDoubling {
+public:
+    PointerDoubling(
+        default_init_vector<std::size_t>&& unfinished_vertices,
+        VertexRepresentatives&             vertex_representatives,
+        Graph const&                       graph,
+        Communicator const&                comm,
+        std::size_t                        num_threads,
+        bool                               local_preprocessing = false
+    )
+        : unfinished_vertices_{std::move(unfinished_vertices)},
+          unfinished_vertices_swap_(unfinished_vertices_.size()),
+          vertex_representatives_{vertex_representatives},
+          graph_{graph},
+          comm_{comm},
+          num_threads_{num_threads},
+          local_preprocessing_{local_preprocessing} {}
+
+    void execute() {
+        if (local_preprocessing_) {
+            // TODO implemet local preprocessing (should not have a large effect)
+        }
+        while (!has_finished()) {
+            // TODO could also implement aggregation if multiple vertices have same predecessor
+            auto recv_requests = send_requests();
+            auto recv_replies  = send_replies(recv_requests);
+            process_replies(recv_replies);
+        }
+    }
+
+private:
+    bool has_finished() {
+        using namespace kamping;
+        return comm_.allreduce_single(send_buf(unfinished_vertices_.size()), op(ops::plus<>{})) == 0u;
+    }
+    auto send_requests() {
+        using namespace kamping;
+        auto generate_request = [&](std::size_t i) {
+            std::size_t unfinished_vertex = unfinished_vertices_[i];
+            Request     req;
+            req.local_v     = unfinished_vertex;
+            req.predecessor = vertex_representatives_[unfinished_vertex].get_vertex_value();
+            req.rank_v = comm_.rank_signed();
+            return req;
+        };
+
+        auto destination = [&](std::size_t i) {
+            std::size_t unfinished_vertex = unfinished_vertices_[i];
+            return vertex_representatives_[unfinished_vertex].rank;
+        };
+
+        auto [buffer, counts, displs] =
+            mpi::prepare_send_buf(unfinished_vertices_.size(), generate_request, destination, num_threads_, comm_);
+        return comm_.alltoallv(send_buf(buffer), send_counts(counts), send_displs(displs));
+    }
+
+    auto send_replies(std::span<Request const> recv_requests) {
+        using namespace kamping;
+        auto generate_reply = [&](std::size_t i) {
+            auto const&       request = recv_requests[i];
+            Reply             reply;
+            std::size_t const local_v = graph_.get_local_id(request.predecessor);
+            reply.local_v             = request.local_v;
+            reply.predecessor         = vertex_representatives_[local_v].v;
+            reply.rank_predecessor    = vertex_representatives_[local_v].rank;
+            return reply;
+        };
+
+        auto destination = [&](std::size_t i) {
+            return recv_requests[i].rank_v;
+        };
+
+        auto [buffer, counts, displs] =
+            mpi::prepare_send_buf(unfinished_vertices_.size(), generate_reply, destination, num_threads_, comm_);
+        return comm_.alltoallv(send_buf(buffer), send_counts(counts), send_displs(displs));
+    }
+
+    void process_replies(std::span<Reply const> recv_replies) {
+        // update representatives with representative of representative
+        parallel_for(0, recv_replies.size(), [&](std::size_t i) {
+            auto const& reply = recv_replies[i];
+            KASSERT(reply.local_v < vertex_representatives_.size());
+            vertex_representatives_[reply.local_v].v    = reply.predecessor;
+            vertex_representatives_[reply.local_v].rank = reply.rank_predecessor;
+        });
+        // remove vertices with final representatives
+        KASSERT(unfinished_vertices_.size() <= unfinished_vertices_swap_.size());
+        std::size_t const num_unfinished_vertices =
+            parlay::filter_into_uninitialized(unfinished_vertices_, unfinished_vertices_swap_, [&](auto const& idx) {
+                return !vertex_representatives_[idx].is_final_representative();
+            });
+        unfinished_vertices_swap_.resize(num_unfinished_vertices);
+        std::swap(unfinished_vertices_swap_, unfinished_vertices_);
+    }
+
+private:
+    default_init_vector<std::size_t> unfinished_vertices_;
+    default_init_vector<std::size_t> unfinished_vertices_swap_;
+    VertexRepresentatives&           vertex_representatives_;
+    Graph const&                     graph_;
+    Communicator const&              comm_;
+    std::size_t                      num_threads_;
+    bool const                       local_preprocessing_;
+};
+} // namespace kamsta
+
+template <>
+struct fmt::formatter<kamsta::Request> : fmt::ostream_formatter {};
+template <>
+struct fmt::formatter<kamsta::Reply> : fmt::ostream_formatter {};

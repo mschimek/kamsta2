@@ -118,7 +118,7 @@ list( APPEND WARNING_FLAGS
 
 target_compile_options(base_target INTERFACE ${WARNING_FLAGS} -DPARLAY_OPENMP -O3 -march=native -mcx16 -Wno-psabi)
 target_compile_definitions(base_target INTERFACE NDEBUG USE_ASSERTIONS)
-target_compile_features(base_target INTERFACE cxx_std_17)
+target_compile_features(base_target INTERFACE cxx_std_20)
 
 target_link_libraries(base_target INTERFACE MPI::MPI_CXX TBB::tbb OpenMP::OpenMP_CXX parlay)
 #target_link_libraries_system(base_target INTERFACE parlay)
