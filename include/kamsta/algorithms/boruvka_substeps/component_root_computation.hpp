@@ -95,10 +95,6 @@ public:
         return representatives_[i].is_predecessor_root();
     }
 
-    static bool is_representative_final_static(VId v) {
-        return is_predecessor_root(v);
-    }
-
     void set_as_root(std::size_t i, VId own_global_id, PEID own_rank) {
         auto& rep = representatives_[i];
         rep.v     = own_global_id;
@@ -129,10 +125,6 @@ public:
         rep.rank                      = owning_rank;
     }
 
-    auto& representatives() {
-        return representatives_;
-    }
-
     auto& operator[](std::size_t i) {
         return representatives_[i];
     }
@@ -143,26 +135,6 @@ public:
 
     std::size_t size() const {
         return representatives_.size();
-    }
-
-private:
-    static constexpr void set_as_root(VId& v) {
-        v = set_bit(v, 0);
-    }
-    static constexpr void set_as_predcessor_is_root(VId& v) {
-        v = set_bit(v, 1);
-    }
-    static constexpr void set_as_isolated_vertex(VId& v) {
-        v = set_bit(v, 2);
-    }
-    static constexpr bool is_root(VId v) {
-        return is_bit_set(v, 0);
-    }
-    static constexpr bool is_predecessor_root(VId v) {
-        return is_bit_set(v, 1);
-    }
-    static constexpr bool is_isolated_vertex(VId v) {
-        return is_bit_set(v, 2);
     }
 
 private:

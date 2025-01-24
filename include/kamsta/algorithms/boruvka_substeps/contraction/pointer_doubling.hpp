@@ -6,6 +6,8 @@
 #include "kamsta/definitions.hpp"
 
 namespace kamsta {
+
+namespace contraction::utils {
 struct Reply {
     VId  local_v;
     VId  predecessor;
@@ -25,6 +27,7 @@ struct Request {
         return out << "(" << request.local_v << ", " << request.predecessor << ", " << request.rank_v << ")";
     }
 };
+} // namespace contraction::utils
 
 template <typename Graph, typename Communicator>
 class PointerDoubling {
@@ -65,11 +68,11 @@ private:
     auto send_requests() {
         using namespace kamping;
         auto generate_request = [&](std::size_t i) {
-            std::size_t unfinished_vertex = unfinished_vertices_[i];
-            Request     req;
+            std::size_t                 unfinished_vertex = unfinished_vertices_[i];
+            contraction::utils::Request req;
             req.local_v     = unfinished_vertex;
             req.predecessor = vertex_representatives_[unfinished_vertex].get_vertex_value();
-            req.rank_v = comm_.rank_signed();
+            req.rank_v      = comm_.rank_signed();
             return req;
         };
 
@@ -83,15 +86,15 @@ private:
         return comm_.alltoallv(send_buf(buffer), send_counts(counts), send_displs(displs));
     }
 
-    auto send_replies(std::span<Request const> recv_requests) {
+    auto send_replies(std::span<contraction::utils::Request const> recv_requests) {
         using namespace kamping;
         auto generate_reply = [&](std::size_t i) {
-            auto const&       request = recv_requests[i];
-            Reply             reply;
-            std::size_t const local_v = graph_.get_local_id(request.predecessor);
-            reply.local_v             = request.local_v;
-            reply.predecessor         = vertex_representatives_[local_v].v;
-            reply.rank_predecessor    = vertex_representatives_[local_v].rank;
+            auto const&               request = recv_requests[i];
+            contraction::utils::Reply reply;
+            std::size_t const         local_v = graph_.get_local_id(request.predecessor);
+            reply.local_v                     = request.local_v;
+            reply.predecessor                 = vertex_representatives_[local_v].v;
+            reply.rank_predecessor            = vertex_representatives_[local_v].rank;
             return reply;
         };
 
@@ -104,7 +107,7 @@ private:
         return comm_.alltoallv(send_buf(buffer), send_counts(counts), send_displs(displs));
     }
 
-    void process_replies(std::span<Reply const> recv_replies) {
+    void process_replies(std::span<contraction::utils::Reply const> recv_replies) {
         // update representatives with representative of representative
         parallel_for(0, recv_replies.size(), [&](std::size_t i) {
             auto const& reply = recv_replies[i];
@@ -134,6 +137,6 @@ private:
 } // namespace kamsta
 
 template <>
-struct fmt::formatter<kamsta::Request> : fmt::ostream_formatter {};
+struct fmt::formatter<kamsta::contraction::utils::Request> : fmt::ostream_formatter {};
 template <>
-struct fmt::formatter<kamsta::Reply> : fmt::ostream_formatter {};
+struct fmt::formatter<kamsta::contraction::utils::Reply> : fmt::ostream_formatter {};
