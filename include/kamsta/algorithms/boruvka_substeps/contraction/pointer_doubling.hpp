@@ -103,7 +103,7 @@ private:
         };
 
         auto [buffer, counts, displs] =
-            mpi::prepare_send_buf(unfinished_vertices_.size(), generate_reply, destination, num_threads_, comm_);
+            mpi::prepare_send_buf(recv_requests.size(), generate_reply, destination, num_threads_, comm_);
         return comm_.alltoallv(send_buf(buffer), send_counts(counts), send_displs(displs));
     }
 
