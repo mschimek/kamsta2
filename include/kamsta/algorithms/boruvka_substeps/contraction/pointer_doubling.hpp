@@ -8,16 +8,19 @@
 namespace kamsta {
 
 namespace contraction::utils {
+/// @brief Encapsulates a reply to a pointer doubling request asking for a vertex predecessor's predecessor.
 struct Reply {
     VId  local_v;
-    VId  predecessor;
-    PEID rank_predecessor;
+    VId  pred_predecessor;
+    PEID rank_pred_predecessor;
 
     friend std::ostream& operator<<(std::ostream& out, Reply const& reply) {
-        return out << "(" << reply.local_v << ", " << reply.predecessor << ", " << reply.rank_predecessor << ")";
+        return out << "(" << reply.local_v << ", " << reply.pred_predecessor << ", " << reply.rank_pred_predecessor
+                   << ")";
     }
 };
 
+/// @brief Encapsulates a request asking for a vertex (local_v) predecessor's predecessor.
 struct Request {
     VId  local_v;
     VId  predecessor;
@@ -29,6 +32,7 @@ struct Request {
 };
 } // namespace contraction::utils
 
+/// @brief Performs simple direct pointer doubling on non final representatives
 template <typename Graph, typename Communicator>
 class PointerDoubling {
 public:
@@ -91,10 +95,10 @@ private:
         auto generate_reply = [&](std::size_t i) {
             auto const&               request = recv_requests[i];
             contraction::utils::Reply reply;
-            std::size_t const         local_v = graph_.get_local_id(request.predecessor);
-            reply.local_v                     = request.local_v;
-            reply.predecessor                 = vertex_representatives_[local_v].v;
-            reply.rank_predecessor            = vertex_representatives_[local_v].rank;
+            std::size_t const         local_id_predecessor = graph_.get_local_id(request.predecessor);
+            reply.local_v                                  = request.local_v;
+            reply.pred_predecessor                         = vertex_representatives_[local_id_predecessor].v;
+            reply.rank_pred_predecessor                    = vertex_representatives_[local_id_predecessor].rank;
             return reply;
         };
 
@@ -112,8 +116,8 @@ private:
         parallel_for(0, recv_replies.size(), [&](std::size_t i) {
             auto const& reply = recv_replies[i];
             KASSERT(reply.local_v < vertex_representatives_.size());
-            vertex_representatives_[reply.local_v].v    = reply.predecessor;
-            vertex_representatives_[reply.local_v].rank = reply.rank_predecessor;
+            vertex_representatives_[reply.local_v].v    = reply.pred_predecessor;
+            vertex_representatives_[reply.local_v].rank = reply.rank_pred_predecessor;
         });
         // remove vertices with final representatives
         KASSERT(unfinished_vertices_.size() <= unfinished_vertices_swap_.size());
