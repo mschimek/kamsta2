@@ -1,0 +1,131 @@
+#pragma once
+
+#include <span>
+
+#include <ips4o/ips4o.hpp>
+#include <kamping/collectives/alltoall.hpp>
+#include <kamping/communicator.hpp>
+#include <kamping/measurements/timer.hpp>
+
+#include "kamsta/algorithms/boruvka_substeps/component_root_computation.hpp"
+#include "kamsta/datastructures/growt.hpp"
+#include "kamsta/definitions.hpp"
+#include "kamsta/edge_comparators.hpp"
+#include "kamsta/utils/mpi_utils.hpp"
+
+namespace kamsta {
+
+template <typename Graph, typename Communicator>
+class ExchangeComponentRoots {
+    using EdgeType = typename Graph::EdgeType;
+    struct Message {
+        VId name;
+        VId new_name;
+    };
+
+public:
+    ExchangeComponentRoots(VertexRepresentatives const& vertex_representatives, Graph& graph, Communicator const& comm)
+        : vertex_representatives_{vertex_representatives},
+          graph_{graph},
+          comm_{comm} {}
+    auto execute() {
+        using namespace kamping;
+        default_init_vector<PEID> destination_ranks(graph_.edges().size());
+        kamping::measurements::timer().start("local_sort_edges");
+        ips4o::parallel::sort(graph_.edges().begin(), graph_.edges().end(), SrcDstOrder<EdgeType>{});
+        kamping::measurements::timer().stop();
+        spdlog::debug("exchange component roots");
+        parallel_for(0, comm_.thread_size(), [&](std::size_t thread_index) {
+            auto const [edges_chunk, ranks_chunk] = create_task(thread_index, destination_ranks);
+            compute_destination_ranks(edges_chunk, ranks_chunk);
+        });
+        auto generate_msg = [&](std::size_t i) {
+            VId const   src            = graph_.edges()[i].get_src();
+            VId const   local_id       = graph_.get_local_id(src);
+            auto const& representative = vertex_representatives_[local_id];
+            return Message{src, representative.get_vertex_value()};
+        };
+        auto destination = [&](std::size_t i) {
+            return destination_ranks[i];
+        };
+        auto [buffer, counts, displs] =
+            mpi::prepare_send_buf(graph_.edges().size(), generate_msg, destination, comm_.thread_size(), comm_);
+        auto recv_buf = comm_.alltoallv(send_buf(buffer), send_counts(counts), send_displs(displs));
+
+        std::size_t const        map_size = static_cast<std::size_t>(static_cast<double>(recv_buf.size()) * 1.1);
+        growt::GlobalVIdMap<VId> map{map_size};
+        parallel_for(0, recv_buf.size(), [&](std::size_t i) {
+            auto const& elem = recv_buf[i];
+            static_assert(sizeof(VId) >= 8);
+            map.insert(elem.name + 1, elem.new_name);
+        });
+        return map;
+    }
+
+private:
+    std::pair<std::span<EdgeType const>, std::span<PEID>>
+    create_task(std::size_t task_index, default_init_vector<PEID>& destination_ranks) {
+        std::size_t const  size              = graph_.edges().size();
+        std::size_t const  chunk_size        = size / comm_.thread_size();
+        std::size_t const  remainder         = size % comm_.thread_size();
+        bool const         is_last_task      = comm_.thread_size() == (1 + task_index);
+        std::size_t const  actual_chunk_size = chunk_size + (is_last_task ? remainder : 0ull);
+        std::int64_t const begin_offset      = static_cast<std::int64_t>(task_index * chunk_size);
+        spdlog::debug(
+            "size: {}, chunk_size {}, remainder {}, is_last_task {}, threads: {}",
+            size,
+            chunk_size,
+            remainder,
+            is_last_task,
+            comm_.thread_size()
+        );
+        auto edge_chunk             = std::span(graph_.edges().begin() + begin_offset, actual_chunk_size);
+        auto destination_rank_chunk = std::span(destination_ranks.begin() + begin_offset, actual_chunk_size);
+
+        return std::make_pair(edge_chunk, destination_rank_chunk);
+    }
+
+    /// dst_pe[i] contains the destination pe for the information about the new
+    /// src representative for the i-th edge or -1 if it is a duplicate or dst
+    /// belongs to the same rank.
+    /// TODO check this note, not sure that it really holds, is a problem
+    /// Note that it is possible that the back edge to an input edge e does not
+    /// exists if the input edge e = (u,v) is not the lightest edge among all
+    /// edges from u to v and the filtering process has not discarded e (as the
+    /// other (u,v) are located on another PE)
+    void compute_destination_ranks(std::span<EdgeType const> chunk, std::span<PEID> destination_rank) {
+        KASSERT(chunk.size() == destination_rank.size());
+        KASSERT(std::is_sorted(chunk.begin(), chunk.end(), kamsta::SrcDstOrder<EdgeType>{}));
+
+        if (chunk.empty()) {
+            return;
+        }
+
+        auto const& edges       = graph_.edges();
+        VId         prev_vertex = chunk.begin()->get_src();
+        const PEID  sentinel    = -1;
+        PEID        prev_rank   = sentinel;
+
+        for (std::size_t i = 0; i < chunk.size(); ++i) {
+            auto const& cur_edge = chunk[i];
+            if (prev_vertex != cur_edge.get_src()) {
+                prev_rank = sentinel; // reset pe
+            }
+            Edge const back_edge                  = flip_edge(get_unweighted_edge(cur_edge));
+            const PEID rank                       = graph_.vertex_locator().get_min_pe(back_edge);
+            bool const is_duplicate_or_local_edge = prev_rank == rank || rank == comm_.rank_signed();
+            if (is_duplicate_or_local_edge)
+                destination_rank[i] = sentinel;
+            else
+                destination_rank[i] = rank;
+            prev_rank = rank;
+            prev_rank = cur_edge.get_src();
+        }
+    }
+
+private:
+    VertexRepresentatives const& vertex_representatives_;
+    Graph&                       graph_;
+    Communicator const&          comm_;
+};
+} // namespace kamsta

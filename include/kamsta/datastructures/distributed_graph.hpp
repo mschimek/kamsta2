@@ -29,10 +29,11 @@ private:
     VId _end;
 };
 
-template <typename EdgeType>
+template <typename EdgeTypeParam>
 class DistributedGraph {
 public:
-    DistributedGraph(default_init_vector<EdgeType>&& edges) : edges_{std::move(edges)} {
+    using EdgeType = EdgeTypeParam;
+    DistributedGraph(default_init_vector<EdgeTypeParam>&& edges) : edges_{std::move(edges)} {
         Edge min_edge{VID_UNDEFINED, VID_UNDEFINED};
         Edge max_edge{VID_UNDEFINED, VID_UNDEFINED};
         if (!edges_.empty()) {

@@ -78,13 +78,9 @@ add_library(base_target2 INTERFACE )
 target_link_libraries(base_target2 INTERFACE KaGen::KaGen kamping::kamping CLI11::CLI11 spdlog::spdlog)
 target_include_directories(base_target2 INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
-
-
-
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_BUILD_TYPE RELEASE)
 set(RQUICK_WITHOUT_OPENMP ON)
-
 
 set(MPI_DETERMINE_LIBRARY_VERSION TRUE)
 find_package(MPI REQUIRED)
@@ -115,6 +111,7 @@ list( APPEND WARNING_FLAGS
     "-Wunused"
 )
 
+target_link_libraries(base_target2 INTERFACE growt)
 
 target_compile_options(base_target INTERFACE ${WARNING_FLAGS} -DPARLAY_OPENMP -O3 -march=native -mcx16 -Wno-psabi)
 target_compile_definitions(base_target INTERFACE NDEBUG USE_ASSERTIONS)

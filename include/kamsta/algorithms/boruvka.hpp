@@ -7,9 +7,11 @@
 #include "kamsta/algorithms/boruvka_substeps/component_contraction.hpp"
 #include "kamsta/algorithms/boruvka_substeps/component_root_computation.hpp"
 #include "kamsta/algorithms/boruvka_substeps/minimum_edge_computation.hpp"
+#include "kamsta/algorithms/boruvka_substeps/retrieve_vertex_names.hpp"
 #include "kamsta/algorithms/parameters.hpp"
 #include "kamsta/datastructures/distributed_graph.hpp"
 #include "kamsta/definitions.hpp"
+#include "kamsta/utils/mpi/multithread_communicator.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
 #include "kamsta/utils/utils.hpp"
 
@@ -20,24 +22,33 @@ namespace kamsta {
 inline std::vector<WEdge> boruvka(AlgoParameters const& algo_params, std::vector<WEdge>&& edges) {
     using namespace kamping;
     using namespace kamping::measurements;
-    timer().synchronize_and_start("graph_construction");
-    REORDERING_BARRIER
-    spdlog::debug("before graph: #edges: {}", edges.size());
-    DistributedGraph<WEdge> graph(parallel_copy(edges));
-    REORDERING_BARRIER
-    timer().stop_and_append();
-    REORDERING_BARRIER
-    spdlog::debug("graph: {}", graph.vertex_locator());
+    Communicator<std::vector, kamsta::mpi::Multit readSupport> comm;
+    comm.set_thread_size(algo_params.num_threads);
 
-    REORDERING_BARRIER
+    timer().synchronize_and_start("graph_construction");
+    DistributedGraph<WEdge> graph(parallel_copy(edges));
+    timer().stop_and_append();
+
     timer().synchronize_and_start("compute_min_edges");
-    REORDERING_BARRIER
     auto const& min_edge_idxs = FindMinimumEdgeInParallel::execute(graph);
-    spdlog::debug(fmt::runtime("min_edges: {}"), min_edge_idxs);
+    timer().stop();
+
+    timer().synchronize_and_start("compute_component_roots");
     auto vertex_representatives =
         ComputeComponentRoots{min_edge_idxs, graph, comm_world(), algo_params.num_threads}.execute();
+    timer().stop();
+
+    timer().synchronize_and_start("contract_components");
+    spdlog::debug("contract components");
     ComponentContraction{graph, vertex_representatives, comm_world(), algo_params.num_threads}.compute_representatives(
     );
+    vertex_representatives.clear_marks();
+    timer().stop();
+
+    timer().synchronize_and_start("exchange_component_roots");
+    spdlog::debug("before exchange component roots");
+    ExchangeComponentRoots{vertex_representatives, graph, comm}.execute();
+    timer().stop();
 
     // VertexRepresentatives representatives(graph.local_n());
 
