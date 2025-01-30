@@ -81,7 +81,7 @@ struct WEdge {
     VId    dst_;
     Weight weight_;
     WEdge() = default;
-    WEdge(VId src, VId dst, Weight weight) : src_{src}, dst_{dst}, weight_{weight} {}
+    WEdge(VId src, VId dst, Weight weight) noexcept : src_{src}, dst_{dst}, weight_{weight} {}
     Weight get_weight() const {
         return weight_;
     }

@@ -6,6 +6,7 @@
 
 #include "kamsta/algorithms/boruvka_substeps/component_contraction.hpp"
 #include "kamsta/algorithms/boruvka_substeps/component_root_computation.hpp"
+#include "kamsta/algorithms/boruvka_substeps/edge_processing.hpp"
 #include "kamsta/algorithms/boruvka_substeps/minimum_edge_computation.hpp"
 #include "kamsta/algorithms/boruvka_substeps/retrieve_vertex_names.hpp"
 #include "kamsta/algorithms/parameters.hpp"
@@ -22,7 +23,7 @@ namespace kamsta {
 inline std::vector<WEdge> boruvka(AlgoParameters const& algo_params, std::vector<WEdge>&& edges) {
     using namespace kamping;
     using namespace kamping::measurements;
-    Communicator<std::vector, kamsta::mpi::Multit readSupport> comm;
+    Communicator<std::vector, kamsta::mpi::MultithreadSupport> comm;
     comm.set_thread_size(algo_params.num_threads);
 
     timer().synchronize_and_start("graph_construction");
@@ -47,7 +48,16 @@ inline std::vector<WEdge> boruvka(AlgoParameters const& algo_params, std::vector
 
     timer().synchronize_and_start("exchange_component_roots");
     spdlog::debug("before exchange component roots");
-    ExchangeComponentRoots{vertex_representatives, graph, comm}.execute();
+    auto remote_vertex_representatives = ExchangeComponentRoots{vertex_representatives, graph, comm}.execute();
+    timer().stop();
+
+    timer().synchronize_and_start("rename_edges");
+    EdgeProcessor edge_processor{graph};
+    edge_processor.rename_edges(vertex_representatives, remote_vertex_representatives);
+    timer().stop();
+
+    timer().synchronize_and_start("remove_self_loops");
+    edge_processor.remove_self_loops();
     timer().stop();
 
     // VertexRepresentatives representatives(graph.local_n());
