@@ -1,6 +1,7 @@
 #pragma once
 
 #include <kamping/collectives/alltoall.hpp>
+#include <kamping/communicator.hpp>
 #include <kamping/measurements/timer.hpp>
 #include <spdlog/spdlog.h>
 
@@ -14,16 +15,21 @@
 #include "kamsta/definitions.hpp"
 #include "kamsta/utils/mpi/multithread_communicator.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
+#include "kamsta/utils/sorting/twolevel_samplesort.hpp"
 #include "kamsta/utils/utils.hpp"
 
 namespace kamsta {
 
-#define REORDERING_BARRIER asm volatile("" ::: "memory");
+// #define REORDERING_BARRIER asm volatile("" ::: "memory");
 
 inline std::vector<WEdge> boruvka(AlgoParameters const& algo_params, std::vector<WEdge>&& edges) {
     using namespace kamping;
     using namespace kamping::measurements;
-    Communicator<std::vector, kamsta::mpi::MultithreadSupport> comm;
+    using MultithreadComm = Communicator<default_init_vector, kamsta::mpi::MultithreadSupport>;
+    MultithreadComm                                    comm;
+
+    mpi::MemoryAwareGridCommmunicator<MultithreadComm> grid_comm(comm, algo_params.max_ranks_per_compute_node);
+
     comm.set_thread_size(algo_params.num_threads);
 
     timer().synchronize_and_start("graph_construction");
@@ -59,6 +65,11 @@ inline std::vector<WEdge> boruvka(AlgoParameters const& algo_params, std::vector
     timer().synchronize_and_start("remove_self_loops");
     edge_processor.remove_self_loops();
     timer().stop();
+    std::span edgesss = graph.edges();
+
+    auto sorted_edges =
+        sort(std::span<WEdge const>{graph.edges()}, grid_comm, SrcDstWeightOrder<WEdge>{});
+    spdlog::info(fmt::runtime("sorted edges: {}"), sorted_edges);
 
     // VertexRepresentatives representatives(graph.local_n());
 

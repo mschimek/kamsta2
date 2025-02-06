@@ -1,4 +1,5 @@
 #include "kagen/context.h"
+#include <map>
 #include <string>
 
 #include <CLI/App.hpp>
@@ -6,7 +7,9 @@
 #include <CLI/Formatter.hpp>
 #include <backward.hpp>
 #include <kamping/collectives/allreduce.hpp>
+#include <kamping/collectives/alltoall.hpp>
 #include <kamping/collectives/reduce.hpp>
+#include <kamping/communicator.hpp>
 #include <kamping/measurements/counter.hpp>
 #include <kamping/measurements/printer.hpp>
 #include <kamping/measurements/timer.hpp>
@@ -75,19 +78,20 @@ int read_omp_num_threads() {
 
 struct Parameters {
     // general setup parameter like input config, check level etc.
-    std::string kagen_option_string = "";
-    Graphtype   graphtype           = Graphtype::gnm;
-    std::size_t num_vertices        = 1'000;
-    std::size_t num_edges           = 10'000;
-    std::size_t num_iterations      = 1;
-    std::size_t maximum_weight      = 1u << 15;
-    std::size_t num_pe              = 1;
-    std::size_t num_threads         = 1;
-    std::string infile_directory    = "";
-    std::string output_file         = "stdcout";
-    std::string json_output_path    = "";
-    CheckLevel  check_level         = CheckLevel::no_checks;
-    Algorithm   algorithm           = Algorithm::boruvka;
+    std::string kagen_option_string        = "";
+    Graphtype   graphtype                  = Graphtype::gnm;
+    std::size_t num_vertices               = 1'000;
+    std::size_t num_edges                  = 10'000;
+    std::size_t num_iterations             = 1;
+    std::size_t maximum_weight             = 1u << 15;
+    std::size_t num_pe                     = 1;
+    std::size_t num_threads                = 1;
+    std::size_t max_ranks_per_compute_node = 1;
+    std::string infile_directory           = "";
+    std::string output_file                = "stdcout";
+    std::string json_output_path           = "";
+    CheckLevel  check_level                = CheckLevel::no_checks;
+    Algorithm   algorithm                  = Algorithm::boruvka;
 
     std::vector<std::pair<std::string, std::string>> config() const {
         std::vector<std::pair<std::string, std::string>> config_vector;
@@ -114,6 +118,7 @@ struct Parameters {
         }
         config_vector.emplace_back("num_iterations", std::to_string(num_iterations));
         config_vector.emplace_back("num_pe", std::to_string(num_pe));
+        config_vector.emplace_back("max_ranks_per_compute_node", std::to_string(max_ranks_per_compute_node));
         config_vector.emplace_back("kagen_option_string", kagen_option_string);
         config_vector.emplace_back("check_level", get_first_key(string_check_level, check_level));
         config_vector.emplace_back("algorithm", get_first_key(string_algorithm, algorithm));
@@ -155,7 +160,6 @@ auto generate_graph(Parameters& params) {
             static_cast<kagen::SInt>(params.maximum_weight)
         ); // use this setting as default if not specified otherwise in
            // the option string
-        std::cout << "options: " << params.kagen_option_string << std::endl;
         graph = gen.GenerateFromOptionString(params.kagen_option_string);
         return postprocess_kagen_graphs(std::move(graph));
     } else {
@@ -177,7 +181,8 @@ bool check_result(std::vector<kamsta::WEdge> const _mst_edges, std::vector<kamst
 
 std::vector<kamsta::WEdge> run_algorithm(Parameters const& params, std::vector<kamsta::WEdge>&& edgelist) {
     kamsta::AlgoParameters algo_params;
-    algo_params.num_threads = params.num_threads;
+    algo_params.num_threads                = params.num_threads;
+    algo_params.max_ranks_per_compute_node = params.max_ranks_per_compute_node;
     switch (params.algorithm) {
         case Algorithm::gather_kruskal: {
             return kamsta::gather_mst(std::move(edgelist));
@@ -293,8 +298,11 @@ int main(int argc, char** argv) {
     app.add_option("--json-output-path", params.json_output_path, "path to json output");
     app.add_option("--json_output_path", params.json_output_path, "path to json output");
     app.add_option("--max-weight", params.maximum_weight, "maximum weight of an edge");
-    app.add_option("--max_weight", params.maximum_weight, "maximum weight of an edge");
-    app.add_option("--logging-level", params.maximum_weight, "maximum weight of an edge");
+    app.add_option(
+        "--max-ranks-per-compute-node",
+        params.max_ranks_per_compute_node,
+        "number of ranks residing on one compute node"
+    );
     app.add_option(
         "--threads",
         params.num_threads,

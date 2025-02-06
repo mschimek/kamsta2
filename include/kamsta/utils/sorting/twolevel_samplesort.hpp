@@ -1,0 +1,281 @@
+#pragma once
+
+#include <algorithm>
+#include <random>
+#include <span>
+#include <vector>
+
+#include <spdlog/fmt/ostr.h>
+#include <spdlog/spdlog.h>
+
+#include "RQuick/RQuick.hpp"
+#include "kamping/collectives/allreduce.hpp"
+#include "kamping/collectives/exscan.hpp"
+#include "kamping/mpi_datatype.hpp"
+#include "kamsta/definitions.hpp"
+#include "kamsta/utils/mpi/grid_communicators.hpp"
+#include "kamsta/utils/mpi_utils.hpp"
+
+namespace kamsta {
+
+template <typename T>
+std::vector<T> sample(std::span<T const> elements, std::size_t sample_size, std::size_t seed) {
+    std::mt19937   gen(seed);
+    std::vector<T> samples(sample_size);
+    auto           end = std::sample(elements.begin(), elements.end(), samples.begin(), sample_size, gen);
+    samples.erase(end, samples.end());
+    return samples;
+}
+
+struct SplitterDistribution {
+    std::size_t global_sample_size;
+    std::size_t global_sample_prefix;
+    std::size_t next_level_num_groups;
+    std::size_t next_level_group_size;
+    std::size_t next_level_last_group_size;
+    std::size_t global_index_last_splitter;
+
+    friend std::ostream& operator<<(std::ostream& out, SplitterDistribution const& elem) {
+        out << "(size: " << elem.global_sample_size << ", prefix: " << elem.global_sample_prefix
+            << ", next_num_groups: " << elem.next_level_num_groups
+            << ", next_group_size: " << elem.next_level_group_size << ", " << elem.next_level_last_group_size
+            << ", last splitter index: " << elem.global_index_last_splitter << ")";
+        return out;
+    }
+};
+
+template <typename Communicator>
+SplitterDistribution compute_splitter_distribution(
+    std::size_t local_sample_size, Communicator const& comm, std::size_t next_level_group_size
+) {
+    using namespace kamping;
+
+    SplitterDistribution res;
+    res.global_sample_size = comm.allreduce_single(send_buf(local_sample_size), op(ops::plus<>{}));
+    res.global_sample_prefix =
+        comm.exscan_single(send_buf(local_sample_size), op(ops::plus<>{}), values_on_rank_0(0ull));
+
+    std::size_t remainder                = comm.size() % next_level_group_size;
+    bool        is_last_group_incomplete = remainder != 0;
+    res.next_level_num_groups            = (comm.size() / next_level_group_size) + is_last_group_incomplete;
+    res.next_level_group_size            = next_level_group_size;
+    res.next_level_last_group_size       = is_last_group_incomplete ? remainder : res.next_level_group_size;
+    double splitter_ratio_last_group =
+        static_cast<double>(res.next_level_last_group_size) / static_cast<double>(comm.size());
+    res.global_index_last_splitter =
+        static_cast<std::size_t>(std::ceil((1. - splitter_ratio_last_group) * res.global_sample_size));
+    return res;
+}
+
+template <typename T, typename Communicator, typename Comp>
+default_init_vector<T> compute_splitters(
+    std::vector<T>& local_samples, Communicator const& comm, std::size_t next_level_group_size, Comp&& comp
+) {
+    using namespace kamping;
+    MPI_Datatype    mpi_type_t = kamping::mpi_datatype<T>();
+    int             tag        = 10'000;
+    std::mt19937_64 gen(comm.rank());
+    auto            before = local_samples;
+
+    spdlog::debug("local sample before sort: {}", local_samples);
+    RQuick::sort(mpi_type_t, local_samples, tag, gen, comm.mpi_communicator(), comp);
+    spdlog::debug("local sample after sort: {}", local_samples);
+
+    auto dist = compute_splitter_distribution(local_samples.size(), comm, next_level_group_size);
+    spdlog::debug("splitter dist: {}", dist);
+
+    // no splitters are needed if there is only one communication group of size MPI_COMM_WORLD at the second level
+    if (dist.next_level_num_groups <= 1) {
+        return {};
+    }
+
+    std::size_t remaining_sample_size         = dist.global_index_last_splitter;
+    std::size_t reaming_level_two_comm_groups = dist.next_level_num_groups - 1;
+    std::size_t chunk_size                    = remaining_sample_size / (reaming_level_two_comm_groups);
+    std::size_t chunk_remainder               = remaining_sample_size % (reaming_level_two_comm_groups);
+
+    std::vector<T> splitters;
+    auto           is_local_sample = [&](std::size_t index) {
+        return dist.global_sample_prefix <= index && index < dist.global_sample_prefix + local_samples.size();
+    };
+
+    std::size_t global_sample_index = 0;
+    for (std::size_t i = 1; i < reaming_level_two_comm_groups; ++i) {
+        global_sample_index += chunk_size;
+        if (i < chunk_remainder + 1) {
+            global_sample_index += 1;
+        }
+        if (is_local_sample(global_sample_index)) {
+            std::size_t local_index = global_sample_index - dist.global_sample_prefix;
+            splitters.push_back(local_samples[local_index]);
+        }
+    }
+
+    if (is_local_sample(remaining_sample_size)) {
+        std::size_t local_index = remaining_sample_size - dist.global_sample_prefix;
+        splitters.push_back(local_samples[local_index]);
+    }
+    spdlog::debug("local splitters: {}", splitters);
+
+    return comm.allgatherv(send_buf(splitters));
+}
+
+/// @check for elements for which no direct link to a proxy of second level exists
+template <typename T, typename Communicator>
+default_init_vector<T> proxy_exchange(
+    std::span<T const>                                     elements,
+    std::span<int const>                                   destinations,
+    mpi::MemoryAwareGridCommmunicator<Communicator> const& grid_comm
+) {
+    using namespace kamping;
+    auto generate = [&](std::size_t index) {
+        return elements[index];
+    };
+    auto destination = [&, round_robin_counter = 0ull](std::size_t index) mutable {
+        if (destinations[index] >= grid_comm.inter_node_comm().size_signed()) {
+            // send element to ranks [0, last-intra-node-communicator-size) in own intra-node-communicator
+            return static_cast<int>(
+                (grid_comm.intra_node_rank() + round_robin_counter++) % grid_comm.last_intra_node_comm_size()
+            );
+        } else {
+            return -1;
+        }
+    };
+
+    auto [sbuf, scounts, sdispls] = mpi::prepare_send_buf(
+        elements.size(),
+        generate,
+        destination,
+        grid_comm.global_comm().thread_size(),
+        grid_comm.intra_node_comm()
+    );
+    return grid_comm.intra_node_comm().alltoallv(send_buf(sbuf), send_counts(scounts), send_displs(sdispls));
+}
+
+template <typename T, typename Communicator>
+default_init_vector<T> exchange_level_one(
+    std::span<T const>                                     elements,
+    default_init_vector<int>&&                             destinations,
+    mpi::MemoryAwareGridCommmunicator<Communicator> const& grid_comm
+) {
+    using namespace kamping;
+    auto additional_elements = proxy_exchange(elements, destinations, grid_comm);
+
+    auto generate = [&](std::size_t index) {
+        if (index < elements.size()) {
+            return elements[index];
+        } else {
+            std::size_t const local_index = index - elements.size();
+            KASSERT(local_index < additional_elements.size());
+            return additional_elements[local_index];
+        }
+    };
+
+    auto destination = [&](std::size_t index) {
+        if (index < elements.size()) {
+            return destinations[index];
+        } else {
+            // additional elements have last intra-node group as destination
+            return static_cast<int>(grid_comm.inter_node_comm().size()) - 1;
+        }
+    };
+
+    auto [sbuf, scounts, sdispls] = mpi::prepare_send_buf(
+        elements.size() + additional_elements.size(),
+        generate,
+        destination,
+        grid_comm.global_comm().thread_size(),
+        grid_comm.inter_node_comm()
+    );
+    dump(std::move(destinations));
+    auto res = grid_comm.inter_node_comm().alltoallv(send_buf(sbuf), send_counts(scounts), send_displs(sdispls));
+    return res;
+}
+
+template <typename T, typename Communicator>
+default_init_vector<T> exchange_level_two(
+    default_init_vector<T>&&                               elements,
+    default_init_vector<int>&&                             destinations,
+    mpi::MemoryAwareGridCommmunicator<Communicator> const& grid_comm
+) {
+    using namespace kamping;
+    auto generate = [&](std::size_t index) {
+        return elements[index];
+    };
+
+    auto destination = [&](std::size_t index) {
+        return destinations[index];
+    };
+
+    auto [sbuf, scounts, sdispls] = mpi::prepare_send_buf(
+        elements.size(),
+        generate,
+        destination,
+        grid_comm.global_comm().thread_size(),
+        grid_comm.intra_node_comm()
+    );
+    dump(std::move(elements));
+    dump(std::move(destinations));
+    return grid_comm.intra_node_comm().alltoallv(send_buf(sbuf), send_counts(scounts), send_displs(sdispls));
+}
+
+template <typename T, typename Communicator, typename Comp>
+default_init_vector<int> partition_first_level(
+    std::span<T const> elements, mpi::MemoryAwareGridCommmunicator<Communicator> const& grid_comm, Comp&& comp
+) {
+    std::size_t const sample_size =
+        static_cast<std::size_t>(static_cast<double>(16) * std::log2(grid_comm.global_comm().size()));
+    auto local_samples = sample(elements, sample_size, grid_comm.global_comm().rank() + 100);
+    auto splitters =
+        compute_splitters(local_samples, grid_comm.global_comm(), grid_comm.ranks_per_compute_node(), comp);
+
+    default_init_vector<int> destinations(elements.size());
+    auto                     compute_destination = [&](std::size_t index) {
+        auto const it = std::upper_bound(splitters.begin(), splitters.end(), elements[index], comp);
+        destinations[index] = std::distance(splitters.begin(), it);
+    };
+    parallel_for(0, elements.size(), compute_destination);
+    spdlog::debug("splitters level one {}", splitters);
+    return destinations;
+}
+
+template <typename T, typename Communicator, typename Comp>
+default_init_vector<int> partition_level_two(
+    std::span<T const> elements, mpi::MemoryAwareGridCommmunicator<Communicator> const& grid_comm, Comp&& comp
+) {
+    std::size_t const sample_size =
+        static_cast<std::size_t>(static_cast<double>(16) * std::log2(grid_comm.intra_node_comm().size()));
+
+    spdlog::debug("intra node size {}, elems: {}", grid_comm.intra_node_comm().size(), elements.size());
+    auto local_samples = sample(elements, sample_size, grid_comm.global_comm().rank() + 100);
+    auto splitters     = compute_splitters(local_samples, grid_comm.intra_node_comm(), 1, comp);
+
+    default_init_vector<int> destinations(elements.size());
+    auto                     compute_destination = [&](std::size_t index) {
+        auto const it = std::upper_bound(splitters.begin(), splitters.end(), elements[index], comp);
+        destinations[index] = std::distance(splitters.begin(), it);
+    };
+    spdlog::debug("splitters level two {}", splitters);
+    parallel_for(0, elements.size(), compute_destination);
+    return destinations;
+}
+
+template <typename T, typename Communicator, typename Comp>
+default_init_vector<T>
+sort(std::span<T const> elements, mpi::MemoryAwareGridCommmunicator<Communicator> const& grid_comm, Comp&& comp) {
+    auto partitions    = partition_first_level(elements, grid_comm, comp);
+    auto recv_elements = exchange_level_one(elements, std::move(partitions), grid_comm);
+    kamping::comm_world().barrier();
+    spdlog::debug("exchange level one");
+    partitions    = partition_level_two(std::span<T const>(recv_elements), grid_comm, comp);
+    recv_elements = exchange_level_two(std::move(recv_elements), std::move(partitions), grid_comm);
+    kamping::comm_world().barrier();
+    spdlog::debug("exchange level two");
+    ips4o::parallel::sort(recv_elements.begin(), recv_elements.end(), comp);
+    return recv_elements;
+}
+
+} // namespace kamsta
+//
+template <>
+struct fmt::formatter<kamsta::SplitterDistribution> : fmt::ostream_formatter {};

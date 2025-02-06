@@ -14,8 +14,8 @@
 #include "kamsta/utils/allocators.hpp"
 
 namespace kamsta {
-template <typename T>
-using default_init_vector = std::vector<T, default_init_allocator<T>>;
+template <typename... T>
+using default_init_vector = std::vector<T..., default_init_allocator<T...>>;
 
 using VId          = std::uint64_t;
 using LocalVId     = std::uint32_t;

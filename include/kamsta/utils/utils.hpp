@@ -47,8 +47,8 @@ Edge get_unweighted_edge(WeightedEdge const& wedge) {
 template <typename EdgeType>
 EdgeType flip_edge(EdgeType const& edge) {
     EdgeType flipped_edge = edge;
-    auto src = edge.get_src();
-    auto dst = edge.get_dst();
+    auto     src          = edge.get_src();
+    auto     dst          = edge.get_dst();
     flipped_edge.set_src(dst);
     flipped_edge.set_dst(src);
     return flipped_edge;
@@ -78,6 +78,19 @@ constexpr T clear_bit(T value, int inverse_bit_position) {
 template <typename T>
 constexpr bool is_bit_set(T value, int inverse_bit_position) {
     return (value & compute_bit_mask<T>(inverse_bit_position)) != 0;
+}
+
+template <typename T>
+T ceil_div(T numerator, T denominator) {
+    KASSERT(numerator >= 0);
+    KASSERT(denominator > 0);
+    return (numerator + denominator - 1) / denominator;
+}
+
+template <typename Container>
+void dump(Container&& cont) {
+    cont.clear();
+    Container{std::move(cont)};
 }
 
 } // namespace kamsta
