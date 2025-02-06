@@ -75,7 +75,7 @@ FetchContent_MakeAvailable(
 
 
 add_library(base_target2 INTERFACE )
-target_link_libraries(base_target2 INTERFACE KaGen::KaGen kamping::kamping CLI11::CLI11 spdlog::spdlog)
+target_link_libraries(base_target2 INTERFACE KaGen::KaGen kamping::kamping CLI11::CLI11 spdlog::spdlog kadis)
 target_include_directories(base_target2 INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)

@@ -3,6 +3,7 @@
 #include <type_traits>
 
 #include "definitions.hpp"
+
 #include "growt/allocator/alignedallocator.hpp"
 #include "growt/data-structures/table_config.hpp"
 #include "growt/utils/hash/murmur2_hash.hpp"
@@ -22,7 +23,7 @@ using Ensure64BitType =
 template <typename Value>
 using GlobalVIdMap = typename ::growt::table_config<
     VId, internal::Ensure64BitType<Value>, DefaultHasherType,
-    DefaultAllocatorType, hmod::neutral, hmod::ref_integrity>::table_type;
+    DefaultAllocatorType, hmod::growable, hmod::deletion, hmod::ref_integrity>::table_type;
 
 using StaticGhostNodeMapping =
     typename ::growt::table_config<VId, VId, DefaultHasherType,
