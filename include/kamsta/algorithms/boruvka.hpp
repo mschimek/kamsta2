@@ -13,7 +13,9 @@
 #include "kamsta/algorithms/parameters.hpp"
 #include "kamsta/datastructures/distributed_graph.hpp"
 #include "kamsta/definitions.hpp"
+#include "kamsta/utils/is_sorted.hpp"
 #include "kamsta/utils/mpi/multithread_communicator.hpp"
+#include "kamsta/utils/mpi/shift_communication_patterns.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
 #include "kamsta/utils/sorting/twolevel_samplesort.hpp"
 #include "kamsta/utils/utils.hpp"
@@ -26,7 +28,7 @@ inline std::vector<WEdge> boruvka(AlgoParameters const& algo_params, std::vector
     using namespace kamping;
     using namespace kamping::measurements;
     using MultithreadComm = Communicator<default_init_vector, kamsta::mpi::MultithreadSupport>;
-    MultithreadComm                                    comm;
+    MultithreadComm comm;
 
     mpi::MemoryAwareGridCommmunicator<MultithreadComm> grid_comm(comm, algo_params.max_ranks_per_compute_node);
 
@@ -67,9 +69,18 @@ inline std::vector<WEdge> boruvka(AlgoParameters const& algo_params, std::vector
     timer().stop();
     std::span edgesss = graph.edges();
 
-    auto sorted_edges =
-        sort(std::span<WEdge const>{graph.edges()}, grid_comm, SrcDstWeightOrder<WEdge>{});
+    auto sorted_edges = sort(std::span<WEdge const>{graph.edges()}, grid_comm, SrcDstWeightOrder<WEdge>{});
     spdlog::info(fmt::runtime("sorted edges: {}"), sorted_edges);
+
+    auto [left, right] = mpi::one_dimensional_neighbor_exchange(
+        default_init_vector<int>{comm.rank_signed()},
+        default_init_vector<int>{comm.rank_signed()},
+        comm
+    );
+
+    spdlog::info("Is sorted: {}", is_sorted(std::span<WEdge const>{sorted_edges}, comm, SrcDstWeightOrder<WEdge>{}));
+
+    spdlog::info(fmt::runtime("left {}, right {}"), left, right);
 
     // VertexRepresentatives representatives(graph.local_n());
 
