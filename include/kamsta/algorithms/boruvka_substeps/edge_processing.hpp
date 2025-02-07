@@ -12,6 +12,8 @@ public:
     /// local_vertex_representatives (for \c src or \c dst) or \param remote_vertex_representatives (for \c dst).
     template <typename Map>
     void rename_edges(VertexRepresentatives& local_vertex_representatives, Map const& remote_vertex_representatives) {
+
+        spdlog::info("before renaming {}", graph_.edges());
         parallel_for(0, graph_.edges().size(), [&](std::size_t i) {
             auto&          edge         = graph_.edges()[i];
             VId const      src          = edge.get_src();
@@ -31,6 +33,7 @@ public:
                 edge.set_dst(dst_new_name);
             }
         });
+        spdlog::info("after renaming {}", graph_.edges());
     }
 
     void remove_self_loops() {
