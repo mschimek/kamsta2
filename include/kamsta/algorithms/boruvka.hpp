@@ -72,15 +72,18 @@ inline std::vector<WEdge> boruvka(AlgoParameters const& algo_params, std::vector
     auto sorted_edges = sort(std::span<WEdge const>{graph.edges()}, grid_comm, SrcDstWeightOrder<WEdge>{});
     spdlog::info(fmt::runtime("sorted edges: {}"), sorted_edges);
 
-    auto [left, right] = mpi::one_dimensional_neighbor_exchange(
-        default_init_vector<int>{comm.rank_signed()},
-        default_init_vector<int>{comm.rank_signed()},
-        comm
-    );
-
     spdlog::info("Is sorted: {}", is_sorted(std::span<WEdge const>{sorted_edges}, comm, SrcDstWeightOrder<WEdge>{}));
 
-    spdlog::info(fmt::runtime("left {}, right {}"), left, right);
+    auto sorted_edges2 = DuplicateRemoval::execute(std::span<WEdge const>{sorted_edges}, comm, SrcDstOrder<WEdge>{});
+    auto edge_counts   = comm.allreduce(
+        send_buf(std::vector<std::size_t>{sorted_edges.size(), sorted_edges2.size()}),
+        op(ops::plus<>{})
+    );
+    if (comm.is_root()) {
+        spdlog::info(fmt::runtime("num edges: {}"), edge_counts);
+    }
+
+    spdlog::info(fmt::runtime("sorted edges: {}\n{}"), sorted_edges, sorted_edges2);
 
     // VertexRepresentatives representatives(graph.local_n());
 

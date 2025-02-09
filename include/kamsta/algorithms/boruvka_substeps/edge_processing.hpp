@@ -2,6 +2,7 @@
 
 #include "kamsta/algorithms/boruvka_substeps/component_root_computation.hpp"
 #include "kamsta/definitions.hpp"
+#include "kamsta/utils/mpi/shift_communication_patterns.hpp"
 
 namespace kamsta {
 template <typename Graph>
@@ -12,7 +13,6 @@ public:
     /// local_vertex_representatives (for \c src or \c dst) or \param remote_vertex_representatives (for \c dst).
     template <typename Map>
     void rename_edges(VertexRepresentatives& local_vertex_representatives, Map const& remote_vertex_representatives) {
-
         spdlog::info("before renaming {}", graph_.edges());
         parallel_for(0, graph_.edges().size(), [&](std::size_t i) {
             auto&          edge         = graph_.edges()[i];
@@ -45,5 +45,46 @@ public:
 
 private:
     Graph& graph_;
+};
+
+class DuplicateRemoval {
+public:
+    template <typename Edge, typename Communicator, typename Comp>
+    static default_init_vector<Edge> execute(std::span<Edge const> edges, Communicator const& comm, Comp&& less) {
+        default_init_vector<Edge> min_edge;
+        default_init_vector<Edge> max_edge;
+        if (!edges.empty()) {
+            if (comm.rank() != 0) {
+                min_edge.push_back(edges.front());
+            }
+            if (comm.rank() + 1 != comm.size()) {
+                max_edge.push_back(edges.back());
+            }
+        }
+        auto [left_edge, right_edge] = mpi::one_dimensional_neighbor_exchange(min_edge, max_edge, comm);
+        auto begin                   = edges.begin();
+        auto end                     = edges.begin();
+        if (!left_edge.empty()) {
+            begin = std::upper_bound(edges.begin(), edges.end(), left_edge.front(), less);
+        }
+        if (!right_edge.empty()) {
+            end = std::lower_bound(edges.begin(), edges.end(), right_edge.front(), less);
+        }
+        edges = std::span<Edge const>(begin, end);
+        if (edges.empty()) {
+            return default_init_vector<Edge>{};
+        }
+        default_init_vector<std::uint8_t> is_unique(edges.size());
+        is_unique.front() = 1;
+        parallel_for(1, is_unique.size(), [&](std::size_t index) {
+            // since edges are sorted this !less <==> equal
+            is_unique[index] = less(edges[index - 1], edges[index]);
+        });
+        std::size_t               num_unique_edges = parlay::count(is_unique, 1);
+        default_init_vector<Edge> unique_edges(num_unique_edges);
+        auto elements_packed = parlay::pack_into_uninitialized(edges, is_unique, unique_edges);
+        KASSERT(elements_packed == unique_edges.size());
+        return unique_edges;
+    }
 };
 } // namespace kamsta
