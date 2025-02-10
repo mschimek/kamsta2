@@ -15,11 +15,11 @@ namespace kamsta {
 struct Representative {
     VId  v;
     PEID rank;
-    VId get_vertex_value() const {
+    VId  get_vertex_value() const {
         VId value = v;
-        value = clear_bit(value, 0);
-        value = clear_bit(value, 1);
-        value = clear_bit(value, 2);
+        value     = clear_bit(value, 0);
+        value     = clear_bit(value, 1);
+        value     = clear_bit(value, 2);
         return value;
     }
     void set_as_root() {
@@ -120,9 +120,9 @@ public:
     }
 
     void set_as_nonfinal_representative(std::size_t i, VId representative, PEID owning_rank) {
-        auto& rep                     = representatives_[i];
-        rep.v                         = representative;
-        rep.rank                      = owning_rank;
+        auto& rep = representatives_[i];
+        rep.v     = representative;
+        rep.rank  = owning_rank;
     }
 
     auto& operator[](std::size_t i) {
@@ -135,6 +135,18 @@ public:
 
     std::size_t size() const {
         return representatives_.size();
+    }
+
+    template <typename Graph>
+    std::string to_string(Graph const& graph) const {
+        std::stringstream ss;
+        for (VId local_v = 0; local_v < representatives_.size(); ++local_v) {
+            auto const& rep = representatives_[local_v];
+            ss << "(" << graph.get_global_id(local_v) << "->" << rep.get_vertex_value() << " representative: " << rep.v
+               << " final:" << rep.is_final_representative() << " isolated:" << rep.is_isolated_vertex()
+               << " is root: " << rep.is_root() << " on root: " << representatives_[local_v].rank << ")\n";
+        }
+        return ss.str();
     }
 
 private:
@@ -269,7 +281,7 @@ private:
             VId const   local_id    = graph_.get_local_id(remote_edge.get_dst());
             KASSERT(local_id < graph_.local_n());
             LocalEdgeId const min_edge_id = min_edges_[local_id];
-            KASSERT(min_edge_id < graph_.edges().size());
+            KASSERT(min_edge_id < graph_.edges().size(), "requested edge: " << remote_edge);
             auto const& local_edge = graph_.edges()[min_edge_id];
             if (!is_local_src_part_of_pseudo_root(local_edge, remote_edge)) {
                 return;
@@ -277,11 +289,8 @@ private:
             if (is_local_src_root(local_edge, remote_edge)) {
                 vertex_representatives.set_as_root(local_id, local_edge.get_src(), comm_.rank_signed());
             } else {
-                vertex_representatives.set_as_final_representative(
-                    local_id,
-                    local_edge.get_dst(),
-                    vertex_representatives[local_id].rank
-                );
+                vertex_representatives
+                    .set_as_final_representative(local_id, local_edge.get_dst(), vertex_representatives[local_id].rank);
             }
         });
     }

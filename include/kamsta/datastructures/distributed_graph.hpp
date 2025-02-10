@@ -46,6 +46,13 @@ public:
                 get_unweighted_edge(*max_it),
                 kamping::comm_world()
             };
+        } else {
+            vertex_range_   = VertexRange{VID_UNDEFINED, VID_UNDEFINED};
+            vertex_locator_ = NeighborSplitVertexLocator{
+                Edge{VID_UNDEFINED, VID_UNDEFINED},
+                Edge{VID_UNDEFINED, VID_UNDEFINED},
+                kamping::comm_world()
+            };
         }
     }
     std::size_t local_n() const {

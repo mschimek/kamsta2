@@ -5,6 +5,7 @@
 #include <kamping/collectives/allgather.hpp>
 #include <kamping/communicator.hpp>
 #include <spdlog/fmt/ostr.h>
+#include <spdlog/spdlog.h>
 
 #include "kamsta/definitions.hpp"
 
@@ -52,6 +53,9 @@ struct NeighborSplitVertexLocator {
             [](auto const& interval) { return interval.is_empty(); }
         );
         non_empty_edge_intervals_.erase(it, non_empty_edge_intervals_.end());
+        if (comm.is_root()) {
+            spdlog::debug(fmt::runtime("edge intervals: {}"), non_empty_edge_intervals_);
+        }
     }
 
     VId get_v_max(PEID pe) const {
@@ -109,7 +113,7 @@ private:
             edge,
             [](EdgeInterval const& interval, Edge const& edge_internal) { return interval.max_edge_ < edge_internal; }
         );
-        KASSERT(it != non_empty_edge_intervals_.end(), "Requested edge could not be located.");
+        KASSERT(it != non_empty_edge_intervals_.end(), "Requested edge " << edge << " could not be located.");
         return it->rank_;
     }
     PEID get_max_pe_impl(Edge const& edge) const {
@@ -146,3 +150,5 @@ private:
 
 template <>
 struct fmt::formatter<kamsta::NeighborSplitVertexLocator> : fmt::ostream_formatter {};
+template <>
+struct fmt::formatter<kamsta::NeighborSplitVertexLocator::EdgeInterval> : fmt::ostream_formatter {};

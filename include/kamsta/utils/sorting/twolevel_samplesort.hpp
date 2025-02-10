@@ -268,9 +268,16 @@ sort(std::span<T const> elements, mpi::MemoryAwareGridCommmunicator<Communicator
     kamping::comm_world().barrier();
     spdlog::debug("exchange level one");
     partitions    = partition_level_two(std::span<T const>(recv_elements), grid_comm, comp);
+    if(grid_comm.global_comm().rank() == 6 || grid_comm.global_comm().rank() == 7) {
+        spdlog::debug("recv_elems level 1: {}", recv_elements);
+        spdlog::debug("partition level 1: {}", partitions);
+    }
     recv_elements = exchange_level_two(std::move(recv_elements), std::move(partitions), grid_comm);
+    if(grid_comm.global_comm().rank() == 6 || grid_comm.global_comm().rank() == 7) {
+        spdlog::debug("recv_elems level 2: {}", recv_elements);
+    }
     kamping::comm_world().barrier();
-    spdlog::debug("exchange level two");
+    spdlog::debug("exchange level two num recv elems {}", recv_elements.size());
     ips4o::parallel::sort(recv_elements.begin(), recv_elements.end(), comp);
     return recv_elements;
 }

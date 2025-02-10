@@ -2,6 +2,7 @@
 
 #include "kamsta/algorithms/boruvka_substeps/component_root_computation.hpp"
 #include "kamsta/definitions.hpp"
+#include "kamsta/edge_comparators.hpp"
 #include "kamsta/utils/mpi/shift_communication_patterns.hpp"
 
 namespace kamsta {
@@ -20,6 +21,7 @@ public:
             VId const      dst          = edge.get_dst();
             LocalVId const src_local_id = graph_.get_local_id(src);
             VId const      src_new_name = local_vertex_representatives[src_local_id].get_vertex_value();
+            edge.set_src(src_new_name);
             if (graph_.is_local(dst)) {
                 LocalVId const dst_local_id = graph_.get_local_id(dst);
                 VId const      dst_new_name = local_vertex_representatives[dst_local_id].get_vertex_value();
@@ -49,8 +51,9 @@ private:
 
 class DuplicateRemoval {
 public:
-    template <typename Edge, typename Communicator, typename Comp>
-    static default_init_vector<Edge> execute(std::span<Edge const> edges, Communicator const& comm, Comp&& less) {
+    template <typename Edge, typename Communicator>
+    static default_init_vector<Edge> execute(std::span<Edge const> edges, Communicator const& comm) {
+        const auto less = SrcDstOrder<Edge>{};
         default_init_vector<Edge> min_edge;
         default_init_vector<Edge> max_edge;
         if (!edges.empty()) {
@@ -62,13 +65,25 @@ public:
             }
         }
         auto [left_edge, right_edge] = mpi::one_dimensional_neighbor_exchange(min_edge, max_edge, comm);
-        auto begin                   = edges.begin();
-        auto end                     = edges.begin();
+        spdlog::info("left_edges: {}, right_edge: {}", left_edge, right_edge);
+        auto begin = edges.begin();
+        auto end   = edges.end();
         if (!left_edge.empty()) {
             begin = std::upper_bound(edges.begin(), edges.end(), left_edge.front(), less);
         }
         if (!right_edge.empty()) {
             end = std::lower_bound(edges.begin(), edges.end(), right_edge.front(), less);
+            if (end != edges.end()) {
+                // if [end, edges.end()) share the sources and destinations with right_edge, then keep the last such
+                // edge
+                auto const& end_edge    = *end;
+                auto const& right_edge_ = right_edge.front();
+                KASSERT(
+                    end_edge.get_src() == right_edge_.get_src() && end_edge.get_dst() == right_edge_.get_dst()
+                    && end_edge.get_weight() <= right_edge_.get_weight()
+                );
+                std::advance(end, 1);
+            }
         }
         edges = std::span<Edge const>(begin, end);
         if (edges.empty()) {
@@ -82,7 +97,7 @@ public:
         });
         std::size_t               num_unique_edges = parlay::count(is_unique, 1);
         default_init_vector<Edge> unique_edges(num_unique_edges);
-        auto elements_packed = parlay::pack_into_uninitialized(edges, is_unique, unique_edges);
+        auto                      elements_packed = parlay::pack_into_uninitialized(edges, is_unique, unique_edges);
         KASSERT(elements_packed == unique_edges.size());
         return unique_edges;
     }

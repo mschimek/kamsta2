@@ -2,9 +2,20 @@
 
 #include <cstddef>
 
+#include <kamping/communicator.hpp>
+#include <spdlog/spdlog.h>
+
 namespace kamsta {
 struct AlgoParameters {
-    std::size_t num_threads = 1;
-    std::size_t max_ranks_per_compute_node = 1;
+    AlgoParameters() {
+        KASSERT(kamping::mpi_env.initialized());
+        if (!kamping::mpi_env.initialized()) {
+            spdlog::error("world size not known when initializing parameters ...");
+        }
+        distributed_boruvka_vertex_threshold = std::max(35'000ull, 2ull * kamping::world_size());
+    }
+    std::size_t num_threads                          = 1;
+    std::size_t max_ranks_per_compute_node           = 1;
+    std::size_t distributed_boruvka_vertex_threshold = 35'000;
 };
 } // namespace kamsta
