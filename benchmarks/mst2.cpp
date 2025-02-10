@@ -78,20 +78,21 @@ int read_omp_num_threads() {
 
 struct Parameters {
     // general setup parameter like input config, check level etc.
-    std::string kagen_option_string        = "";
-    Graphtype   graphtype                  = Graphtype::gnm;
-    std::size_t num_vertices               = 1'000;
-    std::size_t num_edges                  = 10'000;
-    std::size_t num_iterations             = 1;
-    std::size_t maximum_weight             = 1u << 15;
-    std::size_t num_pe                     = 1;
-    std::size_t num_threads                = 1;
-    std::size_t max_ranks_per_compute_node = 1;
-    std::string infile_directory           = "";
-    std::string output_file                = "stdcout";
-    std::string json_output_path           = "";
-    CheckLevel  check_level                = CheckLevel::no_checks;
-    Algorithm   algorithm                  = Algorithm::boruvka;
+    std::string            kagen_option_string        = "";
+    Graphtype              graphtype                  = Graphtype::gnm;
+    std::size_t            num_vertices               = 1'000;
+    std::size_t            num_edges                  = 10'000;
+    std::size_t            num_iterations             = 1;
+    std::size_t            maximum_weight             = 1u << 15;
+    std::size_t            num_pe                     = 1;
+    std::size_t            num_threads                = 1;
+    std::size_t            max_ranks_per_compute_node = 1;
+    std::string            infile_directory           = "";
+    std::string            output_file                = "stdcout";
+    std::string            json_output_path           = "";
+    CheckLevel             check_level                = CheckLevel::no_checks;
+    Algorithm              algorithm                  = Algorithm::boruvka;
+    kamsta::AlgoParameters algo_params;
 
     std::vector<std::pair<std::string, std::string>> config() const {
         std::vector<std::pair<std::string, std::string>> config_vector;
@@ -123,6 +124,12 @@ struct Parameters {
         config_vector.emplace_back("check_level", get_first_key(string_check_level, check_level));
         config_vector.emplace_back("algorithm", get_first_key(string_algorithm, algorithm));
         config_vector.emplace_back("max_weight", std::to_string(maximum_weight));
+
+        // algo parameters
+        config_vector.emplace_back(
+            "distributed_boruvka_vertex_threshold",
+            std::to_string(algo_params.distributed_boruvka_vertex_threshold)
+        );
         return config_vector;
     }
 
@@ -180,7 +187,8 @@ bool check_result(std::vector<kamsta::WEdge> const _mst_edges, std::vector<kamst
 }
 
 std::vector<kamsta::WEdge> run_algorithm(Parameters const& params, std::vector<kamsta::WEdge>&& edgelist) {
-    kamsta::AlgoParameters algo_params;
+    kamsta::AlgoParameters algo_params = params.algo_params;
+    // following parameters are not really (?) algo parameters, think about where to place them
     algo_params.num_threads                = params.num_threads;
     algo_params.max_ranks_per_compute_node = params.max_ranks_per_compute_node;
     switch (params.algorithm) {
@@ -308,6 +316,11 @@ int main(int argc, char** argv) {
         params.num_threads,
         "number of threads per mpi process. This number must match "
         "the number of OpenMP threads specificed via OMP_NUM_THREADS"
+    );
+    app.add_option(
+        "--distributed-boruvka-vertex-threshold",
+        params.algo_params.distributed_boruvka_vertex_threshold,
+        "Threshold when to switch from distributed 'sparse' boruvka algorithm to a base case"
     );
 
     // parse arguments
