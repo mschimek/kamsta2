@@ -99,8 +99,6 @@ private:
         if (chunk.empty()) {
             return;
         }
-
-        auto const& edges       = graph_.edges();
         VId         prev_vertex = chunk.begin()->get_src();
         const PEID  sentinel    = -1;
         PEID        prev_rank   = sentinel;

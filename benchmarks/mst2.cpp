@@ -333,4 +333,7 @@ int main(int argc, char** argv) {
     omp_set_num_threads(static_cast<int>(params.num_threads));
 
     run_experiments(params);
+
+    spdlog::get("gather-root")->critical("first msg {}", comm.rank());
+    spdlog::get("gather-root")->critical("bla bal second msg on rank {}:", comm.rank());
 }
