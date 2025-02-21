@@ -58,6 +58,11 @@ static_assert(WEIGHT_UNDEFINED == LOCAL_VID_UNDEFINED);
 // LOCAL_VID_UNDEFINED; } same type as Weight (use strong typing?)
 
 constexpr GlobalEdgeId GLOBAL_EDGEID_UNDEFINED = std::numeric_limits<GlobalEdgeId>::max();
+template <>
+inline bool is_defined<GlobalEdgeId>(GlobalEdgeId elem) {
+    return elem != GLOBAL_EDGEID_UNDEFINED;
+}
+
 static_assert(WEIGHT_UNDEFINED == LOCAL_EDGEID_UNDEFINED);
 // inline bool is_defined(const GlobalEdgeId& id) { return id !=
 static_assert(GLOBAL_EDGEID_UNDEFINED == VID_UNDEFINED);

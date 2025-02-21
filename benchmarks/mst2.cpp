@@ -188,13 +188,15 @@ auto generate_graph(Parameters& params) {
 
 bool check_result(std::vector<kamsta::WEdge> const _mst_edges, std::vector<kamsta::WEdge> const& input_edges) {
     using namespace kamping;
-    auto const expected_mst_edges        = kamsta::gather_mst(input_edges);
+    auto const expected_mst_edges        = kamsta::gather_mst(std::span<kamsta::WEdge const>{input_edges});
     auto const expected_local_mst_weight = kamsta::accumulate_edge_weights(expected_mst_edges);
     auto const local_mst_weight          = kamsta::accumulate_edge_weights(_mst_edges);
     auto const expected_mst_weight_sum =
         comm_world().allreduce_single(send_buf(expected_local_mst_weight), op(ops::plus<std::uint64_t>{}));
     auto const mst_weight_sum =
         comm_world().allreduce_single(send_buf(local_mst_weight), op(ops::plus<std::uint64_t>{}));
+    spdlog::get("gather-root")->critical("actual weight: {}, expected weight {}", mst_weight_sum, expected_mst_weight_sum);
+    comm_world().barrier();
     return expected_mst_weight_sum == mst_weight_sum;
 }
 
@@ -205,7 +207,7 @@ std::vector<kamsta::WEdge> run_algorithm(Parameters const& params, std::vector<k
     algo_params.max_ranks_per_compute_node = params.max_ranks_per_compute_node;
     switch (params.algorithm) {
         case Algorithm::gather_kruskal: {
-            return kamsta::gather_mst(std::move(edgelist));
+            return kamsta::gather_mst(std::span<kamsta::WEdge const>{edgelist});
         }
         case Algorithm::boruvka: {
             return kamsta::boruvka(algo_params, std::move(edgelist));

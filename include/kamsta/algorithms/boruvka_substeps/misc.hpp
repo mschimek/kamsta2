@@ -1,15 +1,152 @@
 #pragma once
 
+#include <ips4o/ips4o.hpp>
 #include <kamping/collectives/allreduce.hpp>
 
+#include "kamsta/algorithms/boruvka_substeps/component_root_computation.hpp"
 #include "kamsta/algorithms/parameters.hpp"
 
 namespace kamsta {
 template <typename Graph, typename Communicator>
 inline bool stop_distributed_boruvka(Graph const& graph, Communicator const& comm, AlgoParameters const& params) {
     using namespace kamping;
-    std::size_t       global_num_vertices   = comm.allreduce_single(send_buf(graph.local_n()), op(ops::plus<>{}));
-    bool const        stop_boruvka          = global_num_vertices <= params.distributed_boruvka_vertex_threshold;
+    std::size_t global_num_vertices = comm.allreduce_single(send_buf(graph.local_n()), op(ops::plus<>{}));
+    bool const  stop_boruvka        = global_num_vertices <= params.distributed_boruvka_vertex_threshold;
     return stop_boruvka;
 }
+
+template <typename WEdgeId>
+void add_mst_edges(
+    default_init_vector<GlobalEdgeId>& mst_edges,
+    VertexRepresentatives const&       vertex_representatives,
+    std::span<LocalEdgeId const>       min_edge_idx,
+    std::span<WEdgeId const>           edges
+) {
+    KASSERT(min_edge_idx.size() == vertex_representatives.size());
+
+    // predicate to check whether a vertex with local index i is incident to an MST edge
+    auto incident_to_mst_edge = [&](LocalVId local_vertex) {
+        auto const& rep = vertex_representatives[local_vertex];
+        if (rep.is_isolated_vertex()) {
+            return false;
+        }
+        if (rep.is_root()) {
+            return false;
+        }
+        return true;
+    };
+    for (LocalVId i = 0u; i < vertex_representatives.size(); ++i) {
+        if (incident_to_mst_edge(i)) {
+            KASSERT(is_defined<LocalEdgeId>(min_edge_idx[i]));
+            KASSERT(min_edge_idx[i] < edges.size());
+            WEdgeId const& mst_edge = edges[min_edge_idx[i]];
+            mst_edges.push_back(mst_edge.get_edge_id());
+        }
+    }
+}
+
+class EdgeIndexLocator {
+    struct GlobalIdInterval {
+        GlobalEdgeId global_id;
+        PEID         rank;
+        bool         is_empty() const {
+            return !::kamsta::is_defined<GlobalEdgeId>(global_id);
+        }
+    };
+
+public:
+    /// @brief We assume that the global edge ids are globally sorted (increasing order)
+    template <typename Communicator>
+    EdgeIndexLocator(GlobalEdgeId max_edge_id, Communicator const& comm) {
+        using namespace kamping;
+        global_distribution_ = comm.allgather(send_buf(GlobalIdInterval{max_edge_id, comm.rank_signed()}));
+        auto it = std::remove_if(global_distribution_.begin(), global_distribution_.end(), [](auto const& interval) {
+            return interval.is_empty();
+        });
+        global_distribution_.erase(it, global_distribution_.end());
+
+        KASSERT(std::is_sorted(
+            global_distribution_.begin(),
+            global_distribution_.end(),
+            [](auto const& lhs, auto const& rhs) { return lhs.global_id < rhs.global_id; }
+        ));
+    }
+
+    PEID get_rank(GlobalEdgeId id) {
+        auto const it = std::lower_bound(
+            global_distribution_.begin(),
+            global_distribution_.end(),
+            id,
+            [](GlobalIdInterval const& interval, GlobalEdgeId const& edge_id_internal) {
+                return interval.global_id < edge_id_internal;
+            }
+        );
+        KASSERT(it != global_distribution_.end());
+        return it->rank;
+    }
+
+private:
+    default_init_vector<GlobalIdInterval> global_distribution_;
+};
+
+template <typename Communicator>
+class RedistributeMstEdges {
+public:
+    RedistributeMstEdges(Communicator const& comm) : comm_{comm} {}
+
+    template <typename WEdgeType>
+    std::vector<WEdgeType>
+    execute(std::span<WEdgeType const> reference_edges, std::span<GlobalEdgeId const> mst_edge_global_ids) && {
+        using namespace kamping;
+        // compute global edge offsets
+        GlobalEdgeId min_id =
+            comm_.exscan_single(send_buf(reference_edges.size()), op(std::plus<>{}), kamping::values_on_rank_0(0ull));
+        GlobalEdgeId max_id = min_id + reference_edges.size();
+        // send information about MST edge to rank originally owning the edge
+        auto const recv_mst_edge_ids = exchange_global_ids(max_id, mst_edge_global_ids);
+        return write_mst_edges(min_id, reference_edges, recv_mst_edge_ids);
+    }
+
+private:
+    auto exchange_global_ids(GlobalEdgeId max_id, std::span<GlobalEdgeId const> mst_edge_global_ids) const {
+        using namespace kamping;
+        EdgeIndexLocator locator(max_id, comm_);
+        auto             generate = [&](std::size_t index) {
+            return mst_edge_global_ids[index];
+        };
+        auto get_destination = [&](std::size_t index) {
+            return locator.get_rank(mst_edge_global_ids[index]);
+        };
+
+        auto [s_buffer, s_counts, s_displs] = kamsta::mpi::prepare_send_buf(
+            mst_edge_global_ids.size(),
+            generate,
+            get_destination,
+            comm_.thread_size(),
+            comm_
+        );
+        return comm_.alltoallv(send_buf(s_buffer), send_counts(s_counts), send_displs(s_displs));
+    }
+
+    template <typename WEdgeType>
+    auto write_mst_edges(
+        GlobalEdgeId min_id, std::span<WEdgeType const> reference_edges, std::span<GlobalEdgeId const> recv_edge_ids
+    ) const {
+        std::vector<WEdgeType> mst_edges(recv_edge_ids.size());
+
+        // iterate over all received global edge ids which refer to local edges and write them out
+        parallel_for(0u, recv_edge_ids.size(), [&](std::size_t index) {
+            KASSERT(index < recv_edge_ids.size());
+            GlobalEdgeId const global_id        = recv_edge_ids[index];
+            std::size_t const  local_edge_index = global_id - min_id;
+            KASSERT(local_edge_index < reference_edges.size());
+            mst_edges[index] = reference_edges[local_edge_index];
+        });
+        return mst_edges;
+    }
+
+private:
+    Communicator const& comm_;
+};
+
 } // namespace kamsta

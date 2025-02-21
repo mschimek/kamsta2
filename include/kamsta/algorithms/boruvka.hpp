@@ -5,6 +5,7 @@
 #include <kamping/measurements/timer.hpp>
 #include <spdlog/spdlog.h>
 
+#include "kamsta/algorithms/base_mst_algorithms.hpp"
 #include "kamsta/algorithms/boruvka_substeps/compact_vertices.hpp"
 #include "kamsta/algorithms/boruvka_substeps/component_contraction.hpp"
 #include "kamsta/algorithms/boruvka_substeps/component_root_computation.hpp"
@@ -28,17 +29,19 @@ namespace kamsta {
 
 // #define REORDERING_BARRIER asm volatile("" ::: "memory");
 
-inline std::vector<WEdge>
-boruvka_core(AlgoParameters const& algo_params, default_init_vector<WEdgeId>&& augmented_edges) {
+using MultithreadComm = kamping::Communicator<default_init_vector, kamsta::mpi::MultithreadSupport>;
+
+inline default_init_vector<GlobalEdgeId> boruvka_core(
+    AlgoParameters const& algo_params, default_init_vector<WEdgeId>&& augmented_edges, MultithreadComm const& comm
+) {
     using namespace kamping;
     using namespace kamping::measurements;
-    using MultithreadComm = Communicator<default_init_vector, kamsta::mpi::MultithreadSupport>;
-    MultithreadComm                                    comm;
     mpi::MemoryAwareGridCommmunicator<MultithreadComm> grid_comm(comm, algo_params.max_ranks_per_compute_node);
-    comm.set_thread_size(algo_params.num_threads);
 
-    stats::BoruvkaStats stats;
-    auto                gather_root_logger = spdlog::get("gather-root");
+    stats::BoruvkaStats               stats;
+    default_init_vector<GlobalEdgeId> mst_edge_ids;
+
+    auto gather_root_logger = spdlog::get("gather-root");
 
     for (std::size_t boruvka_iteration = 0; /*true*/; ++boruvka_iteration) {
         stats.distributed_boruvka_iterations++;
@@ -60,7 +63,17 @@ boruvka_core(AlgoParameters const& algo_params, default_init_vector<WEdgeId>&& a
             auto vertex_representatives =
                 ComputeComponentRoots{min_edge_idxs, graph, comm_world(), algo_params.num_threads}.execute();
             timer().stop();
+
             gather_root_logger->debug("vertex repres: {}", vertex_representatives.to_string(graph));
+
+            timer().synchronize_and_start("compute_component_roots");
+            add_mst_edges(
+                mst_edge_ids,
+                vertex_representatives,
+                std::span<LocalEdgeId const>{min_edge_idxs},
+                std::span<WEdgeId const>{graph.edges()}
+            );
+            timer().stop();
 
             timer().synchronize_and_start("contract_components");
             spdlog::debug("contract components");
@@ -124,21 +137,29 @@ boruvka_core(AlgoParameters const& algo_params, default_init_vector<WEdgeId>&& a
         }
     }
     ips4o::parallel::sort(augmented_edges.begin(), augmented_edges.end(), SrcDstWeightOrder<WEdgeId>{});
-    VId const max_vertex = get_maximum_source_vertex(is_sorted_tag, augmented_edges);
-
-    [[maybe_unused]] std::size_t const n = comm.allreduce_single(send_buf(max_vertex), op(ops::max<>{}));
+    VId const                          max_vertex = get_maximum_source_vertex(is_sorted_tag, augmented_edges);
+    [[maybe_unused]] std::size_t const n          = comm.allreduce_single(send_buf(max_vertex), op(ops::max<>{}));
+    auto base_case_mst_edge_ids = gather_mst(std::span<WEdgeId const>{augmented_edges}, return_edge_ids_tag);
     stats.commit();
+    mst_edge_ids.insert(mst_edge_ids.end(), base_case_mst_edge_ids.begin(), base_case_mst_edge_ids.end());
 
-    return std::vector<WEdge>{};
+    return mst_edge_ids;
 }
 
-//inline std::vector<WEdge> boruvka_preprocessing(AlgoParameters const& algo_params, std::vector<WEdge>&& edges) {}
+// inline std::vector<WEdge> boruvka_preprocessing(AlgoParameters const& algo_params, std::vector<WEdge>&& edges) {}
 
 inline std::vector<WEdge> boruvka(AlgoParameters const& algo_params, std::vector<WEdge>&& edges) {
+    MultithreadComm comm;
+    comm.set_thread_size(algo_params.num_threads);
     switch (algo_params.compression_level) {
         case CompressionLevel::do_not_compress: {
             UncompressedGraph<WEdge, WEdgeId> input_data(std::move(edges));
-            return boruvka_core(algo_params, input_data.get_wedges_with_id());
+            auto mst_edge_ids = boruvka_core(algo_params, input_data.get_wedges_with_id(), comm);
+            auto input_edges  = input_data.extract_wedges();
+            return RedistributeMstEdges{comm}.execute(
+                std::span<WEdge const>{input_edges},
+                std::span<GlobalEdgeId const>{mst_edge_ids}
+            );
         }
         default: {
             return {};
