@@ -24,11 +24,25 @@ class ExchangeComponentRoots {
     };
 
 public:
-    ExchangeComponentRoots(VertexRepresentatives const& vertex_representatives, Graph& graph, Communicator const& comm)
-        : vertex_representatives_{vertex_representatives},
-          graph_{graph},
-          comm_{comm} {}
-    auto execute() {
+    ExchangeComponentRoots(Graph& graph, Communicator const& comm) : graph_{graph}, comm_{comm} {}
+
+    auto execute(VertexRepresentatives const& vertex_representatives) {
+        auto get_vertex_representative = [&](std::size_t local_id) {
+            return vertex_representatives[local_id].get_vertex_value();
+        };
+        return execute_impl(get_vertex_representative);
+    }
+
+    auto execute(std::span<VId const> vertex_representatives) {
+        auto get_vertex_representative = [&](std::size_t local_id) {
+            return vertex_representatives[local_id];
+        };
+        return execute_impl(get_vertex_representative);
+    }
+
+private:
+    template <typename Op>
+    auto execute_impl(Op&& get_vertex_representative) {
         using namespace kamping;
         default_init_vector<PEID> destination_ranks(graph_.edges().size());
         kamping::measurements::timer().start("local_sort_edges");
@@ -41,8 +55,8 @@ public:
         auto generate_msg = [&](std::size_t i) {
             VId const   src            = graph_.edges()[i].get_src();
             VId const   local_id       = graph_.get_local_id(src);
-            auto const& representative = vertex_representatives_[local_id];
-            return Message{src, representative.get_vertex_value()};
+            auto const& representative = get_vertex_representative(local_id);
+            return Message{src, representative};
         };
         auto destination = [&](std::size_t i) {
             return destination_ranks[i];
@@ -60,8 +74,6 @@ public:
         });
         return map;
     }
-
-private:
     std::pair<std::span<EdgeType const>, std::span<PEID>>
     create_task(std::size_t task_index, default_init_vector<PEID>& destination_ranks) {
         std::size_t const  size              = graph_.edges().size();
@@ -99,9 +111,9 @@ private:
         if (chunk.empty()) {
             return;
         }
-        VId         prev_vertex = chunk.begin()->get_src();
-        const PEID  sentinel    = -1;
-        PEID        prev_rank   = sentinel;
+        VId        prev_vertex = chunk.begin()->get_src();
+        const PEID sentinel    = -1;
+        PEID       prev_rank   = sentinel;
 
         for (std::size_t i = 0; i < chunk.size(); ++i) {
             auto const& cur_edge = chunk[i];
@@ -121,7 +133,6 @@ private:
     }
 
 private:
-    VertexRepresentatives const& vertex_representatives_;
     Graph&                       graph_;
     Communicator const&          comm_;
 };

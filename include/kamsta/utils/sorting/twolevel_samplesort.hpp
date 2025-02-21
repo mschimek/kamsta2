@@ -77,12 +77,12 @@ default_init_vector<T> compute_splitters(
     std::mt19937_64 gen(comm.rank());
     auto            before = local_samples;
 
-    spdlog::debug("local sample before sort: {}", local_samples);
+    spdlog::get("gather-root")->debug("local sample before sort: {}", local_samples);
     RQuick::sort(mpi_type_t, local_samples, tag, gen, comm.mpi_communicator(), comp);
-    spdlog::debug("local sample after sort: {}", local_samples);
+    spdlog::get("gather-root")->debug("local sample after sort: {}", local_samples);
 
     auto dist = compute_splitter_distribution(local_samples.size(), comm, next_level_group_size);
-    spdlog::debug("splitter dist: {}", dist);
+    spdlog::get("gather-root")->debug("splitter dist: {}", dist);
 
     // no splitters are needed if there is only one communication group of size MPI_COMM_WORLD at the second level
     if (dist.next_level_num_groups <= 1) {
@@ -115,16 +115,16 @@ default_init_vector<T> compute_splitters(
         std::size_t local_index = remaining_sample_size - dist.global_sample_prefix;
         splitters.push_back(local_samples[local_index]);
     }
-    spdlog::debug("local splitters: {}", splitters);
+    spdlog::get("gather-root")->debug("local splitters: {}", splitters);
 
     return comm.allgatherv(send_buf(splitters));
 }
 
 /// @check for elements for which no direct link to a proxy of second level exists
 template <typename T, typename Communicator>
-default_init_vector<T> proxy_exchange(
+default_init_vector<T> intra_node_proxy_exchange(
     std::span<T const>                                     elements,
-    std::span<int const>                                   destinations,
+    std::span<int>                                         destinations,
     mpi::MemoryAwareGridCommmunicator<Communicator> const& grid_comm
 ) {
     using namespace kamping;
@@ -133,6 +133,7 @@ default_init_vector<T> proxy_exchange(
     };
     auto destination = [&, round_robin_counter = 0ull](std::size_t index) mutable {
         if (destinations[index] >= grid_comm.inter_node_comm().size_signed()) {
+            destinations[index] = -1;
             // send element to ranks [0, last-intra-node-communicator-size) in own intra-node-communicator
             return static_cast<int>(
                 (grid_comm.intra_node_rank() + round_robin_counter++) % grid_comm.last_intra_node_comm_size()
@@ -159,15 +160,20 @@ default_init_vector<T> exchange_level_one(
     mpi::MemoryAwareGridCommmunicator<Communicator> const& grid_comm
 ) {
     using namespace kamping;
-    auto additional_elements = proxy_exchange(elements, destinations, grid_comm);
+    auto rerouted_elements = intra_node_proxy_exchange(
+        elements,
+        destinations,
+        grid_comm
+    ); // also sets destinations to -1 for elements rerouted in proxy exchange
+    spdlog::get("gather-root")->debug("additional elements: {}", rerouted_elements);
 
     auto generate = [&](std::size_t index) {
         if (index < elements.size()) {
             return elements[index];
         } else {
             std::size_t const local_index = index - elements.size();
-            KASSERT(local_index < additional_elements.size());
-            return additional_elements[local_index];
+            KASSERT(local_index < rerouted_elements.size());
+            return rerouted_elements[local_index];
         }
     };
 
@@ -176,12 +182,14 @@ default_init_vector<T> exchange_level_one(
             return destinations[index];
         } else {
             // additional elements have last intra-node group as destination
-            return static_cast<int>(grid_comm.inter_node_comm().size()) - 1;
+            PEID const target_rank = static_cast<int>(grid_comm.inter_node_comm().size()) - 1;
+            spdlog::debug("index: {}, target rank {}", index, target_rank);
+            return target_rank;
         }
     };
 
     auto [sbuf, scounts, sdispls] = mpi::prepare_send_buf(
-        elements.size() + additional_elements.size(),
+        elements.size() + rerouted_elements.size(),
         generate,
         destination,
         grid_comm.global_comm().thread_size(),
@@ -224,7 +232,7 @@ default_init_vector<int> partition_first_level(
     std::span<T const> elements, mpi::MemoryAwareGridCommmunicator<Communicator> const& grid_comm, Comp&& comp
 ) {
     std::size_t const sample_size =
-        static_cast<std::size_t>(static_cast<double>(16) * std::log2(grid_comm.global_comm().size()));
+        static_cast<std::size_t>(static_cast<double>(32 * 16) * std::log2(grid_comm.global_comm().size()));
     auto local_samples = sample(elements, sample_size, grid_comm.global_comm().rank() + 100);
     auto splitters =
         compute_splitters(local_samples, grid_comm.global_comm(), grid_comm.ranks_per_compute_node(), comp);
@@ -235,7 +243,7 @@ default_init_vector<int> partition_first_level(
         destinations[index] = std::distance(splitters.begin(), it);
     };
     parallel_for(0, elements.size(), compute_destination);
-    spdlog::debug("splitters level one {}", splitters);
+    spdlog::get("gather-root")->debug("splitters level one {}", splitters);
     return destinations;
 }
 
@@ -244,19 +252,26 @@ default_init_vector<int> partition_level_two(
     std::span<T const> elements, mpi::MemoryAwareGridCommmunicator<Communicator> const& grid_comm, Comp&& comp
 ) {
     std::size_t const sample_size =
-        static_cast<std::size_t>(static_cast<double>(16) * std::log2(grid_comm.intra_node_comm().size()));
+        static_cast<std::size_t>(static_cast<double>(32 * 16) * std::log2(grid_comm.intra_node_comm().size()));
 
-    spdlog::debug("intra node size {}, elems: {}", grid_comm.intra_node_comm().size(), elements.size());
+    // spdlog::get("gather-root")
+    //     ->info("intra node size {}, elems: {}", grid_comm.intra_node_comm().size(), elements.size());
     auto local_samples = sample(elements, sample_size, grid_comm.global_comm().rank() + 100);
-    auto splitters     = compute_splitters(local_samples, grid_comm.intra_node_comm(), 1, comp);
+    // spdlog::get("gather-root")->info("local samples: {}", local_samples);
+    auto splitters = compute_splitters(local_samples, grid_comm.intra_node_comm(), 1, comp);
+    spdlog::get("gather-root")->info("splitters: {}", splitters);
+    // std::vector<std::size_t> histogram(grid_comm.intra_node_comm().size(), 0u);
 
     default_init_vector<int> destinations(elements.size());
     auto                     compute_destination = [&](std::size_t index) {
         auto const it = std::upper_bound(splitters.begin(), splitters.end(), elements[index], comp);
-        destinations[index] = std::distance(splitters.begin(), it);
+        auto const target_rank = std::distance(splitters.begin(), it);
+        destinations[index]    = target_rank;
+        //   histogram[static_cast<std::size_t>(target_rank)]++;
     };
-    spdlog::debug("splitters level two {}", splitters);
     parallel_for(0, elements.size(), compute_destination);
+    // grid_comm.intra_node_comm().allreduce(kamping::send_recv_buf(histogram), kamping::op(std::plus<>{}));
+    // spdlog::get("gather-root")->info(fmt::runtime("histo counts {}"), histogram);
     return destinations;
 }
 
@@ -265,19 +280,14 @@ default_init_vector<T>
 sort(std::span<T const> elements, mpi::MemoryAwareGridCommmunicator<Communicator> const& grid_comm, Comp&& comp) {
     auto partitions    = partition_first_level(elements, grid_comm, comp);
     auto recv_elements = exchange_level_one(elements, std::move(partitions), grid_comm);
+    auto tmp           = recv_elements;
+    std::sort(tmp.begin(), tmp.end(), comp);
+    spdlog::get("gather-root")->debug("recv_elements {}", tmp);
     kamping::comm_world().barrier();
-    spdlog::debug("exchange level one");
+    spdlog::get("gather-root")->debug("exchange level one");
     partitions    = partition_level_two(std::span<T const>(recv_elements), grid_comm, comp);
-    if(grid_comm.global_comm().rank() == 6 || grid_comm.global_comm().rank() == 7) {
-        spdlog::debug("recv_elems level 1: {}", recv_elements);
-        spdlog::debug("partition level 1: {}", partitions);
-    }
     recv_elements = exchange_level_two(std::move(recv_elements), std::move(partitions), grid_comm);
-    if(grid_comm.global_comm().rank() == 6 || grid_comm.global_comm().rank() == 7) {
-        spdlog::debug("recv_elems level 2: {}", recv_elements);
-    }
-    kamping::comm_world().barrier();
-    spdlog::debug("exchange level two num recv elems {}", recv_elements.size());
+    spdlog::get("gather-root")->debug("exchange level two num recv elems {}", recv_elements.size());
     ips4o::parallel::sort(recv_elements.begin(), recv_elements.end(), comp);
     return recv_elements;
 }

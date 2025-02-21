@@ -6,6 +6,7 @@
 #include <spdlog/spdlog.h>
 
 namespace kamsta {
+enum class CompressionLevel { do_not_compress };
 struct AlgoParameters {
     AlgoParameters() {
         KASSERT(kamping::mpi_env.initialized());
@@ -17,5 +18,6 @@ struct AlgoParameters {
     std::size_t num_threads                          = 1;
     std::size_t max_ranks_per_compute_node           = 1;
     std::size_t distributed_boruvka_vertex_threshold = 35'000;
+    CompressionLevel compression_level = CompressionLevel::do_not_compress;
 };
 } // namespace kamsta

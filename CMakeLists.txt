@@ -56,6 +56,12 @@ FetchContent_Declare(parlaylib
   SYSTEM
 )
 
+FetchContent_Declare(magic-enum
+  GIT_REPOSITORY  https://github.com/Neargye/magic_enum.git
+  GIT_TAG         v0.9.7
+  SYSTEM
+)
+
 FetchContent_Declare(
   spdlog
   GIT_REPOSITORY https://github.com/gabime/spdlog.git
@@ -70,12 +76,13 @@ FetchContent_MakeAvailable(
   kadis
   parlaylib
   spdlog
+  magic-enum
 )
 
 
 
 add_library(base_target2 INTERFACE )
-target_link_libraries(base_target2 INTERFACE KaGen::KaGen kamping::kamping CLI11::CLI11 spdlog::spdlog kadis)
+target_link_libraries(base_target2 INTERFACE KaGen::KaGen kamping::kamping CLI11::CLI11 spdlog::spdlog kadis magic_enum::magic_enum)
 target_include_directories(base_target2 INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)

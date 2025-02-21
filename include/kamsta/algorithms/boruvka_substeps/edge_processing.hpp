@@ -14,28 +14,20 @@ public:
     /// local_vertex_representatives (for \c src or \c dst) or \param remote_vertex_representatives (for \c dst).
     template <typename Map>
     void rename_edges(VertexRepresentatives& local_vertex_representatives, Map const& remote_vertex_representatives) {
-        spdlog::info("before renaming {}", graph_.edges());
-        parallel_for(0, graph_.edges().size(), [&](std::size_t i) {
-            auto&          edge         = graph_.edges()[i];
-            VId const      src          = edge.get_src();
-            VId const      dst          = edge.get_dst();
-            LocalVId const src_local_id = graph_.get_local_id(src);
-            VId const      src_new_name = local_vertex_representatives[src_local_id].get_vertex_value();
-            edge.set_src(src_new_name);
-            if (graph_.is_local(dst)) {
-                LocalVId const dst_local_id = graph_.get_local_id(dst);
-                VId const      dst_new_name = local_vertex_representatives[dst_local_id].get_vertex_value();
-                edge.set_dst(dst_new_name);
-            } else {
-                auto it = remote_vertex_representatives.find(dst + 1);
-                // should only point to end if a parallel edge is split between two
-                // processor in this case the edge with the higher weight is not needed
-                // ==> set as self-loop
-                VId const dst_new_name = (it == remote_vertex_representatives.end()) ? src_new_name : (*it).second;
-                edge.set_dst(dst_new_name);
-            }
-        });
-        spdlog::info("after renaming {}", graph_.edges());
+        auto get_vertex_representative = [&](std::size_t local_id) {
+            return local_vertex_representatives[local_id].get_vertex_value();
+        };
+        return rename_edges_impl(get_vertex_representative, remote_vertex_representatives);
+    }
+
+    /// @brief Renames the edges e = (src, dst) in \ref graph_ with the new names of src and dst given with \param
+    /// local_vertex_representatives (for \c src or \c dst) or \param remote_vertex_representatives (for \c dst).
+    template <typename Map>
+    void rename_edges(std::span<VId const> local_vertex_representatives, Map const& remote_vertex_representatives) {
+        auto get_vertex_representative = [&](std::size_t local_id) {
+            return local_vertex_representatives[local_id];
+        };
+        return rename_edges_impl(get_vertex_representative, remote_vertex_representatives);
     }
 
     void remove_self_loops() {
@@ -46,6 +38,33 @@ public:
     }
 
 private:
+    template <typename Op, typename Map>
+    void rename_edges_impl(Op&& get_local_vertex_representative, Map const& remote_vertex_representatives) {
+        spdlog::debug("before renaming {}", graph_.edges());
+        parallel_for(0, graph_.edges().size(), [&](std::size_t i) {
+            auto&          edge         = graph_.edges()[i];
+            VId const      src          = edge.get_src();
+            VId const      dst          = edge.get_dst();
+            LocalVId const src_local_id = graph_.get_local_id(src);
+            VId const      src_new_name = get_local_vertex_representative(src_local_id);
+            edge.set_src(src_new_name);
+            if (graph_.is_local(dst)) {
+                LocalVId const dst_local_id = graph_.get_local_id(dst);
+                VId const      dst_new_name = get_local_vertex_representative(dst_local_id);
+                edge.set_dst(dst_new_name);
+            } else {
+                auto it = remote_vertex_representatives.find(dst + 1);
+                // should only point to end if a parallel edge is split between two
+                // processor in this case the edge with the higher weight is not needed
+                // ==> set as self-loop
+                VId const dst_new_name = (it == remote_vertex_representatives.end()) ? src_new_name : (*it).second;
+                edge.set_dst(dst_new_name);
+            }
+        });
+        spdlog::debug("after renaming {}", graph_.edges());
+    }
+
+private:
     Graph& graph_;
 };
 
@@ -53,7 +72,7 @@ class DuplicateRemoval {
 public:
     template <typename Edge, typename Communicator>
     static default_init_vector<Edge> execute(std::span<Edge const> edges, Communicator const& comm) {
-        const auto less = SrcDstOrder<Edge>{};
+        auto const                less = SrcDstOrder<Edge>{};
         default_init_vector<Edge> min_edge;
         default_init_vector<Edge> max_edge;
         if (!edges.empty()) {

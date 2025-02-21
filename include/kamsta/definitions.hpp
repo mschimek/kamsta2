@@ -362,4 +362,6 @@ struct parallel {};
 template <>
 struct fmt::formatter<kamsta::WEdge> : fmt::ostream_formatter {};
 template <>
+struct fmt::formatter<kamsta::WEdgeId> : fmt::ostream_formatter {};
+template <>
 struct fmt::formatter<kamsta::Edge> : fmt::ostream_formatter {};

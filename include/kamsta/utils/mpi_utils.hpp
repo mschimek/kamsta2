@@ -117,6 +117,7 @@ auto prepare_send_buf(
         auto& task = tasks[i];
         for (std::size_t j = task.idx_begin_; j < task.idx_end_; ++j) {
             destinations[j] = destination(j);
+            KASSERT(-1 <= destinations[j] && destinations[j] < comm.size_signed(), "Element has invalid rank");
             if (destinations[j] == -1) {
                 continue;
             }

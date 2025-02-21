@@ -3,9 +3,15 @@
 #include <numeric>
 
 #include "kamsta/definitions.hpp"
+#include "kamsta/edge_comparators.hpp"
 #include "parallelism.hpp"
 
 namespace kamsta {
+
+struct is_sorted_tag_t {
+    explicit is_sorted_tag_t() = default;
+};
+constexpr is_sorted_tag_t is_sorted_tag{};
 
 template <typename Edges>
 VId get_maximum_vertex(Edges const& edges) {
@@ -16,6 +22,27 @@ VId get_maximum_vertex(Edges const& edges) {
     for (auto const& edge: edges) {
         max_vertex = edge.get_src() > max_vertex ? edge.get_src() : max_vertex;
         max_vertex = edge.get_dst() > max_vertex ? edge.get_dst() : max_vertex;
+    }
+    return max_vertex;
+}
+
+template <typename Edges>
+VId get_maximum_source_vertex(is_sorted_tag_t /*is_sorted_tag*/, Edges const& edges) {
+    KASSERT(std::is_sorted(edges.begin(), edges.end(), SrcOrder<typename Edges::value_type>{}));
+    if (edges.empty()) {
+        return kamsta::VID_UNDEFINED;
+    }
+    return edges.back().get_src();
+}
+
+template <typename Edges>
+VId get_maximum_source_vertex(Edges const& edges) {
+    if (edges.empty()) {
+        return kamsta::VID_UNDEFINED;
+    }
+    VId max_vertex = 0;
+    for (auto const& edge: edges) {
+        max_vertex = edge.get_src() > max_vertex ? edge.get_src() : max_vertex;
     }
     return max_vertex;
 }

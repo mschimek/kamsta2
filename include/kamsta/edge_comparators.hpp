@@ -58,6 +58,14 @@ struct SrcDstWeightOrder {
     }
 };
 
+template <typename EdgeType>
+struct SrcDstWeightIdOrder {
+    bool operator()(EdgeType const& lhs, EdgeType const& rhs) const {
+        return std::make_tuple(lhs.get_src(), lhs.get_dst(), lhs.get_weight(), lhs.get_edge_id())
+               < std::make_tuple(rhs.get_src(), rhs.get_dst(), rhs.get_weight(), rhs.get_edge_id());
+    }
+};
+
 template <typename EdgeTypeLhs, typename EdgeTypeRhs>
 struct SrcDstWeightEqual {
     bool operator()(EdgeTypeLhs const& lhs, EdgeTypeRhs const& rhs) const {

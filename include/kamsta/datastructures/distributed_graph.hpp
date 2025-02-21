@@ -68,6 +68,24 @@ public:
         return vertex_locator_;
     }
 
+    bool owns_min_vertex() const {
+        if (local_n() == 0) {
+            return false;
+        }
+        VId min_vertex = get_range().begin();
+        return kamping::world_rank_signed() == vertex_locator_.get_min_pe(min_vertex);
+    }
+
+    std::size_t num_owned_vertices() const {
+        if (local_n() == 0) {
+            return 0u;
+        }
+        if (owns_min_vertex()) {
+            return local_n();
+        }
+        return local_n() - 1u;
+    }
+
     friend std::ostream& operator<<(std::ostream& out, DistributedGraph<EdgeType, compact_vertices> const& graph) {
         out << "[" << graph.vertex_range_.begin() << ", " << graph.vertex_range_.end() << ")";
         out << " #edges=" << graph.edges_.size();

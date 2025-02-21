@@ -14,6 +14,7 @@
 #include <kamping/measurements/printer.hpp>
 #include <kamping/measurements/timer.hpp>
 #include <kassert/kassert.hpp>
+#include <magic_enum/magic_enum.hpp>
 
 #include "CLI_mpi.hpp"
 #include "kamsta/algorithms/base_mst_algorithms.hpp"
@@ -29,6 +30,16 @@ namespace benchmark {
 enum class Graphtype { gnm, rgg2d, rgg3d, rhg, rmat, grid2d };
 enum class CheckLevel { no_checks, check_result };
 enum class Algorithm { boruvka, filter_boruvka, gather_kruskal };
+
+template <typename Enum>
+auto string_map() -> std::map<std::string, Enum> {
+    std::map<std::string, Enum> result;
+    auto                        entries = magic_enum::enum_entries<Enum>();
+    for (auto const& entry: entries) {
+        result.emplace(entry.second, entry.first);
+    }
+    return result;
+}
 
 template <typename Value>
 std::string get_first_key(std::map<std::string, Value> const& string_value_map, Value const& value) {
@@ -121,8 +132,8 @@ struct Parameters {
         config_vector.emplace_back("num_pe", std::to_string(num_pe));
         config_vector.emplace_back("max_ranks_per_compute_node", std::to_string(max_ranks_per_compute_node));
         config_vector.emplace_back("kagen_option_string", kagen_option_string);
-        config_vector.emplace_back("check_level", get_first_key(string_check_level, check_level));
-        config_vector.emplace_back("algorithm", get_first_key(string_algorithm, algorithm));
+        config_vector.emplace_back("check_level", magic_enum::enum_name(check_level));
+        config_vector.emplace_back("algorithm", magic_enum::enum_name(algorithm));
         config_vector.emplace_back("max_weight", std::to_string(maximum_weight));
 
         // algo parameters
@@ -130,6 +141,7 @@ struct Parameters {
             "distributed_boruvka_vertex_threshold",
             std::to_string(algo_params.distributed_boruvka_vertex_threshold)
         );
+        config_vector.emplace_back("compression_level", magic_enum::enum_name(algo_params.compression_level));
         return config_vector;
     }
 
@@ -299,9 +311,15 @@ int main(int argc, char** argv) {
         ->transform(CLI::CheckedTransformer(string_algorithm, CLI::ignore_case));
     app.add_option("--num-iterations", params.num_iterations, "number of iterations to execute");
     app.add_option("--checks-level", params.check_level, "level of checks to perform")
-        ->transform(CLI::CheckedTransformer(string_check_level, CLI::ignore_case));
+        ->transform(CLI::CheckedTransformer(string_map<CheckLevel>(), CLI::ignore_case));
     app.add_option("--log-level", spd_log_level, "level of logging")
         ->transform(CLI::CheckedTransformer(string_spdlog_level, CLI::ignore_case));
+    app.add_option(
+           "--compression-level",
+           params.algo_params.compression_level,
+           "level of compression to apply to the input before the actual algorithm starts."
+    )
+        ->transform(CLI::CheckedTransformer(string_map<kamsta::CompressionLevel>(), CLI::ignore_case));
     app.add_option("--output-file", params.output_file, "path to output file");
     app.add_option("--json-output-path", params.json_output_path, "path to json output");
     app.add_option("--json_output_path", params.json_output_path, "path to json output");
