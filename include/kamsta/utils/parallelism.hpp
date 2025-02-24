@@ -15,6 +15,13 @@ inline void parallel_for(std::size_t begin, std::size_t end, F&& f) {
 }
 
 template <typename F>
+inline void for_each(std::size_t begin, std::size_t end, F&& f) {
+    for (std::size_t i = begin; i < end; ++i) {
+        f(i);
+    }
+}
+
+template <typename F>
 inline void parallel_for(std::size_t begin, std::size_t end, std::size_t granularity, F&& f) {
 #pragma omp parallel for schedule(static, granularity)
     for (std::size_t i = begin; i < end; ++i) {

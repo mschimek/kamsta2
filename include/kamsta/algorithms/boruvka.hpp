@@ -13,6 +13,7 @@
 #include "kamsta/algorithms/boruvka_substeps/minimum_edge_computation.hpp"
 #include "kamsta/algorithms/boruvka_substeps/misc.hpp"
 #include "kamsta/algorithms/boruvka_substeps/retrieve_vertex_names.hpp"
+#include "kamsta/algorithms/dense_mst_algorithms/boruvka_allreduce.hpp"
 #include "kamsta/algorithms/parameters.hpp"
 #include "kamsta/datastructures/compression/uncompressed_graph_data.hpp"
 #include "kamsta/datastructures/distributed_graph.hpp"
@@ -29,14 +30,13 @@ namespace kamsta {
 
 // #define REORDERING_BARRIER asm volatile("" ::: "memory");
 
-using MultithreadComm = kamping::Communicator<default_init_vector, kamsta::mpi::MultithreadSupport>;
 
 inline default_init_vector<GlobalEdgeId> boruvka_core(
-    AlgoParameters const& algo_params, default_init_vector<WEdgeId>&& augmented_edges, MultithreadComm const& comm
+    AlgoParameters const& algo_params, default_init_vector<WEdgeId>&& augmented_edges, mpi::MultithreadComm const& comm
 ) {
     using namespace kamping;
     using namespace kamping::measurements;
-    mpi::MemoryAwareGridCommmunicator<MultithreadComm> grid_comm(comm, algo_params.max_ranks_per_compute_node);
+    mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm> grid_comm(comm, algo_params.max_ranks_per_compute_node);
 
     stats::BoruvkaStats               stats;
     default_init_vector<GlobalEdgeId> mst_edge_ids;
@@ -138,8 +138,9 @@ inline default_init_vector<GlobalEdgeId> boruvka_core(
     }
     ips4o::parallel::sort(augmented_edges.begin(), augmented_edges.end(), SrcDstWeightOrder<WEdgeId>{});
     VId const                          max_vertex = get_maximum_source_vertex(is_sorted_tag, augmented_edges);
-    [[maybe_unused]] std::size_t const n          = comm.allreduce_single(send_buf(max_vertex), op(ops::max<>{}));
+    [[maybe_unused]] std::size_t const n          = comm.allreduce_single(send_buf(max_vertex + 1ull), op(ops::max<>{}));
     auto base_case_mst_edge_ids = gather_mst(std::span<WEdgeId const>{augmented_edges}, return_edge_ids_tag);
+    auto base_case_mst_edge_ids2 = dense_boruvka_allreduce(n, std::span{augmented_edges});
     stats.commit();
     mst_edge_ids.insert(mst_edge_ids.end(), base_case_mst_edge_ids.begin(), base_case_mst_edge_ids.end());
 
@@ -149,7 +150,7 @@ inline default_init_vector<GlobalEdgeId> boruvka_core(
 // inline std::vector<WEdge> boruvka_preprocessing(AlgoParameters const& algo_params, std::vector<WEdge>&& edges) {}
 
 inline std::vector<WEdge> boruvka(AlgoParameters const& algo_params, std::vector<WEdge>&& edges) {
-    MultithreadComm comm;
+    mpi::MultithreadComm comm;
     comm.set_thread_size(algo_params.num_threads);
     switch (algo_params.compression_level) {
         case CompressionLevel::do_not_compress: {

@@ -38,9 +38,7 @@ void write_min(
         // special case: if uninitialized update to any value
     }
     cur_index            = index.load(std::memory_order_relaxed);
-    T const& cur_element = ref_elements[cur_index];
-    T const& new_element = ref_elements[new_index];
-    while (comp(new_element, cur_element)
+    while (comp(ref_elements[new_index], ref_elements[cur_index])
            && !index.compare_exchange_weak(cur_index, new_index, std::memory_order_relaxed)) {
     }
 }

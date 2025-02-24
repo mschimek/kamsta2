@@ -29,7 +29,7 @@ namespace benchmark {
 
 enum class Graphtype { gnm, rgg2d, rgg3d, rhg, rmat, grid2d };
 enum class CheckLevel { no_checks, check_result };
-enum class Algorithm { boruvka, filter_boruvka, gather_kruskal };
+enum class Algorithm { boruvka, filter_boruvka, boruvka_allreduce, gather_kruskal };
 
 template <typename Enum>
 auto string_map() -> std::map<std::string, Enum> {
@@ -195,7 +195,8 @@ bool check_result(std::vector<kamsta::WEdge> const _mst_edges, std::vector<kamst
         comm_world().allreduce_single(send_buf(expected_local_mst_weight), op(ops::plus<std::uint64_t>{}));
     auto const mst_weight_sum =
         comm_world().allreduce_single(send_buf(local_mst_weight), op(ops::plus<std::uint64_t>{}));
-    spdlog::get("gather-root")->critical("actual weight: {}, expected weight {}", mst_weight_sum, expected_mst_weight_sum);
+    spdlog::get("gather-root")
+        ->critical("actual weight: {}, expected weight {}", mst_weight_sum, expected_mst_weight_sum);
     comm_world().barrier();
     return expected_mst_weight_sum == mst_weight_sum;
 }
@@ -213,6 +214,9 @@ std::vector<kamsta::WEdge> run_algorithm(Parameters const& params, std::vector<k
             return kamsta::boruvka(algo_params, std::move(edgelist));
         }
         case Algorithm::filter_boruvka: {
+        }
+        case Algorithm::boruvka_allreduce: {
+            return kamsta::dense_boruvka_allreduce(algo_params, std::move(edgelist));
         }
     }
     return std::vector<kamsta::WEdge>{};
@@ -310,7 +314,7 @@ int main(int argc, char** argv) {
     CLI::App                   app{"MST Benchmark"};
     app.add_option("--kagen-option-string", params.kagen_option_string, "Options passed verbatim to KaGen.");
     app.add_option("--algorithm", params.algorithm, "algorithm to use for mst computation")
-        ->transform(CLI::CheckedTransformer(string_algorithm, CLI::ignore_case));
+        ->transform(CLI::CheckedTransformer(string_map<Algorithm>(), CLI::ignore_case));
     app.add_option("--num-iterations", params.num_iterations, "number of iterations to execute");
     app.add_option("--checks-level", params.check_level, "level of checks to perform")
         ->transform(CLI::CheckedTransformer(string_map<CheckLevel>(), CLI::ignore_case));

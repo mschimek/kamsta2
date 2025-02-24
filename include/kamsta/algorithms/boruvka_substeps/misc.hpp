@@ -2,6 +2,7 @@
 
 #include <ips4o/ips4o.hpp>
 #include <kamping/collectives/allreduce.hpp>
+#include <kamping/collectives/exscan.hpp>
 
 #include "kamsta/algorithms/boruvka_substeps/component_root_computation.hpp"
 #include "kamsta/algorithms/parameters.hpp"
@@ -101,7 +102,7 @@ public:
         // compute global edge offsets
         GlobalEdgeId min_id =
             comm_.exscan_single(send_buf(reference_edges.size()), op(std::plus<>{}), kamping::values_on_rank_0(0ull));
-        GlobalEdgeId max_id = min_id + reference_edges.size();
+        GlobalEdgeId max_id = reference_edges.empty() ? GLOBAL_EDGEID_UNDEFINED : (min_id + reference_edges.size() - 1);
         // send information about MST edge to rank originally owning the edge
         auto const recv_mst_edge_ids = exchange_global_ids(max_id, mst_edge_global_ids);
         return write_mst_edges(min_id, reference_edges, recv_mst_edge_ids);

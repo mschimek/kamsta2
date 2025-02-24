@@ -5,10 +5,12 @@
 #include <tbb/concurrent_vector.h>
 
 #include "kamsta/definitions.hpp"
+#include "kamsta/utils/mpi/multithread_communicator.hpp"
 #include "kamsta/utils/parallelism.hpp"
 
 namespace kamsta::mpi {
 
+using MultithreadComm = kamping::Communicator<default_init_vector, MultithreadSupport>;
 /**
  * Represents a task in splitting up the send data and determining a destination
  * */
@@ -147,5 +149,6 @@ auto prepare_send_buf(
     });
     return std::make_tuple(std::move(transformed_send_buf), std::move(send_counts), std::move(send_displs));
 }
+
 
 } // namespace kamsta::mpi
