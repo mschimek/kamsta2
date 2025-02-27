@@ -38,7 +38,7 @@ FetchContent_Declare(
 FetchContent_Declare(
   kadis
   GIT_REPOSITORY https://github.com/mschimek/KaDiS.git
-  GIT_TAG 988c23a
+  GIT_TAG 2f2cdd2
   SYSTEM)
 
 

@@ -30,7 +30,6 @@ namespace kamsta {
 
 // #define REORDERING_BARRIER asm volatile("" ::: "memory");
 
-
 inline default_init_vector<GlobalEdgeId> boruvka_core(
     AlgoParameters const& algo_params, default_init_vector<WEdgeId>&& augmented_edges, mpi::MultithreadComm const& comm
 ) {
@@ -57,23 +56,23 @@ inline default_init_vector<GlobalEdgeId> boruvka_core(
 
             timer().synchronize_and_start("compute_min_edges");
             auto const& min_edge_idxs = FindMinimumEdgeInParallel::execute(graph);
-            timer().stop();
+            timer().stop_and_append();
 
             timer().synchronize_and_start("compute_component_roots");
             auto vertex_representatives =
                 ComputeComponentRoots{min_edge_idxs, graph, comm_world(), algo_params.num_threads}.execute();
-            timer().stop();
+            timer().stop_and_append();
 
             gather_root_logger->debug("vertex repres: {}", vertex_representatives.to_string(graph));
 
-            timer().synchronize_and_start("compute_component_roots");
+            timer().synchronize_and_start("add_mst_edges");
             add_mst_edges(
                 mst_edge_ids,
                 vertex_representatives,
                 std::span<LocalEdgeId const>{min_edge_idxs},
                 std::span<WEdgeId const>{graph.edges()}
             );
-            timer().stop();
+            timer().stop_and_append();
 
             timer().synchronize_and_start("contract_components");
             spdlog::debug("contract components");
@@ -83,23 +82,23 @@ inline default_init_vector<GlobalEdgeId> boruvka_core(
             spdlog::get("gather-root")
                 ->debug("vertex repres after pointer doubling:\n{}", vertex_representatives.to_string(graph));
             vertex_representatives.clear_marks();
-            timer().stop();
+            timer().stop_and_append();
 
             timer().synchronize_and_start("exchange_component_roots");
             spdlog::debug("before exchange component roots");
             auto remote_vertex_representatives = ExchangeComponentRoots{graph, comm}.execute(vertex_representatives);
-            timer().stop();
+            timer().stop_and_append();
 
             timer().synchronize_and_start("rename_edges");
             EdgeProcessor edge_processor{graph};
             edge_processor.rename_edges(vertex_representatives, remote_vertex_representatives);
-            timer().stop();
+            timer().stop_and_append();
 
             timer().synchronize_and_start("remove_self_loops");
             spdlog::debug("before remove self loops");
             edge_processor.remove_self_loops();
             spdlog::debug("after remove_self_loops");
-            timer().stop();
+            timer().stop_and_append();
 
             gather_root_logger->debug(fmt::runtime("before sort: {}"), graph.edges());
             augmented_edges = sort(std::span<WEdgeId const>{graph.edges()}, grid_comm, SrcDstWeightIdOrder<WEdgeId>{});
@@ -138,9 +137,9 @@ inline default_init_vector<GlobalEdgeId> boruvka_core(
     }
     ips4o::parallel::sort(augmented_edges.begin(), augmented_edges.end(), SrcDstWeightOrder<WEdgeId>{});
     VId const                          max_vertex = get_maximum_source_vertex(is_sorted_tag, augmented_edges);
-    [[maybe_unused]] std::size_t const n          = comm.allreduce_single(send_buf(max_vertex + 1ull), op(ops::max<>{}));
-    auto base_case_mst_edge_ids = gather_mst(std::span<WEdgeId const>{augmented_edges}, return_edge_ids_tag);
-    auto base_case_mst_edge_ids2 = dense_boruvka_allreduce(n, std::span{augmented_edges});
+    [[maybe_unused]] std::size_t const n = comm.allreduce_single(send_buf(max_vertex + 1ull), op(ops::max<>{}));
+    auto base_case_mst_edge_ids          = gather_mst(std::span<WEdgeId const>{augmented_edges}, return_edge_ids_tag);
+    auto base_case_mst_edge_ids2         = dense_boruvka_allreduce(n, std::span{augmented_edges});
     stats.commit();
     mst_edge_ids.insert(mst_edge_ids.end(), base_case_mst_edge_ids.begin(), base_case_mst_edge_ids.end());
 

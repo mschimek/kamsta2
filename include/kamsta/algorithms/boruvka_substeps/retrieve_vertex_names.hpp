@@ -47,7 +47,7 @@ private:
         default_init_vector<PEID> destination_ranks(graph_.edges().size());
         kamping::measurements::timer().start("local_sort_edges");
         ips4o::parallel::sort(graph_.edges().begin(), graph_.edges().end(), SrcDstOrder<EdgeType>{});
-        kamping::measurements::timer().stop();
+        kamping::measurements::timer().stop_and_append();
         parallel_for(0, comm_.thread_size(), [&](std::size_t thread_index) {
             auto const [edges_chunk, ranks_chunk] = create_task(thread_index, destination_ranks);
             compute_destination_ranks(edges_chunk, ranks_chunk);
