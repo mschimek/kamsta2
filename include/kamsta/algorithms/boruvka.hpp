@@ -100,18 +100,22 @@ inline default_init_vector<GlobalEdgeId> boruvka_core(
             spdlog::debug("after remove_self_loops");
             timer().stop_and_append();
 
+            timer().synchronize_and_start("global_sort_edges");
             gather_root_logger->debug(fmt::runtime("before sort: {}"), graph.edges());
             augmented_edges = sort(std::span<WEdgeId const>{graph.edges()}, grid_comm, SrcDstWeightIdOrder<WEdgeId>{});
             gather_root_logger->debug(fmt::runtime("after sort: {}"), augmented_edges);
             KASSERT(is_sorted(std::span<WEdgeId const>{augmented_edges}, comm, SrcDstWeightIdOrder<WEdgeId>{}));
             stats.num_edges_after_redistribution.push_back(augmented_edges.size());
+            timer().stop_and_append();
 
+            timer().synchronize_and_start("duplicate_removal");
             spdlog::debug("before duplicate removal");
             augmented_edges = DuplicateRemoval::execute(std::span<WEdgeId const>{augmented_edges}, comm);
             spdlog::debug("num_edges after duplicate {}", augmented_edges.size());
             spdlog::debug("after duplicate removal");
             stats.num_edges_after_duplicate_removal.push_back(augmented_edges.size());
             spdlog::debug("num_edges {}", augmented_edges.size());
+            timer().stop_and_append();
             return std::make_pair(std::move(augmented_edges), true);
         };
 
@@ -143,8 +147,9 @@ inline default_init_vector<GlobalEdgeId> boruvka_core(
     ips4o::parallel::sort(augmented_edges.begin(), augmented_edges.end(), SrcDstWeightOrder<WEdgeId>{});
     VId const                          max_vertex = get_maximum_source_vertex(is_sorted_tag, augmented_edges);
     [[maybe_unused]] std::size_t const n = comm.allreduce_single(send_buf(max_vertex + 1ull), op(ops::max<>{}));
-    //auto base_case_mst_edge_ids          = gather_mst(std::span<WEdgeId const>{augmented_edges}, return_edge_ids_tag);
-    auto base_case_mst_edge_ids2         = dense_boruvka_allreduce(n, std::span{augmented_edges});
+    // auto base_case_mst_edge_ids          = gather_mst(std::span<WEdgeId const>{augmented_edges},
+    // return_edge_ids_tag);
+    auto base_case_mst_edge_ids2 = dense_boruvka_allreduce(n, std::span{augmented_edges});
     stats.commit();
     mst_edge_ids.insert(mst_edge_ids.end(), base_case_mst_edge_ids2.begin(), base_case_mst_edge_ids2.end());
     timer().stop_and_append();
@@ -165,7 +170,7 @@ inline std::vector<WEdge> boruvka(AlgoParameters const& algo_params, std::vector
             UncompressedGraph<WEdge, WEdgeId> input_data(std::move(edges));
             auto mst_edge_ids = boruvka_core(algo_params, input_data.get_wedges_with_id(), comm);
             timer().stop_and_append();
-            auto input_edges  = input_data.extract_wedges();
+            auto input_edges = input_data.extract_wedges();
             return RedistributeMstEdges{comm}.execute(
                 std::span<WEdge const>{input_edges},
                 std::span<GlobalEdgeId const>{mst_edge_ids}
