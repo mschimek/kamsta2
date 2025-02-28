@@ -72,8 +72,8 @@ constexpr GlobalEdgeId GLOBAL_EDGEID_MAX = std::numeric_limits<GlobalEdgeId>::ma
 // using VertexRange = kagen::VertexRange;
 
 struct VertexRange_ {
-    VertexRange_() = default;
-    VertexRange_(VId _v_begin, VId _v_end) : v_begin{_v_begin}, v_end{_v_end} {}
+    VertexRange_() noexcept = default;
+    VertexRange_(VId _v_begin, VId _v_end) noexcept : v_begin{_v_begin}, v_end{_v_end} {}
     std::size_t n() const {
         return v_end - v_begin;
     }
@@ -85,7 +85,7 @@ struct WEdge {
     VId    src_;
     VId    dst_;
     Weight weight_;
-    WEdge() = default;
+    WEdge() noexcept = default;
     WEdge(VId src, VId dst, Weight weight) noexcept : src_{src}, dst_{dst}, weight_{weight} {}
     Weight get_weight() const {
         return weight_;
@@ -142,13 +142,13 @@ struct WEdgeId {
         return global_id_;
     }
 
-    WEdgeId() = default;
-    WEdgeId(VId src, VId dst, Weight weight, GlobalEdgeId global_id)
+    WEdgeId() noexcept = default;
+    WEdgeId(VId src, VId dst, Weight weight, GlobalEdgeId global_id) noexcept
         : src_{src},
           dst_{dst},
           weight_{weight},
           global_id_{global_id} {}
-    WEdgeId(WEdge const& edge, GlobalEdgeId global_id)
+    WEdgeId(WEdge const& edge, GlobalEdgeId global_id) noexcept
         : src_{edge.get_src()},
           dst_{edge.get_dst()},
           weight_{edge.get_weight()},
@@ -285,7 +285,7 @@ struct Edge {
     void set_dst(VId dst) {
         dst_ = dst;
     }
-    Edge() = default;
+    Edge() noexcept = default;
     Edge(uint64_t src, uint64_t dst) : src_{src}, dst_{dst} {}
     friend std::ostream& operator<<(std::ostream& out, Edge const& edge) {
         return out << "(" << edge.get_src() << ", " << edge.get_dst() << ")";
@@ -333,6 +333,7 @@ using EdgeList = std::vector<std::pair<long long unsigned int, long long unsigne
 // }
 
 struct EdgeIdWeight {
+    EdgeIdWeight() noexcept = default;
     LocalEdgeId          edge_id;
     Weight               weight;
     friend std::ostream& operator<<(std::ostream& out, EdgeIdWeight const& elem) {
@@ -341,6 +342,7 @@ struct EdgeIdWeight {
 };
 
 struct LocalVertexWeight {
+    LocalVertexWeight() noexcept = default;
     LocalVId             vertex;
     Weight               weight;
     friend std::ostream& operator<<(std::ostream& out, LocalVertexWeight const& elem) {
@@ -349,6 +351,7 @@ struct LocalVertexWeight {
 };
 
 struct LocalEdgeIdWeightDst {
+    LocalEdgeIdWeightDst() noexcept = default;
     LocalEdgeId          edge_id;
     Weight               weight;
     VId                  dst;

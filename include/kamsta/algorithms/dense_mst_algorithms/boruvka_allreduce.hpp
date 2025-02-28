@@ -6,8 +6,17 @@
 #include <kamping/collectives/allreduce.hpp>
 #include <kamping/communicator.hpp>
 #include <kassert/kassert.hpp>
+
+#if defined(__GNUC__) || defined(__clang__)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wnull-dereference"
+#endif
 #include <parlay/primitives.h>
 #include <parlay/sequence.h>
+#if defined(__GNUC__) || defined(__clang__)
+    #pragma GCC diagnostic pop
+#endif
+
 #include <spdlog/spdlog.h>
 
 #include "kamsta/algorithms/boruvka_substeps/minimum_edge_computation.hpp"
@@ -272,7 +281,7 @@ inline std::size_t Boruvka(std::size_t n, std::span<EdgeType> edges, std::span<G
     // edge based buffers
     default_init_vector<LocalEdgeId> local_edge_idxs_storage(m);
     default_init_vector<LocalEdgeId> next_local_edge_idxs_storage(m);
-    parallel_init(local_edge_idxs_storage, [](std::size_t index) { return index; });
+    parallel_init(local_edge_idxs_storage, [](std::size_t index) { return static_cast<LocalEdgeId>(index); });
 
     // vertex based buffers
     default_init_vector<VId>                      local_vertices_storage(n);

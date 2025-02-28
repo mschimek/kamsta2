@@ -3,7 +3,15 @@
 #include <span>
 
 #include <kassert/kassert.hpp>
+
+#if defined(__GNUC__) || defined(__clang__)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wnull-dereference"
+#endif
 #include <parlay/primitives.h>
+#if defined(__GNUC__) || defined(__clang__)
+    #pragma GCC diagnostic pop
+#endif
 
 #include "kamsta/datastructures/growt.hpp"
 #include "kamsta/definitions.hpp"
@@ -153,7 +161,14 @@ private:
         // For each first occurenece of a src write the corresponding compact index into the local_to_global_mapping
         KASSERT(num_unique_source_vertices > 0);
         default_init_vector<VId> local_to_global_mapping(num_unique_source_vertices);
-        local_to_global_mapping[0] = sorted_edges.front().get_src();
+#if defined(__GNUC__) || defined(__clang__)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wnull-dereference"
+#endif
+        local_to_global_mapping.front() = sorted_edges.front().get_src();
+#if defined(__GNUC__) || defined(__clang__)
+    #pragma GCC diagnostic pop
+#endif
         parallel_for(1, sorted_edges.size(), [&](std::size_t index) {
             auto const& prev_source = sorted_edges[index - 1].get_src();
             auto const& curr_source = sorted_edges[index].get_src();

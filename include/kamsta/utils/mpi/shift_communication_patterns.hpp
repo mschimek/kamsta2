@@ -31,7 +31,8 @@ std::pair<default_init_vector<T>, default_init_vector<T>> one_dimensional_neighb
             comm.mpi_communicator(),
             MPI_STATUS_IGNORE
         );
-        default_init_vector<T> recv_buffer(recv_count);
+        KASSERT(recv_count >= 0);
+        default_init_vector<T> recv_buffer(static_cast<std::size_t>(recv_count));
         MPI_Sendrecv(
             send_buffer.data(),
             send_count,

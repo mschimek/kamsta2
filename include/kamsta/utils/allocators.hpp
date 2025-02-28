@@ -16,12 +16,12 @@ public:
     using Alloc::Alloc;
     // default-construct objects
     template <typename U>
-    void construct(U* ptr) noexcept(std::is_nothrow_default_constructible<U>::value) { // 'placement new':
+    void construct(U* ptr) noexcept(std::is_nothrow_default_constructible_v<U>) { // 'placement new':
         ::new (static_cast<void*>(ptr)) U;
     }
     // construct with ctor arguments
     template <typename U, typename... Args>
-    void construct(U* ptr, Args&&... args) {
+    void construct(U* ptr, Args&&... args) noexcept(std::is_nothrow_constructible_v<U, Args...>) {
         a_t::construct(static_cast<Alloc&>(*this), ptr, std::forward<Args>(args)...);
     }
 };

@@ -31,10 +31,12 @@ public:
     }
 
     void remove_self_loops() {
-        auto& edges         = graph_.edges();
-        auto  regular_edges = parlay::filter(edges, [&](auto const& edge) { return edge.get_src() != edge.get_dst(); });
+        auto& edges = graph_.edges();
+        // keep regular edges, i.e. non self loops
+        auto regular_edges = parlay::filter(edges, [&](auto const& edge) { return edge.get_src() != edge.get_dst(); });
+        KASSERT(regular_edges.size() < edges.size());
         parallel_for(0, regular_edges.size(), [&](auto const& i) { edges[i] = regular_edges[i]; });
-        edges.erase(edges.begin() + regular_edges.size(), edges.end());
+        edges.resize(regular_edges.size());
     }
 
 private:

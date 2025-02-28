@@ -2,8 +2,17 @@
 
 #include <kamping/collectives/alltoall.hpp>
 #include <kamping/communicator.hpp>
+
+#if defined(__GNUC__) || defined(__clang__)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wnull-dereference"
+#endif
 #include <parlay/primitives.h>
 #include <parlay/sequence.h>
+#if defined(__GNUC__) || defined(__clang__)
+    #pragma GCC diagnostic pop
+#endif
+
 #include <spdlog/spdlog.h>
 
 #include "kamsta/definitions.hpp"

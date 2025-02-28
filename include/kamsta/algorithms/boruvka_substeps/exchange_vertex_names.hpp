@@ -19,6 +19,8 @@ template <typename Graph, typename Communicator>
 class ExchangeVertexNames : public ConstructOnly {
     using EdgeType = typename Graph::EdgeType;
     struct Message {
+        Message() noexcept = default;
+        Message(VId name_param, VId new_name_param) noexcept : name{name_param}, new_name{new_name_param} {};
         VId name;
         VId new_name;
     };
@@ -130,7 +132,7 @@ private:
                 destination_rank[i] = sentinel;
             else
                 destination_rank[i] = rank;
-            prev_rank = rank;
+            prev_rank   = rank;
             prev_vertex = cur_edge.get_src();
         }
     }

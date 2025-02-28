@@ -16,6 +16,8 @@ namespace kamsta {
  */
 class VertexLocator {
     struct MaxEdgePe {
+        MaxEdgePe() noexcept = default;
+        MaxEdgePe(Edge edge_param, PEID pe_param) noexcept : edge{edge_param}, pe{pe_param} {};
         Edge edge{VID_UNDEFINED, VID_UNDEFINED};
         PEID pe;
     };

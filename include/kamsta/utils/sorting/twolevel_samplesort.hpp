@@ -63,7 +63,7 @@ SplitterDistribution compute_splitter_distribution(
     double splitter_ratio_last_group =
         static_cast<double>(res.next_level_last_group_size) / static_cast<double>(comm.size());
     res.global_index_last_splitter =
-        static_cast<std::size_t>(std::ceil((1. - splitter_ratio_last_group) * res.global_sample_size));
+        static_cast<std::size_t>(std::ceil((1. - splitter_ratio_last_group) * static_cast<double>(res.global_sample_size)));
     return res;
 }
 
@@ -240,7 +240,7 @@ default_init_vector<int> partition_first_level(
     default_init_vector<int> destinations(elements.size());
     auto                     compute_destination = [&](std::size_t index) {
         auto const it = std::upper_bound(splitters.begin(), splitters.end(), elements[index], comp);
-        destinations[index] = std::distance(splitters.begin(), it);
+        destinations[index] = static_cast<int>(std::distance(splitters.begin(), it));
     };
     parallel_for(0, elements.size(), compute_destination);
     spdlog::get("gather-root")->debug("splitters level one {}", splitters);
@@ -265,7 +265,7 @@ default_init_vector<int> partition_level_two(
     default_init_vector<int> destinations(elements.size());
     auto                     compute_destination = [&](std::size_t index) {
         auto const it = std::upper_bound(splitters.begin(), splitters.end(), elements[index], comp);
-        auto const target_rank = std::distance(splitters.begin(), it);
+        auto const target_rank = static_cast<int>(std::distance(splitters.begin(), it));
         destinations[index]    = target_rank;
         //   histogram[static_cast<std::size_t>(target_rank)]++;
     };

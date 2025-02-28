@@ -48,6 +48,10 @@ void add_mst_edges(
 
 class EdgeIndexLocator {
     struct GlobalIdInterval {
+        GlobalIdInterval() noexcept = default;
+        GlobalIdInterval(GlobalEdgeId global_id_param, PEID rank_param) noexcept
+            : global_id{global_id_param},
+              rank{rank_param} {}
         GlobalEdgeId global_id;
         PEID         rank;
         bool         is_empty() const {

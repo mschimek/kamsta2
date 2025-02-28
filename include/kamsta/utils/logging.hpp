@@ -42,7 +42,7 @@ public:
         : spdlog::sinks::dist_sink<Mutex>(std::move(sinks)){};
 
 protected:
-    void sink_it_(spdlog::details::log_msg const& msg) {
+    void sink_it_(spdlog::details::log_msg const& msg) override {
         // log_msg is a struct containing the log entry info like level, timestamp, thread id etc.
         // msg.payload (before v1.3.0: msg.raw) contains pre formatted log
 
@@ -55,8 +55,9 @@ protected:
         std::string rank_msg;
         std::size_t curr_offset = 0;
         for (std::size_t rank = 0; rank < recv_counts.size(); ++rank) {
-            auto str_view = std::string_view(gathered_msg).substr(curr_offset, recv_counts[rank]);
-            curr_offset += recv_counts[rank];
+            auto str_view =
+                std::string_view(gathered_msg).substr(curr_offset, static_cast<std::size_t>(recv_counts[rank]));
+            curr_offset += static_cast<std::size_t>(recv_counts[rank]);
 
             rank_msg.append("\n\t");
             rank_msg.append("[" + std::to_string(rank) + "/" + std::to_string(world_size()) + "] ");
