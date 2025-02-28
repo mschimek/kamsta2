@@ -10,9 +10,9 @@
 #include "kamsta/algorithms/boruvka_substeps/component_contraction.hpp"
 #include "kamsta/algorithms/boruvka_substeps/component_root_computation.hpp"
 #include "kamsta/algorithms/boruvka_substeps/edge_processing.hpp"
+#include "kamsta/algorithms/boruvka_substeps/exchange_vertex_names.hpp"
 #include "kamsta/algorithms/boruvka_substeps/minimum_edge_computation.hpp"
 #include "kamsta/algorithms/boruvka_substeps/misc.hpp"
-#include "kamsta/algorithms/boruvka_substeps/exchange_vertex_names.hpp"
 #include "kamsta/algorithms/dense_mst_algorithms/boruvka_allreduce.hpp"
 #include "kamsta/algorithms/parameters.hpp"
 #include "kamsta/datastructures/compression/uncompressed_graph_data.hpp"
@@ -117,6 +117,8 @@ inline default_init_vector<GlobalEdgeId> boruvka_core(
 
         gather_root_logger
             ->debug(fmt::runtime("in iteration: {} edges size: {}"), boruvka_iteration, augmented_edges.size());
+
+        timer().synchronize_and_start("boruvka_iteration");
         bool continue_boruvka_computation = true;
         if (boruvka_iteration == 0) {
             timer().synchronize_and_start("graph_construction");
@@ -131,6 +133,8 @@ inline default_init_vector<GlobalEdgeId> boruvka_core(
             timer().stop_and_append();
             std::tie(augmented_edges, continue_boruvka_computation) = with_graph(graph);
         }
+
+        timer().stop_and_append();
         if (!continue_boruvka_computation) {
             break;
         }
