@@ -12,7 +12,7 @@
 #include "kamsta/algorithms/boruvka_substeps/edge_processing.hpp"
 #include "kamsta/algorithms/boruvka_substeps/minimum_edge_computation.hpp"
 #include "kamsta/algorithms/boruvka_substeps/misc.hpp"
-#include "kamsta/algorithms/boruvka_substeps/retrieve_vertex_names.hpp"
+#include "kamsta/algorithms/boruvka_substeps/exchange_vertex_names.hpp"
 #include "kamsta/algorithms/dense_mst_algorithms/boruvka_allreduce.hpp"
 #include "kamsta/algorithms/parameters.hpp"
 #include "kamsta/datastructures/compression/uncompressed_graph_data.hpp"
@@ -86,7 +86,7 @@ inline default_init_vector<GlobalEdgeId> boruvka_core(
 
             timer().synchronize_and_start("exchange_component_roots");
             spdlog::debug("before exchange component roots");
-            auto remote_vertex_representatives = ExchangeComponentRoots{graph, comm}.execute(vertex_representatives);
+            auto remote_vertex_representatives = ExchangeVertexNames{graph, comm}.execute(vertex_representatives);
             timer().stop_and_append();
 
             timer().synchronize_and_start("rename_edges");

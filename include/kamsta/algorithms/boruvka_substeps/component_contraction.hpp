@@ -11,7 +11,7 @@
 
 namespace kamsta {
 template <typename Graph, typename Communicator>
-class ComponentContraction {
+class ComponentContraction : public ConstructOnly {
 public:
     ComponentContraction(
         Graph const&           graph,
@@ -24,7 +24,7 @@ public:
           comm_{comm},
           num_threads_{num_threads} {}
 
-    void compute_representatives() {
+    void compute_representatives() && {
         auto unfinished_local_vertices = vertex_representatives_.compute_vertices_with_nonfinal_representatives();
         PointerDoubling{std::move(unfinished_local_vertices), vertex_representatives_, graph_, comm_, num_threads_}
             .execute();

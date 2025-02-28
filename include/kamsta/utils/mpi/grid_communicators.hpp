@@ -4,6 +4,7 @@
 #include <numeric>
 
 #include <kamping/communicator.hpp>
+#include <spdlog/spdlog.h>
 
 #include "kamsta/utils/utils.hpp"
 
@@ -18,22 +19,24 @@ public:
           num_inter_node_comm_{ceil_div(global_comm.size(), ranks_per_compute_node)} {
         // create inter-node communicator
         std::vector<int> inter_node_group;
-        int              rank_within_inter_node_comm = global_comm.rank() % ranks_per_compute_node;
-        for (int i = rank_within_inter_node_comm; i < global_comm.size_signed(); i += ranks_per_compute_node) {
+        int              rank_within_inter_node_comm = static_cast<int>(global_comm.rank() % ranks_per_compute_node);
+        for (int i = rank_within_inter_node_comm; i < global_comm.size_signed();
+             i += static_cast<int>(ranks_per_compute_node)) {
             inter_node_group.push_back(i);
         }
-        spdlog::debug("inter_node_group: {}", inter_node_group);
+        spdlog::debug(fmt::runtime("inter_node_group: {}"), inter_node_group);
         inter_node_comm_ = global_comm.create_subcommunicators(inter_node_group);
 
         // create intra-node communicator
-        std::size_t first_rank_own_intra_node_group = (global_comm.rank() / ranks_per_compute_node) * ranks_per_compute_node;
-        std::size_t size_own_intra_node_group       = std::min(
+        std::size_t first_rank_own_intra_node_group =
+            (global_comm.rank() / ranks_per_compute_node) * ranks_per_compute_node;
+        std::size_t size_own_intra_node_group = std::min(
             ranks_per_compute_node,
             global_comm.size() - first_rank_own_intra_node_group
         ); // handle special case if own group is last incomplete group
         std::vector<int> intra_node_group(size_own_intra_node_group);
         std::iota(intra_node_group.begin(), intra_node_group.end(), first_rank_own_intra_node_group);
-        spdlog::debug("intra_node_group: {}", intra_node_group);
+        spdlog::debug(fmt::runtime("intra_node_group: {}"), intra_node_group);
         intra_node_comm_ = global_comm.create_subcommunicators(intra_node_group);
     }
 

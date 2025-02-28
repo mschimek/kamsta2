@@ -3,7 +3,7 @@
 #include <kamping/collectives/exscan.hpp>
 
 #include "kamsta/algorithms/boruvka_substeps/edge_processing.hpp"
-#include "kamsta/algorithms/boruvka_substeps/retrieve_vertex_names.hpp"
+#include "kamsta/algorithms/boruvka_substeps/exchange_vertex_names.hpp"
 #include "kamsta/datastructures/distributed_graph.hpp"
 
 namespace kamsta {
@@ -28,7 +28,7 @@ public:
         default_init_vector<VId> compact_local_names(graph.local_n());
         parallel_init(compact_local_names, [&](std::size_t index) { return adjusted_prefix + index; });
 
-        auto          remote_vertex_names = ExchangeComponentRoots{graph, comm}.execute(compact_local_names);
+        auto          remote_vertex_names = ExchangeVertexNames{graph, comm}.execute(compact_local_names);
         EdgeProcessor edge_processor{graph};
         edge_processor.rename_edges(compact_local_names, remote_vertex_names);
         edge_processor.remove_self_loops();

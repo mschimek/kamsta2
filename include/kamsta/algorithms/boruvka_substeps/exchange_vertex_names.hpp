@@ -16,7 +16,7 @@
 namespace kamsta {
 
 template <typename Graph, typename Communicator>
-class ExchangeComponentRoots {
+class ExchangeVertexNames : public ConstructOnly {
     using EdgeType = typename Graph::EdgeType;
     struct Message {
         VId name;
@@ -24,16 +24,16 @@ class ExchangeComponentRoots {
     };
 
 public:
-    ExchangeComponentRoots(Graph& graph, Communicator const& comm) : graph_{graph}, comm_{comm} {}
+    ExchangeVertexNames(Graph& graph, Communicator const& comm) : graph_{graph}, comm_{comm} {}
 
-    auto execute(VertexRepresentatives const& vertex_representatives) {
+    auto execute(VertexRepresentatives const& vertex_representatives) && {
         auto get_vertex_representative = [&](std::size_t local_id) {
             return vertex_representatives[local_id].get_vertex_value();
         };
         return execute_impl(get_vertex_representative);
     }
 
-    auto execute(std::span<VId const> vertex_representatives) {
+    auto execute(std::span<VId const> vertex_representatives) && {
         auto get_vertex_representative = [&](std::size_t local_id) {
             return vertex_representatives[local_id];
         };
@@ -46,7 +46,10 @@ private:
         using namespace kamping;
         default_init_vector<PEID> destination_ranks(graph_.edges().size());
         kamping::measurements::timer().start("local_sort_edges");
-        ips4o::parallel::sort(graph_.edges().begin(), graph_.edges().end(), SrcDstOrder<EdgeType>{});
+        auto const comp = SrcDstOrder<EdgeType>{};
+        if (!parlay::is_sorted(graph_.edges(), comp)) {
+            ips4o::parallel::sort(graph_.edges().begin(), graph_.edges().end(), comp);
+        }
         kamping::measurements::timer().stop_and_append();
         parallel_for(0, comm_.thread_size(), [&](std::size_t thread_index) {
             auto const [edges_chunk, ranks_chunk] = create_task(thread_index, destination_ranks);
@@ -128,12 +131,12 @@ private:
             else
                 destination_rank[i] = rank;
             prev_rank = rank;
-            prev_rank = cur_edge.get_src();
+            prev_vertex = cur_edge.get_src();
         }
     }
 
 private:
-    Graph&                       graph_;
-    Communicator const&          comm_;
+    Graph&              graph_;
+    Communicator const& comm_;
 };
 } // namespace kamsta

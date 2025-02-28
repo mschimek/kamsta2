@@ -11,7 +11,14 @@ namespace kamsta {
 struct is_sorted_tag_t {
     explicit is_sorted_tag_t() = default;
 };
-constexpr inline is_sorted_tag_t is_sorted_tag{};
+inline constexpr is_sorted_tag_t is_sorted_tag{};
+
+class ConstructOnly {
+public:
+    ConstructOnly()                     = default;
+    ConstructOnly(ConstructOnly const&) = delete;
+    ConstructOnly(ConstructOnly&&)      = delete;
+};
 
 template <typename Edges>
 VId get_maximum_vertex(Edges const& edges) {

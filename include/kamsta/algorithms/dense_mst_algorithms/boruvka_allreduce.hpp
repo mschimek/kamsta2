@@ -50,10 +50,10 @@ void compute_min_edges(
         return lhs_weight < rhs_weight;
     };
 
-    //std::vector<std::atomic<LocalEdgeId>> min_edges_copy(min_edges.size());
-    //for (std::size_t i = 0; i < min_edges.size(); ++i) {
-    //    min_edges_copy[i] = min_edges[i].load();
-    //}
+    // std::vector<std::atomic<LocalEdgeId>> min_edges_copy(min_edges.size());
+    // for (std::size_t i = 0; i < min_edges.size(); ++i) {
+    //     min_edges_copy[i] = min_edges[i].load();
+    // }
 
     // iterate over all edges in parallel and try to write edge e=(v,u) as min edge for v if e has lower weight (or
     // smaller u) than previous value.
@@ -69,26 +69,26 @@ void compute_min_edges(
             LOCAL_EDGEID_UNDEFINED
         );
     });
-    //for (std::size_t i = 0; i < edge_ids.size(); ++i) {
-    //    auto const& cur_edge = edges[edge_ids[i]];
-    //    auto const  src      = cur_edge.get_src();
-    //    KASSERT(src < min_edges_copy.size());
-    //    if (!is_defined<LocalEdgeId>(min_edges_copy[src])) {
-    //        min_edges_copy[src] = edge_ids[i];
-    //    } else {
-    //        if (comp(cur_edge, edges[min_edges_copy[src]])) {
-    //            min_edges_copy[src] = edge_ids[i];
-    //        }
-    //    }
-    //}
-    //for (std::size_t i = 0; i < min_edges_copy.size(); ++i) {
-    //    if (min_edges[i] != min_edges_copy[i]) {
-    //        std::cerr << edges[min_edges[i]] << std::endl;
-    //        std::cerr << edges[min_edges_copy[i]] << std::endl;
-    //        std::cerr << min_edges[i].load() << " != " << min_edges_copy[i].load() << std::endl;
-    //        std::abort();
-    //    }
-    //}
+    // for (std::size_t i = 0; i < edge_ids.size(); ++i) {
+    //     auto const& cur_edge = edges[edge_ids[i]];
+    //     auto const  src      = cur_edge.get_src();
+    //     KASSERT(src < min_edges_copy.size());
+    //     if (!is_defined<LocalEdgeId>(min_edges_copy[src])) {
+    //         min_edges_copy[src] = edge_ids[i];
+    //     } else {
+    //         if (comp(cur_edge, edges[min_edges_copy[src]])) {
+    //             min_edges_copy[src] = edge_ids[i];
+    //         }
+    //     }
+    // }
+    // for (std::size_t i = 0; i < min_edges_copy.size(); ++i) {
+    //     if (min_edges[i] != min_edges_copy[i]) {
+    //         std::cerr << edges[min_edges[i]] << std::endl;
+    //         std::cerr << edges[min_edges_copy[i]] << std::endl;
+    //         std::cerr << min_edges[i].load() << " != " << min_edges_copy[i].load() << std::endl;
+    //         std::abort();
+    //     }
+    // }
 }
 
 template <typename EdgeType>
@@ -265,7 +265,7 @@ template <typename EdgeType>
 inline std::size_t Boruvka(std::size_t n, std::span<EdgeType> edges, std::span<GlobalEdgeId> mst_edges_buffer) {
     size_t                        m         = edges.size();
     [[maybe_unused]] size_t const m_initial = m;
-    size_t const                  n_initial = n;
+    [[maybe_unused]] size_t const n_initial = n;
 
     spdlog::get("gather-root")->debug("start Borukva n: {}, m: {}", n, m);
     kamping::comm_world().barrier();

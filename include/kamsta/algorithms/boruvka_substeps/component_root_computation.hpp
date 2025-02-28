@@ -142,7 +142,7 @@ public:
         std::stringstream ss;
         std::size_t const width      = 8;
         std::size_t const long_width = 20;
-        for (VId local_v = 0; local_v < representatives_.size(); ++local_v) {
+        for (LocalVId local_v = 0; local_v < representatives_.size(); ++local_v) {
             auto const& rep = representatives_[local_v];
             ss << "(" << std::setw(width) << graph.get_global_id(local_v) << "->" << std::setw(long_width)
                << rep.get_vertex_value() << " representative: " << std::setw(long_width) << rep.v

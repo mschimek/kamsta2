@@ -2,6 +2,7 @@
 
 #include <span>
 
+#include <kassert/kassert.hpp>
 #include <parlay/primitives.h>
 
 #include "kamsta/datastructures/growt.hpp"
@@ -150,6 +151,7 @@ private:
 
         // Iterate over all (src,dst)-sorted edges (and the corresponding prefix sum based on the marked vertices).
         // For each first occurenece of a src write the corresponding compact index into the local_to_global_mapping
+        KASSERT(num_unique_source_vertices > 0);
         default_init_vector<VId> local_to_global_mapping(num_unique_source_vertices);
         local_to_global_mapping[0] = sorted_edges.front().get_src();
         parallel_for(1, sorted_edges.size(), [&](std::size_t index) {
