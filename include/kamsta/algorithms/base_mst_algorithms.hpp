@@ -32,8 +32,8 @@ namespace internal {
  * Runs Kruskal's algorithm on the input edges.
  * Assume that the maximum vertex is present as src within some of the (src, dst,
  */
-template <typename EdgeType, typename GetMSTEdge, typename Compare = WeightSrcDstOrder<EdgeType>>
-inline auto local_kruskal(std::span<EdgeType> edges, GetMSTEdge&& get_mst_edge_object) {
+template <typename EdgeType, typename GetMSTEdge, typename Compare>
+inline auto local_kruskal(std::span<EdgeType> edges, GetMSTEdge&& get_mst_edge_object, Compare&& comp = Compare{}) {
     using ReturnType = std::invoke_result_t<GetMSTEdge, EdgeType>;
     std::vector<ReturnType> mst_edges;
     if (edges.empty()) {
@@ -42,7 +42,7 @@ inline auto local_kruskal(std::span<EdgeType> edges, GetMSTEdge&& get_mst_edge_o
     VId const   max_vertex = get_maximum_vertex(edges);
     std::size_t n          = static_cast<std::size_t>(max_vertex) + 1;
     UnionFind   uf(n);
-    ips4o::parallel::sort(edges.begin(), edges.end(), Compare{});
+    ips4o::parallel::sort(edges.begin(), edges.end(), comp);
     mst_edges.reserve(n - 1);
     for (auto& elem: edges) {
         if (uf.find(elem.get_src()) == uf.find(elem.get_dst()))
@@ -58,24 +58,24 @@ inline auto local_kruskal(std::span<EdgeType> edges, GetMSTEdge&& get_mst_edge_o
  * Runs Kruskal's algorithm on the input edges.
  * Assume that the maximum vertex is present as src within some of the (src, dst,
  */
-template <typename EdgeType>
+template <typename EdgeType, typename Compare = WeightSrcDstOrder<EdgeType>>
 inline std::vector<GlobalEdgeId> local_kruskal(std::span<EdgeType> edges, return_edge_ids_t /*tag*/) {
     auto get_edge_id = [](auto const& edge) {
         return edge.get_global_id();
     };
-    return internal::local_kruskal(edges, get_edge_id);
+    return internal::local_kruskal(edges, get_edge_id, Compare{});
 }
 
 /**
  * Runs Kruskal's algorithm on the input edges.
  * Assume that the maximum vertex is present as src within some of the (src, dst,
  */
-template <typename EdgeType>
+template <typename EdgeType, typename Compare = WeightSrcDstOrder<EdgeType>>
 inline std::vector<EdgeType> local_kruskal(std::span<EdgeType> edges) {
     auto get_edge_id = [](auto const& edge) {
         return edge;
     };
-    return internal::local_kruskal(edges, get_edge_id);
+    return internal::local_kruskal(edges, get_edge_id, Compare{});
 }
 
 template <typename EdgeType>

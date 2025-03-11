@@ -23,6 +23,8 @@
 #include "kamsta/utils/mpi/shift_communication_patterns.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
 #include "kamsta/utils/sorting/twolevel_samplesort.hpp"
+#include "kamsta/algorithms/boruvka_substeps/local_preprocessing/misc.hpp"
+#include "kamsta/algorithms/boruvka_substeps/local_preprocessing/local_preprocessing.hpp"
 #include "kamsta/utils/statistics.hpp"
 #include "kamsta/utils/utils.hpp"
 
@@ -160,15 +162,21 @@ inline default_init_vector<GlobalEdgeId> boruvka_core(
 // inline std::vector<WEdge> boruvka_preprocessing(AlgoParameters const& algo_params, std::vector<WEdge>&& edges) {}
 
 inline std::vector<WEdge> boruvka(AlgoParameters const& algo_params, std::vector<WEdge>&& edges) {
+    auto gather_root_logger = spdlog::get("gather-root");
     using namespace kamping;
     using namespace kamping::measurements;
     mpi::MultithreadComm comm;
     comm.set_thread_size(algo_params.num_threads);
+
+    
     switch (algo_params.compression_level) {
         case CompressionLevel::do_not_compress: {
             timer().synchronize_and_start("input_compression");
             UncompressedGraph<WEdge, WEdgeId> input_data(std::move(edges));
-            auto mst_edge_ids = boruvka_core(algo_params, input_data.get_wedges_with_id(), comm);
+            auto tmp = input_data.get_wedges_with_id();
+            tmp = discard_local_non_mst_edges(std::span<WEdgeId const>{tmp});
+            counter().add("edges_after_discard", static_cast<std::int64_t>(tmp.size()));
+            auto mst_edge_ids = boruvka_core(algo_params, std::move(tmp), comm);
             timer().stop_and_append();
             auto input_edges = input_data.extract_wedges();
             return RedistributeMstEdges{comm}.execute(

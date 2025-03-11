@@ -1,3 +1,7 @@
+#include <algorithm>
+
+#include "kamsta/definitions.hpp"
+
 #pragma once
 
 #include <tuple>
@@ -14,6 +18,33 @@ struct WeightSrcDstOrder {
         return std::make_tuple(lhs.get_weight(), lhs.get_src(), lhs.get_dst())
                < std::make_tuple(rhs.get_weight(), rhs.get_src(), rhs.get_dst());
     }
+};
+
+template <typename EdgeType, typename RefEdges>
+struct WeightIndirectMinMaxEndpointOrder {
+    WeightIndirectMinMaxEndpointOrder(std::span<RefEdges const> edges) : edges_{edges} {}
+    bool operator()(EdgeType const& lhs, EdgeType const& rhs) const {
+        if (lhs.get_weight() == rhs.get_weight()) {
+            KASSERT(lhs.get_edge_id() < edges_.size());
+            if(lhs.get_edge_id() >= edges_.size()) {
+                std::abort();
+            }
+            KASSERT(rhs.get_edge_id() < edges_.size());
+            if(rhs.get_edge_id() >= edges_.size()) {
+                std::abort();
+            }
+            auto const& lhs_org_edge     = edges_[lhs.get_edge_id()];
+            auto const& rhs_org_edge     = edges_[rhs.get_edge_id()];
+            kamsta::VId lhs_min_endpoint = std::min(lhs_org_edge.get_src(), lhs_org_edge.get_dst());
+            kamsta::VId lhs_max_endpoint = std::max(lhs_org_edge.get_src(), lhs_org_edge.get_dst());
+            kamsta::VId rhs_min_endpoint = std::min(rhs_org_edge.get_src(), rhs_org_edge.get_dst());
+            kamsta::VId rhs_max_endpoint = std::max(rhs_org_edge.get_src(), rhs_org_edge.get_dst());
+            return std::make_tuple(lhs_min_endpoint, lhs_max_endpoint)
+                   < std::make_tuple(rhs_min_endpoint, rhs_max_endpoint);
+        }
+        return lhs.get_weight() < rhs.get_weight();
+    }
+    std::span<RefEdges const> edges_;
 };
 template <typename EdgeType>
 struct SrcOrder {

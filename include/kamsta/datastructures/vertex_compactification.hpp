@@ -53,6 +53,10 @@ public:
         return _begin <= v && v < _end;
     }
 
+    friend std::ostream& operator<<(std::ostream& out, VertexRange const& range) {
+        return out << "[" << range.begin() << ", " << range.end() << ")";
+    }
+
 private:
     VId _begin;
     VId _end;
@@ -186,5 +190,7 @@ private:
     std::size_t              num_compacted_vertices_;
     growt::GlobalVIdMap<VId> global_to_local_mapping_;
 };
-
 } // namespace kamsta
+
+template <>
+struct fmt::formatter<kamsta::VertexRange> : fmt::ostream_formatter {};

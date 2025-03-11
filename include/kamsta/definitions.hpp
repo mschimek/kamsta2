@@ -160,6 +160,123 @@ struct WEdgeId {
     }
 };
 
+struct LocalWEdgeId {
+    LocalVId    src_;
+    LocalVId    dst_;
+    Weight      weight_;
+    LocalEdgeId local_id_;
+    Weight      get_weight() const {
+        return weight_;
+    }
+    VId get_src() const {
+        return static_cast<VId>(src_);
+    }
+    void set_src(LocalVId src) {
+        src_ = src;
+    }
+    void set_src(VId src) {
+        set_src(static_cast<LocalVId>(src));
+    }
+    VId get_dst() const {
+        return static_cast<VId>(dst_);
+    }
+    void set_dst(LocalVId dst) {
+        dst_ = dst;
+    }
+    void set_dst(VId dst) {
+        set_dst(static_cast<LocalVId>(dst));
+    }
+
+    void set_weight_and_edge_id(uint64_t weight, uint64_t id) {
+        weight_   = static_cast<Weight>(weight);
+        local_id_ = id;
+    }
+    std::uint64_t get_edge_id() const {
+        return local_id_;
+    }
+
+    LocalWEdgeId() noexcept = default;
+    LocalWEdgeId(LocalVId src, LocalVId dst, Weight weight, LocalEdgeId local_id) noexcept
+        : src_{src},
+          dst_{dst},
+          weight_{weight},
+          local_id_{local_id} {}
+
+    friend std::ostream& operator<<(std::ostream& out, LocalWEdgeId const& edge) {
+        return out << "(" << edge.get_src() << ", " << edge.get_dst() << ", " << edge.get_weight() << ", "
+                   << edge.get_edge_id() << ")";
+    }
+};
+struct ResettableWEdgeId {
+    VId          src_;
+    VId          src_org_;
+    VId          dst_;
+    VId          dst_org_;
+    Weight       weight_;
+    GlobalEdgeId global_id_;
+
+    Weight get_weight() const {
+        return weight_;
+    }
+    VId get_src() const {
+        return src_;
+    }
+    VId get_src_org() const {
+        return src_org_;
+    }
+    void set_src(VId src) {
+        src_ = src;
+    }
+    void set_src_org(VId src) {
+        src_org_ = src;
+    }
+    VId get_dst() const {
+        return dst_;
+    }
+    VId get_dst_org() const {
+        return dst_org_;
+    }
+    void set_dst(VId dst) {
+        dst_ = dst;
+    }
+    void set_dst_org(VId dst) {
+        dst_org_ = dst;
+    }
+    GlobalEdgeId get_global_id() const {
+        return global_id_;
+    }
+    void set_weight_and_edge_id(uint64_t weight, uint64_t id) {
+        weight_    = static_cast<Weight>(weight);
+        global_id_ = id;
+    }
+    std::uint64_t get_edge_id() const {
+        return global_id_;
+    }
+
+    WEdgeId get_original_edge() const {
+        return WEdgeId{get_src(), get_dst(), get_weight(), get_global_id()};
+    }
+
+    ResettableWEdgeId() noexcept = default;
+    ResettableWEdgeId(VId src, VId src_org, VId dst, VId dst_org, Weight weight, GlobalEdgeId global_id) noexcept
+        : src_{src},
+          src_org_{src_org},
+          dst_{dst},
+          dst_org_{dst_org},
+          weight_{weight},
+          global_id_{global_id} {}
+    ResettableWEdgeId(VId src, VId dst, Weight weight, GlobalEdgeId global_id) noexcept
+        : ResettableWEdgeId(src, src, dst, dst, weight, global_id) {}
+    template <typename WEdgeIdType>
+    ResettableWEdgeId(WEdgeIdType const& edge) noexcept
+        : ResettableWEdgeId(edge.get_src(), edge.get_dst(), edge.get_weight(), edge.get_global_id()) {}
+
+    friend std::ostream& operator<<(std::ostream& out, ResettableWEdgeId const& edge) {
+        return out << "(" << edge.get_src() << ", " << edge.get_src_org() << ", " << edge.get_dst() << ", "
+                   << edge.get_dst_org() << ", " << edge.get_weight() << ", " << edge.get_global_id() << ")";
+    }
+};
+
 inline bool operator<(WEdge const& lhs, WEdge const& rhs) {
     return std::tie(lhs.src_, lhs.dst_, lhs.weight_) < std::tie(rhs.src_, rhs.dst_, rhs.weight_);
 }
@@ -373,3 +490,5 @@ template <>
 struct fmt::formatter<kamsta::WEdgeId> : fmt::ostream_formatter {};
 template <>
 struct fmt::formatter<kamsta::Edge> : fmt::ostream_formatter {};
+template <>
+struct fmt::formatter<kamsta::LocalWEdgeId> : fmt::ostream_formatter {};
