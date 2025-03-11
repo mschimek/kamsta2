@@ -26,56 +26,56 @@ double compute_local_edge_ratio(Edges const& edges) {
 /// @brief Computes an MST based on the locally owned edges.
 template <typename EdgeType>
 default_init_vector<EdgeType> discard_local_non_mst_edges(std::span<EdgeType const> edges) {
-    auto gather_root_logger = spdlog::get("gather-root");
+    auto               gather_root_logger = spdlog::get("gather-root");
     VertexRange        vertex_range(edges, false); // check whether edges are usually sorted
-    GlobalEdgeId const first_edge_id = edges.empty() ? GLOBAL_EDGEID_UNDEFINED : edges.front().get_edge_id();
-    auto               compact_edges = local_preprocessing::compactify_edges(edges);
-    KASSERT(compact_edges.edges().size() == edges.size());
-    gather_root_logger->critical("compact-size: {} {}", compact_edges.edges().size(), edges.size());
-    default_init_vector<LocalWEdgeId> local_wedges(compact_edges.edges().size());
-    auto                              get_local_index = [first_edge_id](GlobalEdgeId global_id) {
+    GlobalEdgeId const first_edge_id   = edges.empty() ? GLOBAL_EDGEID_UNDEFINED : edges.front().get_edge_id();
+    auto               compact_edges   = local_preprocessing::compactify_edges(edges);
+    auto               get_local_index = [first_edge_id](GlobalEdgeId global_id) {
         return global_id - first_edge_id;
     };
-    gather_root_logger->critical("compact: {}", compact_edges.edges());
-    parallel_init(local_wedges, [&](std::size_t index) {
-        auto const& edge = compact_edges.edges()[index];
-        return LocalWEdgeId{
-            static_cast<LocalVId>(edge.get_src()),
-            static_cast<LocalVId>(edge.get_dst()),
-            edge.get_weight(),
-            get_local_index(edge.get_global_id())
-        };
-    });
-    for (auto const edge: local_wedges) {
-        if (edge.get_edge_id() >= edges.size()) {
-            spdlog::critical("edge {}, {}", edge, edges.size());
-        }
-    }
+
+    // default_init_vector<LocalWEdgeId> local_wedges(compact_edges.edges().size());
+    // gather_root_logger->critical("compact: {}", compact_edges.edges());
+    // parallel_init(local_wedges, [&](std::size_t index) {
+    //     auto const& edge = compact_edges.edges()[index];
+    //     return LocalWEdgeId{
+    //         static_cast<LocalVId>(edge.get_src()),
+    //         static_cast<LocalVId>(edge.get_dst()),
+    //         edge.get_weight(),
+    //         get_local_index(edge.get_global_id())
+    //     };
+    // });
+    // for (auto const edge: local_wedges) {
+    //     if (edge.get_edge_id() >= edges.size()) {
+    //         spdlog::critical("edge {}, {}", edge, edges.size());
+    //     }
+    // }
     auto comp       = WeightIndirectMinMaxEndpointOrder<LocalWEdgeId, EdgeType>{edges};
     auto get_mst_id = [](auto const& edge) {
         return edge.get_edge_id();
     };
-    auto const mst_edge_ids = internal::local_kruskal(std::span{local_wedges}, get_mst_id, comp);
-    dump(std::move(local_wedges));
+    auto mst_edge_ids = internal::local_kruskal(std::span{compact_edges}, get_mst_id, comp);
+    ips4o::parallel::sort(mst_edge_ids.begin(), mst_edge_ids.end());
 
     auto all_mst_edges =
         parlay::delayed_tabulate(mst_edge_ids.size(), [&](std::size_t i) { return edges[(mst_edge_ids[i])]; });
 
     auto surviving_local_edges = parlay::filter(all_mst_edges, [&](auto const edge) {
-        return local_preprocessing::is_surely_local(edge, vertex_range);
+        return local_preprocessing::is_local(edge, vertex_range);
+    });
+    auto surviving_cut_edges   = parlay::filter(all_mst_edges, [&](auto const edge) {
+        return !local_preprocessing::is_local(edge, vertex_range);
     });
 
-    default_init_vector<EdgeType> surviving_edges(
-        surviving_local_edges.size() * 2 + compact_edges.nonlocal_edges().size()
-    );
+    default_init_vector<EdgeType> surviving_edges(surviving_local_edges.size() * 2 + surviving_cut_edges.size());
     gather_root_logger->info(
-        fmt::runtime("local {}, nonlocal {}, mst-edges {}, local_mst_edges {}"),
-        compact_edges.local_edges().size(),
-        compact_edges.nonlocal_edges().size(),
+        fmt::runtime("all {}, mst {}, surv. local {}, surv. cut {}"),
+        compact_edges.size(),
         mst_edge_ids.size(),
-        surviving_local_edges.size()
+        surviving_local_edges.size(),
+        surviving_cut_edges.size()
     );
-    parallel_for(0, surviving_local_edges.size(), [&](std::size_t i) {
+    parallel_for(0u, surviving_local_edges.size(), [&](std::size_t i) {
         auto const& edge       = surviving_local_edges[i];
         surviving_edges[2 * i] = edge;
         auto flipped           = edge;
@@ -84,10 +84,8 @@ default_init_vector<EdgeType> discard_local_non_mst_edges(std::span<EdgeType con
         flipped.set_weight_and_edge_id(edge.get_weight(), edge.get_edge_id());
         surviving_edges[2 * i + 1] = flipped;
     });
-    gather_root_logger->info("nonlocal edges: {}", compact_edges.nonlocal_edges());
-    parallel_for(0, compact_edges.nonlocal_edges().size(), [&](std::size_t i) {
-        std::size_t local_index = get_local_index(compact_edges.nonlocal_edges()[i].get_edge_id());
-        surviving_edges[i + 2 * surviving_local_edges.size()] = edges[local_index];
+    parallel_for(0u, surviving_cut_edges.size(), [&](std::size_t i) {
+        surviving_edges[2u * surviving_local_edges.size() + i] = surviving_cut_edges[i];
     });
     ips4o::parallel::sort(surviving_edges.begin(), surviving_edges.end(), SrcDstOrder<EdgeType>{});
     gather_root_logger->info("surviving edges: {}", surviving_edges);
