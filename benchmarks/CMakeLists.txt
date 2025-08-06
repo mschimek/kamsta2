@@ -34,5 +34,24 @@ target_link_libraries(mst_benchmarks PRIVATE base_target timer kadis graphs)
 configure_file(build_config.hpp.in build_config.hpp @ONLY)
 
 
+
+
 add_executable(mst_benchmark2 mst2.cpp)
-target_link_libraries(mst_benchmark2 PRIVATE base_target base_target2 timer kadis Backward::Interface KaGen::KaGen)
+target_link_libraries(mst_benchmark2 PRIVATE base_target2 timer kadis Backward::Interface KaGen::KaGen)
+target_compile_features(mst_benchmark2 PRIVATE cxx_std_20)
+
+target_compile_options(mst_benchmark2 PRIVATE 
+    "-Wall"
+    "-Wextra"
+    "-Wpedantic"
+    "-Wnon-virtual-dtor"
+    "-Woverloaded-virtual"
+    "-Wshadow"
+    "-Wundef"
+    "-Wunreachable-code"
+    "-Wunused"
+)
+
+add_executable(kadis_test kadis_test.cpp)
+target_link_libraries(kadis_test PRIVATE base_target2 timer kadis Backward::Interface KaGen::KaGen)
+target_compile_features(kadis_test PRIVATE cxx_std_20)

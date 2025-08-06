@@ -87,7 +87,7 @@ public:
     }
 
     friend std::ostream& operator<<(std::ostream& out, DistributedGraph<EdgeType, compact_vertices> const& graph) {
-        out << "[" << graph.vertex_range_.begin() << ", " << graph.vertex_range_.end() << ")";
+        out << "[" << graph.get_range().begin() << ", " << graph.get_range().end() << ")";
         out << " #edges=" << graph.edges_.size();
         return out;
     }

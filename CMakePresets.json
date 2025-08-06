@@ -6,11 +6,11 @@
             "displayName": "Default Development",
             "binaryDir": "build",
             "environment": {
-                "COMMON_WARNINGS": "-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow -Wnon-virtual-dtor",
-                "DEV_ERROR_WARNINGS": "-Wduplicated-branches -Wduplicated-cond -Wlogical-op -Wold-style-cast -Wuseless-cast -Wcast-align -Wnull-dereference -Wunreachable-code -Wundef -Wformat=2",
-                "SUGGESTION_WARNINGS": "-Wnoexcept -Wsuggest-override -Wmissing-noreturn",
-                "PERFORMANCE_WARNINGS": "-Wdouble-promotion -Wunsafe-loop-optimizations -Wdisabled-optimization",
-                "WARNINGS": "$env{COMMON_WARNINGS} $env{DEV_ERROR_WARNINGS} $env{SUGGESTION_WARNINGS} $env{PERFORMANCE_WARNINGS}",
+                "COMMON_WARNINGS": "-Wall;-Wextra;-Wpedantic;-Wconversion;-Wsign-conversion;-Wshadow;-Wnon-virtual-dtor",
+                "DEV_ERROR_WARNINGS": "-Wduplicated-branches;-Wduplicated-cond;-Wlogical-op;-Wold-style-cast;-Wuseless-cast;-Wcast-align;-Wnull-dereference -Wunreachable-code;-Wundef;-Wformat=2",
+                "SUGGESTION_WARNINGS": "-Wnoexcept;-Wsuggest-override;-Wmissing-noreturn",
+                "PERFORMANCE_WARNINGS": "-Wdouble-promotion;-Wunsafe-loop-optimizations;-Wdisabled-optimization",
+                "WARNINGS": "$env{COMMON_WARNINGS};$env{DEV_ERROR_WARNINGS};$env{SUGGESTION_WARNINGS};$env{PERFORMANCE_WARNINGS}",
                 "DEV_OPTIONS": "-gdwarf-3 -g3 -O3 -march=native -flto=auto -fuse-linker-plugin -fno-fat-lto-objects"
             },
             "cacheVariables": {
@@ -31,7 +31,17 @@
             "inherits": "default",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
-                "CMAKE_CXX_FLAGS": "-DNDEBUG -gdwarf-3 -O3 -march=native $env{WARNINGS}"
+                "CMAKE_CXX_FLAGS": "-DNDEBUG -gdwarf-3 -O3 -march=native",
+		"KAMSTA_WARNINGS": "$env{WARNING}",
+		"IPS4O_USE_OPENMP": true
+            }
+        }, {
+            "name": "release-with-kassert",
+            "displayName": "Release Build with KAssertions",
+            "binaryDir": "build-release-with-kassert",
+            "inherits": "release",
+            "cacheVariables": {
+		"KAMPING_ASSERTION_LEVEL": "heavy"
             }
         }, {
             "name": "debug",
