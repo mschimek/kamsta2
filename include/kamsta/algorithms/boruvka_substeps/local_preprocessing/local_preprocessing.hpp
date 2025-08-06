@@ -5,44 +5,54 @@
 
 #include "kamsta/algorithms/base_mst_algorithms.hpp"
 #include "kamsta/algorithms/boruvka_substeps/local_preprocessing/misc.hpp"
+#include "kamsta/datastructures/distributed_graph_utils.hpp"
 
 namespace kamsta {
 
-template <typename Edges> double count_surely_local_edges(Edges const &edges) {
-  VertexRange const vertex_range(edges, false);
+template <typename Edges>
+double count_surely_local_edges(Edges const &edges,
+                                VertexRange const &vertex_range) {
   return parlay::count_if(edges, [&](auto const &edge) {
-    return local_preprocessing::is_surely_local(edge, vertex_range);
+    return vertex_range.is_strictly_contained(edge);
   });
 }
 
-template <typename Edges>
-double compute_local_edge_ratio(Edges const &edges,
-                                std::size_t num_local_edges) {
-  using namespace kamping;
-  std::size_t const total_num_local_edges =
-      comm_world().allreduce_single(send_buf(num_local_edges), op(std::plus{}));
-  std::size_t const total_num_edges =
-      comm_world().allreduce_single(send_buf(edges.size()), op(std::plus{}));
+struct EdgeStats {
+  std::uint64_t total_num_surely_local_edges;
+  std::uint64_t total_num_edges;
+};
 
-  return static_cast<double>(total_num_local_edges) /
-         static_cast<double>(total_num_edges);
+EdgeStats compute_edge_stats(std::uint64_t num_edges,
+                             std::uint64_t num_surely_local_edges) {
+  using namespace kamping;
+  EdgeStats stats;
+  stats.total_num_surely_local_edges = comm_world().allreduce_single(
+      send_buf(num_surely_local_edges), op(std::plus{}));
+  stats.total_num_edges =
+      comm_world().allreduce_single(send_buf(num_edges), op(std::plus{}));
+  return stats;
 }
 
 /// @brief Computes an MST based on the locally owned edges.
+/// A locally owned edge is an edge (u,v) whose endpoints are surely unsplit,
+/// i.e. v_min < u,v < v_max. We then compute an MST defined by the locally
+/// owned of G and remove all non-MST edges of G. The remaining edges are sorted
+/// by src,dst and then returned.
 template <typename EdgeType>
 default_init_vector<EdgeType>
-discard_local_non_mst_edges(std::span<EdgeType const> edges) {
+discard_local_non_mst_edges(EdgeView<EdgeType> edges_view) {
   auto gather_root_logger = spdlog::get("gather-root");
-  VertexRange vertex_range(edges,
-                           false); // check whether edges are usually sorted
+  auto edges = edges_view.edges();
+  auto vertex_range = edges_view.vertex_range();
   GlobalEdgeId const first_edge_id =
       edges.empty() ? GLOBAL_EDGEID_UNDEFINED : edges.front().get_edge_id();
 
   // extract local edges
-  std::size_t num_local_edges = count_surely_local_edges(edges);
+  std::size_t const num_local_edges =
+      edges_view.get_num_strictly_contained_edges();
   default_init_vector<EdgeType> local_edges(num_local_edges);
   parlay::filter_into_uninitialized(edges, local_edges, [&](const auto &edge) {
-    return local_preprocessing::is_surely_local(edge, vertex_range);
+    return vertex_range.is_strictly_contained(edge);
   });
 
   auto get_mst_id = [](auto const &edge) { return edge.get_edge_id(); };
@@ -58,7 +68,7 @@ discard_local_non_mst_edges(std::span<EdgeType const> edges) {
 
   std::size_t const num_non_local_edges = parlay::filter_into_uninitialized(
       edges, surviving_edges, [&](const auto &edge) {
-        return !local_preprocessing::is_surely_local(edge, vertex_range);
+        return !vertex_range.is_strictly_contained(edge);
       });
 
   gather_root_logger->info("mst_edge_ids: {}", mst_edge_ids);
@@ -79,19 +89,4 @@ discard_local_non_mst_edges(std::span<EdgeType const> edges) {
   gather_root_logger->info("num non local edges: {}", num_non_local_edges);
   return surviving_edges;
 }
-// parlay::hashtable<parlay::hash_numeric<VId>> ids(
-//     static_cast<std::size_t>(static_cast<double>(mst_edge_ids.size()) * 1.1),
-//     parlay::hash_numeric<VId>{}
-//);
-
-// parallel_for(0, mst_edge_ids.size(), [&](std::size_t i) {
-// ids.insert(mst_edge_ids[i]); }); std::size_t        mst_edges     =
-// parlay::count_if(compact_edges.local_edges(), [&](auto const& edge) {
-//     return edge.get_edge_id() == ids.find(edge.get_edge_id());
-// });
-// default_init_vector<EdgeType> reduced_edges((mst_edges.size() * 2ull) +
-//                   renamed_non_local_edges.size());
-
-// return default_init_vector<EdgeType>{};
-// }
 } // namespace kamsta

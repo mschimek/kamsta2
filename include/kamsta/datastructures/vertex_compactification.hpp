@@ -16,51 +16,9 @@
 #include "kamsta/datastructures/growt.hpp"
 #include "kamsta/definitions.hpp"
 #include "kamsta/edge_comparators.hpp"
+#include "kamsta/datastructures/vertex_range.hpp"
 
 namespace kamsta {
-
-class VertexRange {
-public:
-    VertexRange() : _begin{VID_UNDEFINED}, _end{VID_UNDEFINED} {}
-    VertexRange(VId begin, VId end) : _begin{begin}, _end{end} {}
-    template <typename EdgeType>
-    VertexRange(std::span<EdgeType const> edges, bool is_sorted = false) : _begin{VID_UNDEFINED},
-                                                                           _end{VID_UNDEFINED} {
-        if (!edges.empty()) {
-            auto min_it = edges.begin();
-            auto max_it = std::prev(edges.end());
-            if (!is_sorted) {
-                std::tie(min_it, max_it) = find_min_max(edges);
-            } else {
-                KASSERT(std::is_sorted(edges.begin(), edges.end(), SrcDstOrder<EdgeType>{}));
-            }
-            KASSERT(min_it != edges.end());
-            KASSERT(max_it != edges.end());
-            _begin = min_it->get_src();
-            _end   = max_it->get_src() + 1;
-        }
-    }
-    VId begin() const {
-        return _begin;
-    }
-    VId end() const {
-        return _end;
-    }
-    std::size_t size() const {
-        return _end - _begin;
-    }
-    bool contained_in_range(VId v) const {
-        return _begin <= v && v < _end;
-    }
-
-    friend std::ostream& operator<<(std::ostream& out, VertexRange const& range) {
-        return out << "[" << range.begin() << ", " << range.end() << ")";
-    }
-
-private:
-    VId _begin;
-    VId _end;
-};
 
 class TrivialVertexStorage {
 public:

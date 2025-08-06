@@ -12,20 +12,9 @@ namespace kamsta {
 
 namespace local_preprocessing {
 
-/// a vertex is surely unsplit if it cannot be split over multiple PEs,
-/// i.e. not the first and not the last one.
-inline bool is_local_and_surely_unsplit(VId const& v, VertexRange const& range) {
-    return ((range.begin() < v) && ((v + 1) < range.end()));
-}
-
-template <typename Edge>
-inline bool is_surely_local(Edge const& e, VertexRange const range) {
-    return is_local_and_surely_unsplit(e.get_src(), range) && is_local_and_surely_unsplit(e.get_dst(), range);
-}
-
 template <typename Edge>
 inline bool is_local(Edge const& e, VertexRange const range) {
-    return range.contained_in_range(e.get_dst());
+    return range.is_contained(e.get_dst());
 }
 
 template <typename Map>

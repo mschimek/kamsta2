@@ -211,9 +211,11 @@ bool check_result(std::vector<kamsta::WEdge> const _mst_edges,
       send_buf(expected_local_mst_weight), op(ops::plus<std::uint64_t>{}));
   auto const mst_weight_sum = comm_world().allreduce_single(
       send_buf(local_mst_weight), op(ops::plus<std::uint64_t>{}));
-  spdlog::get("gather-root")
-      ->critical("actual weight: {}, expected weight {}", mst_weight_sum,
-                 expected_mst_weight_sum);
+  if (expected_mst_weight_sum != mst_weight_sum) {
+    spdlog::get("gather-root")
+        ->critical("actual weight: {}, expected weight {}", mst_weight_sum,
+                   expected_mst_weight_sum);
+  }
   comm_world().barrier();
   return expected_mst_weight_sum == mst_weight_sum;
 }
@@ -256,6 +258,7 @@ inline void print_as_jsonlist_to_file(std::vector<std::string> objects,
 
 void run_experiments(Parameters const &params,
                      std::vector<kamsta::WEdge> const &edgelist) {
+  using namespace kamping;
   using namespace kamping::measurements;
   auto const &comm = kamping::comm_world();
 
@@ -269,9 +272,20 @@ void run_experiments(Parameters const &params,
     auto const mst_edges = run_algorithm(params, std::move(edgelist_copy));
     timer().stop_and_append();
     auto const mst_weight = kamsta::accumulate_edge_weights(mst_edges);
+    auto const total_weight =
+        comm.allreduce_single(send_buf(mst_weight), op(ops::plus<>{}));
+    auto const total_num_edges =
+        comm.allreduce_single(send_buf(mst_edges.size()), op(ops::plus<>{}));
     if (comm.is_root()) {
-      std::cout << "MSTWeight=" << mst_weight << std::endl;
+      std::cout << "MSTWeight=" << total_weight << " #edges=" << total_num_edges
+                << std::endl;
     }
+    counter().add("mst_weight", mst_weight,
+                  {GlobalAggregationMode::min, GlobalAggregationMode::max,
+                   GlobalAggregationMode::sum});
+    counter().add("mst_edges", mst_edges.size(),
+                  {GlobalAggregationMode::min, GlobalAggregationMode::max,
+                   GlobalAggregationMode::sum});
 
     //  evaluate time measurements and other statistics
     {

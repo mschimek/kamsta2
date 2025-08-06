@@ -199,9 +199,12 @@ inline std::vector<WEdge> boruvka(AlgoParameters const &algo_params,
     UncompressedGraph<WEdge, WEdgeId> input_data(std::move(edges));
     auto tmp = input_data.get_wedges_with_id();
     spdlog::get("gather-root")->debug(fmt::runtime("graph input: {}"), tmp);
+    timer().stop_and_append();
+    timer().synchronize_and_start("local_graph_reduction");
     if (algo_params.local_reduction_level ==
         LocalReductionLevel::local_edge_reduction) {
-      tmp = discard_local_non_mst_edges(std::span<WEdgeId const>{tmp});
+      EdgeView<WEdgeId> edge_view(std::span{tmp}, false);
+      tmp = discard_local_non_mst_edges(edge_view);
     }
     timer().stop_and_append();
     counter().add("edges_after_discard", static_cast<std::int64_t>(tmp.size()));

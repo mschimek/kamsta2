@@ -41,7 +41,7 @@ public:
     }
 
     bool is_local(VId v) const {
-        return local_vertex_handler_.get_vertex_range().contained_in_range(v);
+        return local_vertex_handler_.get_vertex_range().is_contained(v);
     }
 
     LocalVId get_local_id(VId v) const {
