@@ -451,6 +451,7 @@ using EdgeList = std::vector<std::pair<long long unsigned int, long long unsigne
 
 struct EdgeIdWeight {
     EdgeIdWeight() noexcept = default;
+    EdgeIdWeight(LocalEdgeId edge_id_, Weight weight_) : edge_id{edge_id_}, weight{weight_} {};
     LocalEdgeId          edge_id;
     Weight               weight;
     friend std::ostream& operator<<(std::ostream& out, EdgeIdWeight const& elem) {

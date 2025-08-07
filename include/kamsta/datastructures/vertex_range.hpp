@@ -1,7 +1,10 @@
 #pragma once
 
+#include "kamsta/datastructures/utils.hpp"
 #include "kamsta/definitions.hpp"
 #include "kamsta/edge_comparators.hpp"
+#include <kassert/kassert.hpp>
+#include <parlay/primitives.h>
 
 namespace kamsta {
 
@@ -38,11 +41,16 @@ public:
     return is_strictly_contained(e.get_src()) &&
            is_strictly_contained(e.get_dst());
   }
+  VId to_local_index(VId v) const {
+    KASSERT(is_contained(v));
+    return v - begin();
+  }
 
   friend std::ostream &operator<<(std::ostream &out, VertexRange const &range) {
     return out << "[" << range.begin() << ", " << range.end() << ")";
   }
 
+private:
 private:
   VId _begin;
   VId _end;

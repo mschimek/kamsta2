@@ -5,19 +5,18 @@
 
 #include "kamsta/algorithms/base_mst_algorithms.hpp"
 #include "kamsta/algorithms/boruvka_substeps/local_preprocessing/misc.hpp"
-#include "kamsta/datastructures/distributed_graph_utils.hpp"
+#include "kamsta/datastructures/edge_view.hpp"
 
 namespace kamsta {
 
-template <typename Edges>
-double count_surely_local_edges(Edges const &edges,
-                                VertexRange const &vertex_range) {
-  return parlay::count_if(edges, [&](auto const &edge) {
-    return vertex_range.is_strictly_contained(edge);
-  });
-}
-
 struct EdgeStats {
+  double local_edge_ratio() const {
+    if (total_num_edges == 0) {
+      return 0.0;
+    }
+    return static_cast<double>(total_num_surely_local_edges) /
+           static_cast<double>(total_num_edges);
+  }
   std::uint64_t total_num_surely_local_edges;
   std::uint64_t total_num_edges;
 };

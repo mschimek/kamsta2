@@ -14,6 +14,7 @@
 #include "kamsta/algorithms/boruvka_substeps/edge_processing.hpp"
 #include "kamsta/algorithms/boruvka_substeps/exchange_vertex_names.hpp"
 #include "kamsta/algorithms/boruvka_substeps/local_preprocessing/local_preprocessing.hpp"
+#include "kamsta/algorithms/boruvka_substeps/local_preprocessing/local_vertex_contraction.hpp"
 #include "kamsta/algorithms/boruvka_substeps/local_preprocessing/misc.hpp"
 #include "kamsta/algorithms/boruvka_substeps/minimum_edge_computation.hpp"
 #include "kamsta/algorithms/boruvka_substeps/misc.hpp"
@@ -36,7 +37,8 @@ namespace kamsta {
 
 inline default_init_vector<GlobalEdgeId>
 boruvka_core(AlgoParameters const &algo_params,
-             default_init_vector<WEdgeId> &&augmented_edges,
+             default_init_vector<WEdgeId> augmented_edges,
+	     default_init_vector<GlobalEdgeId> mst_edge_ids,
              mpi::MultithreadComm const &comm) {
   using namespace kamping;
   using namespace kamping::measurements;
@@ -44,7 +46,6 @@ boruvka_core(AlgoParameters const &algo_params,
       comm, algo_params.max_ranks_per_compute_node);
 
   stats::BoruvkaStats stats;
-  default_init_vector<GlobalEdgeId> mst_edge_ids;
 
   auto gather_root_logger = spdlog::get("gather-root");
 
@@ -179,11 +180,48 @@ boruvka_core(AlgoParameters const &algo_params,
                       base_case_mst_edge_ids2.end());
   timer().stop_and_append();
 
-  return mst_edge_ids;
+  return std::move(mst_edge_ids);
 }
 
 // inline std::vector<WEdge> boruvka_preprocessing(AlgoParameters const&
 // algo_params, std::vector<WEdge>&& edges) {}
+
+inline std::pair<default_init_vector<WEdgeId>,
+                 default_init_vector<GlobalEdgeId>>
+preprocessing(AlgoParameters const &algo_params,
+              default_init_vector<WEdgeId> edges) {
+
+  spdlog::get("gather-root")->debug(fmt::runtime("graph input: {}"), edges);
+  default_init_vector<GlobalEdgeId> mst_edge_ids;
+  if (algo_params.local_reduction_level == LocalReductionLevel::none) {
+    return std::make_pair(std::move(edges), std::move(mst_edge_ids));
+  }
+
+  EdgeView<WEdgeId> edge_view(std::span{edges}, false);
+  // execute local preprocessing only if the graph is sufficiently local
+  auto const edge_stats = compute_edge_stats(
+      edge_view.edges().size(), edge_view.get_num_strictly_contained_edges());
+  if (edge_stats.local_edge_ratio() <
+      algo_params.local_reduction_edge_threshold) {
+    return std::make_pair(std::move(edges), std::move(mst_edge_ids));
+  }
+
+  switch (algo_params.local_reduction_level) {
+  case kamsta::LocalReductionLevel::local_edge_reduction: {
+    return std::make_pair(discard_local_non_mst_edges(edge_view),
+                          std::move(mst_edge_ids));
+  }
+  case kamsta::LocalReductionLevel::local_contraction: {
+    auto res = local_vertex_contraction(edge_view, mst_edge_ids);
+    return std::make_pair(std::move(res), std::move(mst_edge_ids));
+  }
+  case kamsta::LocalReductionLevel::none: {
+    return std::make_pair(std::move(edges), std::move(mst_edge_ids));
+  }
+  default:
+    return std::make_pair(std::move(edges), std::move(mst_edge_ids));
+  }
+}
 
 inline std::vector<WEdge> boruvka(AlgoParameters const &algo_params,
                                   std::vector<WEdge> &&edges) {
@@ -197,19 +235,15 @@ inline std::vector<WEdge> boruvka(AlgoParameters const &algo_params,
   case CompressionLevel::do_not_compress: {
     timer().synchronize_and_start("input_compression");
     UncompressedGraph<WEdge, WEdgeId> input_data(std::move(edges));
-    auto tmp = input_data.get_wedges_with_id();
-    spdlog::get("gather-root")->debug(fmt::runtime("graph input: {}"), tmp);
     timer().stop_and_append();
     timer().synchronize_and_start("local_graph_reduction");
-    if (algo_params.local_reduction_level ==
-        LocalReductionLevel::local_edge_reduction) {
-      EdgeView<WEdgeId> edge_view(std::span{tmp}, false);
-      tmp = discard_local_non_mst_edges(edge_view);
-    }
+    auto [reduced_edges, mst_edge_ids] =
+        preprocessing(algo_params, input_data.get_wedges_with_id());
+
     timer().stop_and_append();
-    counter().add("edges_after_discard", static_cast<std::int64_t>(tmp.size()));
+    counter().add("edges_after_discard", static_cast<std::int64_t>(reduced_edges.size()));
     timer().synchronize_and_start("boruvka_core");
-    auto mst_edge_ids = boruvka_core(algo_params, std::move(tmp), comm);
+    mst_edge_ids = boruvka_core(algo_params, std::move(reduced_edges), std::move(mst_edge_ids), comm);
     timer().stop_and_append();
     auto input_edges = input_data.extract_wedges();
     return RedistributeMstEdges{comm}.execute(

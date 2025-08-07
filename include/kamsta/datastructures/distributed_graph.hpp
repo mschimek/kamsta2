@@ -1,6 +1,6 @@
 #pragma once
 
-#include "kamsta/datastructures/distributed_graph_utils.hpp"
+#include "kamsta/datastructures/utils.hpp"
 #include "kamsta/datastructures/distributed_vertex_locator.hpp"
 #include "kamsta/datastructures/vertex_compactification.hpp"
 #include "kamsta/datastructures/vertex_locator.hpp"
