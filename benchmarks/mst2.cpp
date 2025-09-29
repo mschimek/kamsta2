@@ -160,6 +160,9 @@ struct Parameters {
     config_vector.emplace_back(
         "local_reduction_edge_threshold",
         std::to_string(algo_params.local_reduction_edge_threshold));
+    config_vector.emplace_back(
+        "vertex_compaction_level",
+        magic_enum::enum_name(algo_params.vertex_compaction_level));
     return config_vector;
   }
 
@@ -390,6 +393,11 @@ int main(int argc, char **argv) {
                  params.algo_params.local_reduction_edge_threshold,
                  "Ratio of local to to total number of edges to apply local "
                  "data reduction preprocessing");
+  app.add_option("--compactification-level",
+                 params.algo_params.vertex_compaction_level,
+                 "Compact vertices in first round.")
+      ->transform(CLI::CheckedTransformer(
+          string_map<kamsta::VertexCompactificationLevel>(), CLI::ignore_case));
   app.add_option("--output-file", params.output_file, "path to output file");
   app.add_option("--json-output-path", params.json_output_path,
                  "path to json output");

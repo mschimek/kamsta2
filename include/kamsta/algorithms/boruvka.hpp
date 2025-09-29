@@ -38,7 +38,7 @@ namespace kamsta {
 inline default_init_vector<GlobalEdgeId>
 boruvka_core(AlgoParameters const &algo_params,
              default_init_vector<WEdgeId> augmented_edges,
-	     default_init_vector<GlobalEdgeId> mst_edge_ids,
+             default_init_vector<GlobalEdgeId> mst_edge_ids,
              mpi::MultithreadComm const &comm) {
   using namespace kamping;
   using namespace kamping::measurements;
@@ -143,12 +143,24 @@ boruvka_core(AlgoParameters const &algo_params,
     bool continue_boruvka_computation = true;
     if (boruvka_iteration == 0) {
       timer().synchronize_and_start("graph_construction");
-      constexpr bool compact_vertices = false;
-      DistributedGraph<WEdgeId, compact_vertices> graph(
-          std::move(augmented_edges));
-      timer().stop_and_append();
-      std::tie(augmented_edges, continue_boruvka_computation) =
-          with_graph(graph);
+      if (algo_params.vertex_compaction_level ==
+          VertexCompactificationLevel::compact_in_first_round) {
+        ips4o::parallel::sort(augmented_edges.begin(), augmented_edges.end());
+        constexpr bool compact_vertices = true;
+        DistributedGraph<WEdgeId, compact_vertices> graph(
+            std::move(augmented_edges));
+        timer().stop_and_append();
+        std::tie(augmented_edges, continue_boruvka_computation) =
+            with_graph(graph);
+      } else {
+        constexpr bool compact_vertices = false;
+        DistributedGraph<WEdgeId, compact_vertices> graph(
+            std::move(augmented_edges));
+        timer().stop_and_append();
+        std::tie(augmented_edges, continue_boruvka_computation) =
+            with_graph(graph);
+      }
+
     } else {
       timer().synchronize_and_start("graph_construction");
       constexpr bool compact_vertices = true;
@@ -189,7 +201,8 @@ boruvka_core(AlgoParameters const &algo_params,
 inline std::pair<default_init_vector<WEdgeId>,
                  default_init_vector<GlobalEdgeId>>
 preprocessing(AlgoParameters const &algo_params,
-              default_init_vector<WEdgeId> edges, mpi::MultithreadComm const& comm) {
+              default_init_vector<WEdgeId> edges,
+              mpi::MultithreadComm const &comm) {
 
   spdlog::get("gather-root")->debug(fmt::runtime("graph input: {}"), edges);
   default_init_vector<GlobalEdgeId> mst_edge_ids;
@@ -212,7 +225,8 @@ preprocessing(AlgoParameters const &algo_params,
                           std::move(mst_edge_ids));
   }
   case kamsta::LocalReductionLevel::local_contraction: {
-    auto res = local_vertex_contraction(std::move(edges), edge_view.vertex_range(), mst_edge_ids, comm);
+    auto res = local_vertex_contraction(
+        std::move(edges), edge_view.vertex_range(), mst_edge_ids, comm);
     return std::make_pair(std::move(res), std::move(mst_edge_ids));
   }
   case kamsta::LocalReductionLevel::none: {
@@ -241,9 +255,11 @@ inline std::vector<WEdge> boruvka(AlgoParameters const &algo_params,
         preprocessing(algo_params, input_data.get_wedges_with_id(), comm);
 
     timer().stop_and_append();
-    counter().add("edges_after_discard", static_cast<std::int64_t>(reduced_edges.size()));
+    counter().add("edges_after_discard",
+                  static_cast<std::int64_t>(reduced_edges.size()));
     timer().synchronize_and_start("boruvka_core");
-    mst_edge_ids = boruvka_core(algo_params, std::move(reduced_edges), std::move(mst_edge_ids), comm);
+    mst_edge_ids = boruvka_core(algo_params, std::move(reduced_edges),
+                                std::move(mst_edge_ids), comm);
     timer().stop_and_append();
     auto input_edges = input_data.extract_wedges();
     return RedistributeMstEdges{comm}.execute(
