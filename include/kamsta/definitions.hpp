@@ -493,3 +493,5 @@ template <>
 struct fmt::formatter<kamsta::Edge> : fmt::ostream_formatter {};
 template <>
 struct fmt::formatter<kamsta::LocalWEdgeId> : fmt::ostream_formatter {};
+template <>
+struct fmt::formatter<kamsta::EdgeIdWeight> : fmt::ostream_formatter {};

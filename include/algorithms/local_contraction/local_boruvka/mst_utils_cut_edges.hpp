@@ -107,7 +107,7 @@ void determine_mst_edges_exhausted(
     std::size_t n, const MinEdges& min_edges,
     const MinCutWeights& min_cut_weights, const Edges& local_edges,
     const Edges& /*all_edges*/, const Vertices& vertices, Parents& parents,
-    CanBeReactivated& can_be_reactivated, RemainsActive& remains_active,
+   CanBeReactivated& can_be_reactivated, RemainsActive& remains_active,
     MstEdges& new_mst_edges, VertexNormalizer&& normalizer) {
   mpi::MPIContext ctx;
   hybridMST::parallel_for(0, n, [&](size_t i) {

@@ -45,6 +45,14 @@ public:
     return execute_impl(get_vertex_representative);
   }
 
+  auto execute(std::span<std::atomic<VId> const> vertex_representatives) && {
+    auto get_vertex_representative = [&](std::size_t local_id) {
+      KASSERT(local_id < vertex_representatives.size());
+      return vertex_representatives[local_id].load(std::memory_order_relaxed);
+    };
+    return execute_impl(get_vertex_representative);
+  }
+
 private:
   template <typename Op> auto execute_impl(Op &&get_vertex_representative) {
     using namespace kamping;

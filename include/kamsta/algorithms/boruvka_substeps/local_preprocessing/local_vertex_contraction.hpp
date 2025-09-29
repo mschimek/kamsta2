@@ -1,22 +1,13 @@
 #pragma once
 
+#include "kamsta/algorithms/boruvka_substeps/edge_processing.hpp"
+#include "kamsta/algorithms/boruvka_substeps/exchange_vertex_names.hpp"
 #include "kamsta/algorithms/boruvka_substeps/local_preprocessing/local_reduction_boruvka.hpp"
+#include "kamsta/datastructures/distributed_graph.hpp"
 #include "kamsta/datastructures/edge_view.hpp"
 #include <kamping/measurements/timer.hpp>
 
 namespace kamsta {
-
-namespace min_cut_weight {
-template <typename Comp>
-void write_min(std::atomic<EdgeIdWeight> &a, EdgeIdWeight const &new_a,
-               Comp &&comp = Comp{}) {
-  static_assert(std::atomic<EdgeIdWeight>::is_always_lock_free);
-  auto curr = a.load();
-  while (comp(new_a, curr) &&
-         !a.compare_exchange_weak(curr, new_a, std::memory_order_relaxed)) {
-  }
-}
-} // namespace min_cut_weight
 
 template <typename EdgeType>
 default_init_vector<std::atomic<EdgeIdWeight>>
@@ -76,18 +67,47 @@ auto get_relevant_local_edges(
 
 template <typename EdgeType>
 default_init_vector<EdgeType>
-local_vertex_contraction(EdgeView<EdgeType> edge_view,
-                         default_init_vector<GlobalEdgeId> &mst_edges) {
+local_vertex_contraction(default_init_vector<EdgeType> edges,
+                         VertexRange vertex_range,
+                         default_init_vector<GlobalEdgeId> &mst_edges,
+                         mpi::MultithreadComm const &comm) {
   using namespace kamping::measurements;
 
-  timer().synchronize_and_start("local_vertex_contraction_preprocessing");
-  auto min_cut_weights = compute_min_cut_weights(edge_view);
-  auto relevant_local_edges =
-      get_relevant_local_edges(edge_view, std::span{min_cut_weights});
-  timer().stop_and_append();
-  timer().synchronize_and_start("local_vertex_contraction_boruvka");
-  timer().stop_and_append();
-  return default_init_vector<EdgeType>{};
+  spdlog::get("gather-root")->debug("edges: {}", edges);
+  default_init_vector<std::atomic<VId>> parents(vertex_range.size());
+  {
+    timer().synchronize_and_start("local_vertex_contraction_preprocessing");
+    EdgeView<EdgeType> edge_view(std::span{edges}, vertex_range, false);
+    auto min_cut_weights = compute_min_cut_weights(edge_view);
+    auto relevant_local_edges =
+        get_relevant_local_edges(edge_view, std::span{min_cut_weights});
+    spdlog::get("gather-root")->debug("min cut weights: {}", get_standard_vector(std::span{min_cut_weights}));
+    spdlog::get("gather-root")->debug("relevant local edges: {}", relevant_local_edges);
+    timer().stop_and_append();
+    timer().synchronize_and_start("local_vertex_contraction_boruvka");
+
+    auto mst_edges_from_contraction = boruvka_respecting_cutedges(
+        std::span<EdgeType>{relevant_local_edges.data(),
+                            relevant_local_edges.size()},
+        vertex_range, min_cut_weights, std::span{parents});
+    timer().stop_and_append();
+    // TODO do properly
+    mst_edges.insert(mst_edges.end(), mst_edges_from_contraction.begin(),
+                     mst_edges_from_contraction.end());
+    spdlog::get("gather-root")->debug("mst edge ids: {}", mst_edges);
+  }
+  ips4o::parallel::sort(edges.begin(), edges.end());
+  constexpr bool compact_vertices = false;
+  DistributedGraph<WEdgeId, compact_vertices> graph(std::move(edges));
+  auto remote_vertex_representatives =
+      ExchangeVertexNames{graph, comm}.execute(parents);
+
+  EdgeProcessor edge_processor{graph};
+  edge_processor.rename_edges(parents, remote_vertex_representatives);
+
+  edge_processor.remove_self_loops();
+
+  return std::move(graph.edges());
 }
 
 } // namespace kamsta

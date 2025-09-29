@@ -221,6 +221,7 @@ bool check_result(std::vector<kamsta::WEdge> const _mst_edges,
     spdlog::get("gather-root")
         ->critical("actual weight: {}, expected weight {}", mst_weight_sum,
                    expected_mst_weight_sum);
+    spdlog::get("gather-root")->critical("actual mst edges {}", _mst_edges);
   }
   comm_world().barrier();
   return expected_mst_weight_sum == mst_weight_sum;

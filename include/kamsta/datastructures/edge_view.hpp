@@ -19,6 +19,10 @@ template <typename EdgeType> class EdgeView {
 public:
   EdgeView(std::span<EdgeType const> edges, bool is_sorted = false)
       : _edges{edges}, _range{_edges, is_sorted}, _is_sorted{is_sorted} {}
+  EdgeView(std::span<EdgeType const> edges, VertexRange const &vertex_range,
+           bool is_sorted = false)
+      : _edges{edges}, _range{vertex_range}, _is_sorted{is_sorted} {}
+
   VertexRange vertex_range() const { return _range; }
   std::span<EdgeType const> edges() const { return _edges; }
   bool is_sorted() const { return _is_sorted; }
@@ -38,6 +42,5 @@ private:
   bool _is_sorted;
   mutable std::optional<std::uint64_t> _num_strictly_contained_edges;
 };
-
 
 } // namespace kamsta

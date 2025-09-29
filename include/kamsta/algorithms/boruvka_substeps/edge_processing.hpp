@@ -29,6 +29,15 @@ public:
         };
         return rename_edges_impl(get_vertex_representative, remote_vertex_representatives);
     }
+    /// @brief Renames the edges e = (src, dst) in \ref graph_ with the new names of src and dst given with \param
+    /// local_vertex_representatives (for \c src or \c dst) or \param remote_vertex_representatives (for \c dst).
+    template <typename Map>
+    void rename_edges(std::span<std::atomic<VId> const> local_vertex_representatives, Map const& remote_vertex_representatives) {
+        auto get_vertex_representative = [&](std::size_t local_id) {
+            return local_vertex_representatives[local_id].load(std::memory_order_relaxed);
+        };
+        return rename_edges_impl(get_vertex_representative, remote_vertex_representatives);
+    }
 
     void remove_self_loops() {
         auto& edges = graph_.edges();
