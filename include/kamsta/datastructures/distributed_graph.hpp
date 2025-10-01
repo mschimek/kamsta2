@@ -1,7 +1,9 @@
 #pragma once
 
-#include "kamsta/datastructures/utils.hpp"
+#include <kamping/measurements/timer.hpp>
+
 #include "kamsta/datastructures/distributed_vertex_locator.hpp"
+#include "kamsta/datastructures/utils.hpp"
 #include "kamsta/datastructures/vertex_compactification.hpp"
 #include "kamsta/datastructures/vertex_locator.hpp"
 #include "kamsta/definitions.hpp"
@@ -12,90 +14,90 @@ namespace kamsta {
 template <typename EdgeTypeParam, bool compact_vertices>
 class DistributedGraph {
 public:
-    using EdgeType           = EdgeTypeParam;
-    using LocalVertexHandler = std::conditional_t<compact_vertices, CompactedLocalVertexStorage, TrivialVertexStorage>;
-    DistributedGraph(default_init_vector<EdgeTypeParam>&& edges)
-        : edges_{std::move(edges)},
-          local_vertex_handler_{std::span<EdgeType const>{edges_}} {
-        Edge min_edge{VID_UNDEFINED, VID_UNDEFINED};
-        Edge max_edge{VID_UNDEFINED, VID_UNDEFINED};
-        if (!edges_.empty()) {
-            auto [min_it, max_it] = find_min_max(edges_);
-            KASSERT(min_it != edges_.end());
-            KASSERT(max_it != edges_.end());
-            vertex_locator_ = NeighborSplitVertexLocator{
-                get_unweighted_edge(*min_it),
-                get_unweighted_edge(*max_it),
-                kamping::comm_world()
-            };
-        } else {
-            vertex_locator_ = NeighborSplitVertexLocator{
-                Edge{VID_UNDEFINED, VID_UNDEFINED},
-                Edge{VID_UNDEFINED, VID_UNDEFINED},
-                kamping::comm_world()
-            };
-        }
-    }
-    std::size_t local_n() const {
-        return local_vertex_handler_.local_n();
-    }
+  using EdgeType = EdgeTypeParam;
+  using LocalVertexHandler =
+      std::conditional_t<compact_vertices, CompactedLocalVertexStorage,
+                         TrivialVertexStorage>;
+  DistributedGraph(default_init_vector<EdgeTypeParam> &&edges)
+      : edges_{std::move(edges)},
+        local_vertex_handler_{std::span<EdgeType const>{edges_}} {
+    Edge min_edge{VID_UNDEFINED, VID_UNDEFINED};
+    Edge max_edge{VID_UNDEFINED, VID_UNDEFINED};
 
-    bool is_local(VId v) const {
-        return local_vertex_handler_.get_vertex_range().is_contained(v);
+    kamping::measurements::timer().synchronize_and_start(
+        "initialize_vertex_locator");
+    if (!edges_.empty()) {
+      auto [min_it, max_it] = find_min_max(edges_);
+      KASSERT(min_it != edges_.end());
+      KASSERT(max_it != edges_.end());
+      vertex_locator_ = NeighborSplitVertexLocator{get_unweighted_edge(*min_it),
+                                                   get_unweighted_edge(*max_it),
+                                                   kamping::comm_world()};
+    } else {
+      vertex_locator_ = NeighborSplitVertexLocator{
+          Edge{VID_UNDEFINED, VID_UNDEFINED},
+          Edge{VID_UNDEFINED, VID_UNDEFINED}, kamping::comm_world()};
     }
+    kamping::measurements::timer().stop_and_append();
+  }
+  std::size_t local_n() const { return local_vertex_handler_.local_n(); }
 
-    LocalVId get_local_id(VId v) const {
-        return local_vertex_handler_.get_local_id(v);
-    }
+  bool is_local(VId v) const {
+    return local_vertex_handler_.get_vertex_range().is_contained(v);
+  }
 
-    VId get_global_id(LocalVId v) const {
-        return local_vertex_handler_.get_global_id(v);
-    }
+  LocalVId get_local_id(VId v) const {
+    return local_vertex_handler_.get_local_id(v);
+  }
 
-    default_init_vector<EdgeType> const& edges() const {
-        return edges_;
-    }
+  VId get_global_id(LocalVId v) const {
+    return local_vertex_handler_.get_global_id(v);
+  }
 
-    default_init_vector<EdgeType>& edges() {
-        return edges_;
-    }
+  default_init_vector<EdgeType> const &edges() const { return edges_; }
 
-    VertexRange get_range() const {
-        return local_vertex_handler_.get_vertex_range();
-    }
+  default_init_vector<EdgeType> &edges() { return edges_; }
 
-    NeighborSplitVertexLocator const& vertex_locator() const {
-        return vertex_locator_;
-    }
+  VertexRange get_range() const {
+    return local_vertex_handler_.get_vertex_range();
+  }
 
-    bool owns_min_vertex() const {
-        if (local_n() == 0) {
-            return false;
-        }
-        VId min_vertex = get_range().begin();
-        return kamping::world_rank_signed() == vertex_locator_.get_min_pe(min_vertex);
-    }
+  NeighborSplitVertexLocator const &vertex_locator() const {
+    return vertex_locator_;
+  }
 
-    std::size_t num_owned_vertices() const {
-        if (local_n() == 0) {
-            return 0u;
-        }
-        if (owns_min_vertex()) {
-            return local_n();
-        }
-        return local_n() - 1u;
+  bool owns_min_vertex() const {
+    if (local_n() == 0) {
+      return false;
     }
+    VId min_vertex = get_range().begin();
+    return kamping::world_rank_signed() ==
+           vertex_locator_.get_min_pe(min_vertex);
+  }
 
-    friend std::ostream& operator<<(std::ostream& out, DistributedGraph<EdgeType, compact_vertices> const& graph) {
-        out << "[" << graph.get_range().begin() << ", " << graph.get_range().end() << ")";
-        out << " #edges=" << graph.edges_.size();
-        return out;
+  std::size_t num_owned_vertices() const {
+    if (local_n() == 0) {
+      return 0u;
     }
+    if (owns_min_vertex()) {
+      return local_n();
+    }
+    return local_n() - 1u;
+  }
+
+  friend std::ostream &
+  operator<<(std::ostream &out,
+             DistributedGraph<EdgeType, compact_vertices> const &graph) {
+    out << "[" << graph.get_range().begin() << ", " << graph.get_range().end()
+        << ")";
+    out << " #edges=" << graph.edges_.size();
+    return out;
+  }
 
 private:
-    default_init_vector<EdgeType> edges_;
-    LocalVertexHandler            local_vertex_handler_;
-    std::size_t                   num_local_vertices_;
-    NeighborSplitVertexLocator    vertex_locator_;
+  default_init_vector<EdgeType> edges_;
+  LocalVertexHandler local_vertex_handler_;
+  std::size_t num_local_vertices_;
+  NeighborSplitVertexLocator vertex_locator_;
 };
 } // namespace kamsta
