@@ -9,7 +9,7 @@ set(KAMSTA_WARNINGS "" CACHE STRING
 FetchContent_Declare(
   kaval
   GIT_REPOSITORY https://github.com/niklas-uhl/kaval.git
-  GIT_TAG 1600bda
+  GIT_TAG 1c43ba1
   SOURCE_DIR ${CMAKE_CURRENT_LIST_DIR}/kaval)
 
 FetchContent_Declare(
