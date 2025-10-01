@@ -1,0 +1,42 @@
+name: kagen-set
+#executable: ../build-release-with-kassert/benchmarks/mst_benchmark2
+executable: ../build-release/benchmarks/mst_benchmark2
+ncores: [8,16,32]
+time_limit: 240
+threads_per_rank: [1]
+tasks_per_node: 76
+output_path_option_name: json-output-path
+graphs:
+  - generator: kagen
+    type: gnm-undirected
+    N: 18
+    M: 21
+    scale_weak: TRUE
+    edgeweights_generator: uniform_random
+    edgeweights_range_begin: 1
+    edgeweights_range_end: 100000
+    scale_weak: TRUE
+  - generator: kagen
+    type: rgg2d
+    N: 18
+    M: 21
+    scale_weak: TRUE
+    edgeweights_generator: uniform_random
+    edgeweights_range_begin: 1
+    edgeweights_range_end: 100000
+    scale_weak: TRUE
+
+config: [
+{
+  algorithm: [boruvka],
+  num-iterations: [2],
+  checks-level: [check_result],
+  log-level: [critical],
+  compression-level: [do_not_compress],
+  local-reduction-level: [local_contraction],
+  local-reduction-edge-threshold: [0.5],
+  compactification-level: [do_not_compact_in_first_round],
+  threads: [1],
+  distributed-boruvka-vertex-threshold: [10000]
+}
+]
