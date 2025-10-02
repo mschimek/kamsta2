@@ -408,9 +408,9 @@ int main(int argc, char **argv) {
   app.add_option("--max-ranks-per-compute-node",
                  params.max_ranks_per_compute_node,
                  "number of ranks residing on one compute node");
-  app.add_option("--threads", params.num_threads,
-                 "number of threads per mpi process. This number must match "
-                 "the number of OpenMP threads specificed via OMP_NUM_THREADS");
+  //app.add_option("--threads", params.num_threads,
+  //               "number of threads per mpi process. This number must match "
+  //               "the number of OpenMP threads specificed via OMP_NUM_THREADS");
   app.add_option("--distributed-boruvka-vertex-threshold",
                  params.algo_params.distributed_boruvka_vertex_threshold,
                  "Threshold when to switch from distributed 'sparse' boruvka "
@@ -421,8 +421,7 @@ int main(int argc, char **argv) {
   // setup some parameters which cannot be inferred previously
   spdlog::set_level(spd_log_level);
   params.num_pe = comm.size();
-  int omp_num_threads = read_omp_num_threads();
-  KASSERT(omp_num_threads == params.num_threads);
+  params.num_threads = read_omp_num_threads();
   omp_set_num_threads(static_cast<int>(params.num_threads));
   run_experiments(params);
 }
