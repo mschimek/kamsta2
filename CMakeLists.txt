@@ -74,8 +74,8 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(bakward-mpi)
 
 FetchContent_Declare(parlaylib
-  GIT_REPOSITORY  https://github.com/cmuparlay/parlaylib.git
-  GIT_TAG         36459f4
+  GIT_REPOSITORY  https://github.com/mschimek/parlaylib.git
+  GIT_TAG         fa366f4
   SYSTEM
 )
 
@@ -139,6 +139,7 @@ target_compile_definitions(kadis PRIVATE RQUICK_WITHOUT_OPENMP)
 
 target_link_libraries(base_target2 INTERFACE growt)
 target_link_libraries(base_target2 INTERFACE ips4o)
+ target_compile_options(base_target2 INTERFACE ${KAMSTA_WARNINGS})
 
 target_compile_options(base_target INTERFACE ${WARNING_FLAGS} -DPARLAY_OPENMP -O3 -march=native -mcx16 -Wno-psabi)
 target_compile_definitions(base_target INTERFACE NDEBUG USE_ASSERTIONS)

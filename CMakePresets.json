@@ -15,6 +15,8 @@
             },
             "cacheVariables": {
                 "CMAKE_EXPORT_COMPILE_COMMANDS": true,
+                "PARLAY_OPENMP": "ON",
+                "PARLAY_OPENMP_NO_TASKLOOP": "ON",
                 "CMAKE_BUILD_TYPE": "Debug",
                 "CMAKE_CXX_FLAGS": "-fdiagnostics-color=always -fdiagnostics-show-template-tree $env{DEV_OPTIONS} $env{WARNINGS}",
                 "CMAKE_CXX_SCAN_FOR_MODULES": false
