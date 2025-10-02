@@ -139,6 +139,7 @@ struct Parameters {
     config_vector.emplace_back("num_iterations",
                                std::to_string(num_iterations));
     config_vector.emplace_back("num_pe", std::to_string(num_pe));
+    config_vector.emplace_back("num_threads", std::to_string(num_threads));
     config_vector.emplace_back("max_ranks_per_compute_node",
                                std::to_string(max_ranks_per_compute_node));
     config_vector.emplace_back("kagen_option_string", kagen_option_string);
