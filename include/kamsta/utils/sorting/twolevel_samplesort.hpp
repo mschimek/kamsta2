@@ -200,7 +200,7 @@ default_init_vector<T> exchange_level_one(
       // additional elements have last intra-node group as destination
       PEID const target_rank =
           static_cast<int>(grid_comm.inter_node_comm().size()) - 1;
-      spdlog::debug("index: {}, target rank {}", index, target_rank);
+      SPDLOG_DEBUG("index: {}, target rank {}", index, target_rank);
       return target_rank;
     }
   };

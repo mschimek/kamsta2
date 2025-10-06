@@ -54,7 +54,7 @@ struct NeighborSplitVertexLocator {
         );
         non_empty_edge_intervals_.erase(it, non_empty_edge_intervals_.end());
         if (comm.is_root()) {
-            spdlog::debug(fmt::runtime("edge intervals: {}"), non_empty_edge_intervals_);
+            SPDLOG_DEBUG(fmt::runtime("edge intervals: {}"), non_empty_edge_intervals_);
         }
     }
 

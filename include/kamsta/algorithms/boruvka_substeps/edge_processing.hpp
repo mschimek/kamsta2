@@ -51,7 +51,7 @@ public:
 private:
     template <typename Op, typename Map>
     void rename_edges_impl(Op&& get_local_vertex_representative, Map const& remote_vertex_representatives) {
-        spdlog::debug("before renaming {}", graph_.edges());
+        SPDLOG_DEBUG("before renaming {}", graph_.edges());
         parallel_for(0, graph_.edges().size(), [&](std::size_t i) {
             auto&          edge         = graph_.edges()[i];
             VId const      src          = edge.get_src();
@@ -72,7 +72,7 @@ private:
                 edge.set_dst(dst_new_name);
             }
         });
-        spdlog::debug("after renaming {}", graph_.edges());
+        SPDLOG_DEBUG("after renaming {}", graph_.edges());
     }
 
 private:
@@ -95,7 +95,7 @@ public:
             }
         }
         auto [left_edge, right_edge] = mpi::one_dimensional_neighbor_exchange(min_edge, max_edge, comm);
-        spdlog::info("left_edges: {}, right_edge: {}", left_edge, right_edge);
+        SPDLOG_INFO("left_edges: {}, right_edge: {}", left_edge, right_edge);
         auto begin = edges.begin();
         auto end   = edges.end();
         if (!left_edge.empty()) {

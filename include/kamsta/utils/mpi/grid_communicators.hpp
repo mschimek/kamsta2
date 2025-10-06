@@ -24,7 +24,7 @@ public:
              i += static_cast<int>(ranks_per_compute_node)) {
             inter_node_group.push_back(i);
         }
-        spdlog::debug(fmt::runtime("inter_node_group: {}"), inter_node_group);
+        SPDLOG_DEBUG(fmt::runtime("inter_node_group: {}"), inter_node_group);
         inter_node_comm_ = global_comm.create_subcommunicators(inter_node_group);
 
         // create intra-node communicator
@@ -36,7 +36,7 @@ public:
         ); // handle special case if own group is last incomplete group
         std::vector<int> intra_node_group(size_own_intra_node_group);
         std::iota(intra_node_group.begin(), intra_node_group.end(), first_rank_own_intra_node_group);
-        spdlog::debug(fmt::runtime("intra_node_group: {}"), intra_node_group);
+        SPDLOG_DEBUG(fmt::runtime("intra_node_group: {}"), intra_node_group);
         intra_node_comm_ = global_comm.create_subcommunicators(intra_node_group);
     }
 

@@ -102,7 +102,7 @@ private:
         chunk_size + (is_last_task ? remainder : 0ull);
     std::int64_t const begin_offset =
         static_cast<std::int64_t>(task_index * chunk_size);
-    spdlog::debug(
+    SPDLOG_DEBUG(
         "size: {}, chunk_size {}, remainder {}, is_last_task {}, threads: {}",
         size, chunk_size, remainder, is_last_task, comm_.thread_size());
     auto edge_chunk =
