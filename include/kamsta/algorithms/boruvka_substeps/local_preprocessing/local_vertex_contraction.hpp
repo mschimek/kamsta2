@@ -73,7 +73,7 @@ local_vertex_contraction(default_init_vector<EdgeType> edges,
                          mpi::MultithreadComm const &comm) {
   using namespace kamping::measurements;
 
-  spdlog::get("gather-root")->debug("edges: {}", edges);
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "edges: {}", edges);
   default_init_vector<std::atomic<VId>> parents(vertex_range.size());
   {
     timer().synchronize_and_start("local_vertex_contraction_preprocessing");
@@ -81,8 +81,9 @@ local_vertex_contraction(default_init_vector<EdgeType> edges,
     auto min_cut_weights = compute_min_cut_weights(edge_view);
     auto relevant_local_edges =
         get_relevant_local_edges(edge_view, std::span{min_cut_weights});
-    spdlog::get("gather-root")->debug("min cut weights: {}", get_standard_vector(std::span{min_cut_weights}));
-    spdlog::get("gather-root")->debug("relevant local edges: {}", relevant_local_edges);
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),"min cut weights: {}",
+                get_standard_vector(std::span{min_cut_weights}));
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "relevant local edges: {}", relevant_local_edges);
     timer().stop_and_append();
     timer().synchronize_and_start("local_vertex_contraction_boruvka");
 
@@ -94,7 +95,7 @@ local_vertex_contraction(default_init_vector<EdgeType> edges,
     // TODO do properly
     mst_edges.insert(mst_edges.end(), mst_edges_from_contraction.begin(),
                      mst_edges_from_contraction.end());
-    spdlog::get("gather-root")->debug("mst edge ids: {}", mst_edges);
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "mst edge ids: {}", mst_edges);
   }
   ips4o::parallel::sort(edges.begin(), edges.end());
   constexpr bool compact_vertices = false;

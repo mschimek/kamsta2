@@ -376,19 +376,19 @@ default_init_vector<GlobalEdgeId> boruvka_respecting_cutedges(
         num_computed_mst_edges); // advance begin of free slots for new MST
                                  // edges
     auto debug_outputter = [&]() {
-      spdlog::get("gather-root")->debug("local edges: {}", local_edges);
-      spdlog::get("gather-root")->debug("local vertices: {}", local_vertices);
-      spdlog::get("gather-root")
-          ->debug("parents: {}", get_standard_vector(parents));
-      spdlog::get("gather-root")
-          ->debug("min incided edges: {}",
-                  get_standard_vector(min_incident_edges));
-      spdlog::get("gather-root")
-          ->debug("mst edges: {}",
-                  std::span{mst_edges_storage.data(), num_computed_mst_edges});
+       SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "local edges: {}", local_edges);
+       SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "local vertices: {}",
+                           local_vertices);
+       SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "parents: {}",
+                           get_standard_vector(parents));
+       SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "min incided edges: {}",
+                           get_standard_vector(min_incident_edges));
+       SPDLOG_LOGGER_DEBUG(
+           spdlog::get("gather"), "mst edges: {}",
+           std::span{mst_edges_storage.data(), num_computed_mst_edges});
     };
     if constexpr (debug_output) {
-      spdlog::get("gather-root")->debug("before \n");
+      SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "before \n");
       debug_outputter();
     }
     compute_min_edges_cutedges<EdgeType>(min_incident_edges, local_edge_idxs,
@@ -414,15 +414,15 @@ default_init_vector<GlobalEdgeId> boruvka_respecting_cutedges(
                                    next_local_edge_idxs_storage);
 
     if constexpr (debug_output) {
-      spdlog::get("gather-root")->debug("after \n");
+      SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "after \n");
       debug_outputter();
     }
   }
   update_parents(parents, vertex_normalizer);
 
   if constexpr (debug_output) {
-    spdlog::get("gather-root")
-        ->debug("parents: {}", get_standard_vector(parents));
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "parents: {}",
+                        get_standard_vector(parents));
   }
 
   mst_edges_storage.resize(num_computed_mst_edges);

@@ -13,6 +13,7 @@
 #include <kamping/measurements/counter.hpp>
 #include <kamping/measurements/printer.hpp>
 #include <kamping/measurements/timer.hpp>
+#include <kamping/spdlog_adapter/logging.hpp>
 #include <kassert/kassert.hpp>
 #include <magic_enum/magic_enum.hpp>
 
@@ -21,7 +22,6 @@
 #include "kamsta/algorithms/boruvka.hpp"
 #include "kamsta/algorithms/parameters.hpp"
 #include "kamsta/definitions.hpp"
-#include "kamsta/utils/logging.hpp"
 
 #include <parlay/hash_table.h>
 
@@ -222,10 +222,10 @@ bool check_result(std::vector<kamsta::WEdge> const _mst_edges,
   auto const mst_weight_sum = comm_world().allreduce_single(
       send_buf(local_mst_weight), op(ops::plus<std::uint64_t>{}));
   if (expected_mst_weight_sum != mst_weight_sum) {
-    spdlog::get("gather-root")
-        ->critical("actual weight: {}, expected weight {}", mst_weight_sum,
+    spdlog::get("gather")
+        ->error("actual weight: {}, expected weight {}", mst_weight_sum,
                    expected_mst_weight_sum);
-    spdlog::get("gather-root")->critical("actual mst edges {}", _mst_edges);
+    spdlog::get("gather")->critical("actual mst edges {}", _mst_edges);
   }
   comm_world().barrier();
   return expected_mst_weight_sum == mst_weight_sum;
@@ -349,7 +349,7 @@ void run_experiments(Parameters params) {
 int main(int argc, char **argv) {
   using namespace mst::benchmark;
   kamping::Environment env;
-  kamsta::logging::setup_spd_logging();
+  kamping::logging::setup_logging();
 
   // enable the custom MPI error handler
   // the handler will be freed upon destruction of this object

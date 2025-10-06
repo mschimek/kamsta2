@@ -17,6 +17,9 @@
                 "CMAKE_EXPORT_COMPILE_COMMANDS": true,
                 "PARLAY_OPENMP": "ON",
                 "PARLAY_OPENMP_NO_TASKLOOP": "ON",
+		"IPS4O_USE_OPENMP": true,
+		"IPS4O_USE_MCX16": true,
+		"SPDLOG_ACTIVE_LEVEL": "SPDLOG_LEVEL_DEBUG",
                 "CMAKE_BUILD_TYPE": "Debug",
                 "CMAKE_CXX_FLAGS": "-fdiagnostics-color=always -fdiagnostics-show-template-tree $env{DEV_OPTIONS} $env{WARNINGS}",
                 "CMAKE_CXX_SCAN_FOR_MODULES": false
@@ -33,9 +36,9 @@
             "inherits": "default",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
+		"SPDLOG_ACTIVE_LEVEL": "SPDLOG_LEVEL_CRITICAL",
                 "CMAKE_CXX_FLAGS": "-DNDEBUG -gdwarf-3 -O3 -march=native",
-		"KAMSTA_WARNINGS": "$env{WARNING}",
-		"IPS4O_USE_OPENMP": true
+		"KAMSTA_WARNINGS": "$env{WARNING}"
             }
         }, {
             "name": "release-with-kassert",
@@ -51,7 +54,9 @@
             "binaryDir": "build-debug",
             "inherits": "default",
             "cacheVariables": {
-                "CMAKE_CXX_FLAGS": "-g -Og -march=native $env{WARNINGS}"
+                "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_CXX_FLAGS": "-g -Og -march=native",
+		"KAMSTA_WARNINGS": "$env{WARNING}"
             }
         }, {
             "name": "asan",

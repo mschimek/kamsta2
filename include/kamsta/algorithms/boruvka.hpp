@@ -5,6 +5,8 @@
 #include <kamping/measurements/timer.hpp>
 #include <spdlog/spdlog.h>
 
+#include <kamping/spdlog_adapter/logging.hpp>
+
 #include "ips4o.hpp"
 
 #include "kamsta/algorithms/base_mst_algorithms.hpp"
@@ -47,13 +49,14 @@ boruvka_core(AlgoParameters const &algo_params,
 
   stats::BoruvkaStats stats;
 
-  auto gather_root_logger = spdlog::get("gather-root");
+  auto gather_root_logger = spdlog::get("gather");
 
   for (std::size_t boruvka_iteration = 0; /*true*/; ++boruvka_iteration) {
     stats.distributed_boruvka_iterations++;
     auto with_graph = [&](auto &graph) {
-      spdlog::get("gather-root")
-          ->debug(fmt::runtime("after graph init: {}"), graph.edges());
+      SPDLOG_LOGGER_DEBUG(gather_root_logger,
+                          fmt::runtime("after graph init: {}"), graph.edges());
+
       stats.num_edges_at_start.push_back(graph.edges().size());
       stats.num_vertices_at_start.push_back(graph.local_n());
       bool const break_loop =
@@ -74,8 +77,8 @@ boruvka_core(AlgoParameters const &algo_params,
               .execute();
       timer().stop_and_append();
 
-      gather_root_logger->debug("vertex repres: {}",
-                                vertex_representatives.to_string(graph));
+      SPDLOG_LOGGER_DEBUG(gather_root_logger, "vertex repres: {}",
+                          vertex_representatives.to_string(graph));
 
       timer().synchronize_and_start("add_mst_edges");
       add_mst_edges(mst_edge_ids, vertex_representatives,
@@ -84,19 +87,19 @@ boruvka_core(AlgoParameters const &algo_params,
       timer().stop_and_append();
 
       timer().synchronize_and_start("contract_components");
-      spdlog::debug("contract components");
+      SPDLOG_DEBUG("contract components");
       ComponentContraction{graph, vertex_representatives, comm_world(),
                            algo_params.num_threads}
           .compute_representatives();
 
-      spdlog::get("gather-root")
-          ->debug("vertex repres after pointer doubling:\n{}",
-                  vertex_representatives.to_string(graph));
+      SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
+                          "vertex repres after pointer doubling:\n{}",
+                          vertex_representatives.to_string(graph));
       vertex_representatives.clear_marks();
       timer().stop_and_append();
 
       timer().synchronize_and_start("exchange_component_roots");
-      spdlog::debug("before exchange component roots");
+      SPDLOG_DEBUG("before exchange component roots");
       auto remote_vertex_representatives =
           ExchangeVertexNames{graph, comm}.execute(vertex_representatives);
       timer().stop_and_append();
@@ -108,36 +111,38 @@ boruvka_core(AlgoParameters const &algo_params,
       timer().stop_and_append();
 
       timer().synchronize_and_start("remove_self_loops");
-      spdlog::debug("before remove self loops");
+      SPDLOG_DEBUG("before remove self loops");
       edge_processor.remove_self_loops();
-      spdlog::debug("after remove_self_loops");
+      SPDLOG_DEBUG("after remove_self_loops");
       timer().stop_and_append();
 
       timer().synchronize_and_start("global_sort_edges");
-      gather_root_logger->debug(fmt::runtime("before sort: {}"), graph.edges());
+      SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("before sort: {}"),
+                          graph.edges());
       augmented_edges = sort(std::span<WEdgeId const>{graph.edges()}, grid_comm,
                              SrcDstWeightIdOrder<WEdgeId>{});
-      gather_root_logger->debug(fmt::runtime("after sort: {}"),
-                                augmented_edges);
+      SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("after sort: {}"),
+                          augmented_edges);
       KASSERT(is_sorted(std::span<WEdgeId const>{augmented_edges}, comm,
                         SrcDstWeightIdOrder<WEdgeId>{}));
       stats.num_edges_after_redistribution.push_back(augmented_edges.size());
       timer().stop_and_append();
 
       timer().synchronize_and_start("duplicate_removal");
-      spdlog::debug("before duplicate removal");
+      SPDLOG_DEBUG("before duplicate removal");
       augmented_edges = DuplicateRemoval::execute(
           std::span<WEdgeId const>{augmented_edges}, comm);
-      spdlog::debug("num_edges after duplicate {}", augmented_edges.size());
-      spdlog::debug("after duplicate removal");
+      SPDLOG_DEBUG("num_edges after duplicate {}", augmented_edges.size());
+      SPDLOG_DEBUG("after duplicate removal");
       stats.num_edges_after_duplicate_removal.push_back(augmented_edges.size());
-      spdlog::debug("num_edges {}", augmented_edges.size());
+      SPDLOG_DEBUG("num_edges {}", augmented_edges.size());
       timer().stop_and_append();
       return std::make_pair(std::move(augmented_edges), true);
     };
 
-    gather_root_logger->debug(fmt::runtime("in iteration: {} edges size: {}"),
-                              boruvka_iteration, augmented_edges.size());
+    SPDLOG_LOGGER_DEBUG(gather_root_logger,
+                        fmt::runtime("in iteration: {} edges size: {}"),
+                        boruvka_iteration, augmented_edges.size());
 
     timer().synchronize_and_start("boruvka_iteration");
     bool continue_boruvka_computation = true;
@@ -204,7 +209,8 @@ preprocessing(AlgoParameters const &algo_params,
               default_init_vector<WEdgeId> edges,
               mpi::MultithreadComm const &comm) {
 
-  spdlog::get("gather-root")->debug(fmt::runtime("graph input: {}"), edges);
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), fmt ::runtime("graph input: {}"),
+                      edges);
   default_init_vector<GlobalEdgeId> mst_edge_ids;
   if (algo_params.local_reduction_level == LocalReductionLevel::none) {
     return std::make_pair(std::move(edges), std::move(mst_edge_ids));
@@ -239,7 +245,7 @@ preprocessing(AlgoParameters const &algo_params,
 
 inline std::vector<WEdge> boruvka(AlgoParameters const &algo_params,
                                   std::vector<WEdge> &&edges) {
-  auto gather_root_logger = spdlog::get("gather-root");
+  auto gather_root_logger = spdlog::get("gather");
   using namespace kamping;
   using namespace kamping::measurements;
   mpi::MultithreadComm comm;

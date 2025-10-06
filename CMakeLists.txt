@@ -34,7 +34,7 @@ message(STATUS "CMAKE_CXX_FLAGS before tlx: ${CMAKE_CXX_FLAGS}")
 set(_ORIGINAL_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
 FetchContent_Declare(tlx
   GIT_REPOSITORY  https://github.com/tlx/tlx.git
-  GIT_TAG         cf83363
+  pdIT_TAG         cf83363
   SYSTEM
 )
 FetchContent_MakeAvailable(tlx)
@@ -58,13 +58,6 @@ FetchContent_Declare(kadis
 
 FetchContent_MakeAvailable(kaval kamping cli11 magic-enum kadis)
 
-FetchContent_Declare(magic-enum
-  GIT_REPOSITORY  https://github.com/Neargye/magic_enum.git
-  GIT_TAG         v0.9.7
-  SYSTEM
-)
-FetchContent_MakeAvailable(magic-enum)
-
 FetchContent_Declare(
   bakward-mpi
   GIT_REPOSITORY https://github.com/kamping-site/bakward-mpi.git
@@ -80,11 +73,16 @@ FetchContent_Declare(parlaylib
 )
 
 FetchContent_Declare(
-  spdlog
-  GIT_REPOSITORY https://github.com/gabime/spdlog.git
-  GIT_TAG v1.15.0
-  SYSTEM OVERRIDE_FIND_PACKAGE)
-find_package(spdlog REQUIRED)
+  kamping-spdlog-adapter
+  GIT_REPOSITORY https://github.com/kamping-site/kamping-spdlog-adapter
+  GIT_TAG main
+  GIT_SHALLOW ON)
+FetchContent_MakeAvailable(kamping-spdlog-adapter)
+
+set(SPDLOG_ACTIVE_LEVEL "SPDLOG_LEVEL_DEBUG" CACHE STRING "Value used for SPDLOG_ACTIVE_LEVEL")
+
+
+
 
 set(KAGEN_USE_SPARSEHASH OFF)
 set(KAGEN_ENABLE_BRAIN_GRAPH OFF)
@@ -97,7 +95,6 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(
   kagen
   parlaylib
-  spdlog
 )
 
 message(STATUS "CMAKE_CXX_FLAGS after configuring deps:  ${CMAKE_CXX_FLAGS}")
@@ -105,7 +102,7 @@ message(STATUS "CMAKE_CXX_FLAGS after configuring deps:  ${CMAKE_CXX_FLAGS}")
 
 add_library(base_target2 INTERFACE )
 target_link_libraries(base_target2 INTERFACE tlx)
-target_link_libraries(base_target2 INTERFACE KaGen::KaGen kamping::kamping CLI11::CLI11 spdlog::spdlog kadis magic_enum::magic_enum parlay)
+target_link_libraries(base_target2 INTERFACE KaGen::KaGen kamping::kamping CLI11::CLI11 kamping::spdlog-adapter kadis magic_enum::magic_enum parlay)
 target_include_directories(base_target2 INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 if (KAMSTA_WARNINGS)
@@ -140,6 +137,13 @@ target_compile_definitions(kadis PRIVATE RQUICK_WITHOUT_OPENMP)
 target_link_libraries(base_target2 INTERFACE growt)
 target_link_libraries(base_target2 INTERFACE ips4o)
  target_compile_options(base_target2 INTERFACE ${KAMSTA_WARNINGS})
+
+if (SPDLOG_ACTIVE_LEVEL)
+ target_compile_definitions(base_target2 INTERFACE SPDLOG_ACTIVE_LEVEL=${SPDLOG_ACTIVE_LEVEL})
+ message(STATUS "SPDLOG_ACTIVE_LEVEL set to ${SPDLOG_ACTIVE_LEVEL}")
+else()
+  message(WARNING "SPDLOG_ACTIVE_LEVEL is empty; SPDLOG_ACTIVE_LEVEL will not be defined")
+endif()
 
 target_compile_options(base_target INTERFACE ${WARNING_FLAGS} -DPARLAY_OPENMP -O3 -march=native -mcx16 -Wno-psabi)
 target_compile_definitions(base_target INTERFACE NDEBUG USE_ASSERTIONS)

@@ -13,6 +13,8 @@
 #include "kamping/collectives/allreduce.hpp"
 #include "kamping/collectives/exscan.hpp"
 #include "kamping/mpi_datatype.hpp"
+#include "kamping/spdlog_adapter/logging.hpp"
+
 #include "kamsta/definitions.hpp"
 #include "kamsta/utils/mpi/grid_communicators.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
@@ -89,16 +91,16 @@ compute_splitters(std::vector<T> &local_samples, Communicator const &comm,
   std::mt19937_64 gen(comm.rank());
   auto before = local_samples;
 
-  spdlog::get("gather-root")
-      ->debug("local sample before sort: {}", local_samples);
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "local sample before sort: {}",
+                      local_samples);
   RQuick::sort(mpi_type_t, local_samples, tag, gen, comm.mpi_communicator(),
                comp);
-  spdlog::get("gather-root")
-      ->debug("local sample after sort: {}", local_samples);
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "local sample after sort: {}",
+                      local_samples);
 
   auto dist = compute_splitter_distribution(local_samples.size(), comm,
                                             next_level_group_size);
-  spdlog::get("gather-root")->debug("splitter dist: {}", dist);
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "splitter dist: {}", dist);
 
   // no splitters are needed if there is only one communication group of size
   // MPI_COMM_WORLD at the second level
@@ -135,7 +137,7 @@ compute_splitters(std::vector<T> &local_samples, Communicator const &comm,
     std::size_t local_index = remaining_sample_size - dist.global_sample_prefix;
     splitters.push_back(local_samples[local_index]);
   }
-  spdlog::get("gather-root")->debug("local splitters: {}", splitters);
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "local splitters: {}", splitters);
 
   return comm.allgatherv(send_buf(splitters));
 }
@@ -178,8 +180,8 @@ default_init_vector<T> exchange_level_one(
       elements, destinations,
       grid_comm); // also sets destinations to -1 for elements rerouted in proxy
                   // exchange
-  spdlog::get("gather-root")
-      ->debug("additional elements: {}", rerouted_elements);
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "additional elements: {}",
+                      rerouted_elements);
 
   auto generate = [&](std::size_t index) {
     if (index < elements.size()) {
@@ -250,7 +252,7 @@ default_init_vector<int> partition_first_level(
         static_cast<int>(std::distance(splitters.begin(), it));
   };
   parallel_for(0, elements.size(), compute_destination);
-  spdlog::get("gather-root")->debug("splitters level one {}", splitters);
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "splitters level one {}", splitters);
   return destinations;
 }
 
@@ -271,7 +273,7 @@ default_init_vector<int> partition_level_two(
   // spdlog::get("gather-root")->info("local samples: {}", local_samples);
   auto splitters =
       compute_splitters(local_samples, grid_comm.intra_node_comm(), 1, comp);
-  spdlog::get("gather-root")->info("splitters: {}", splitters);
+  SPDLOG_LOGGER_INFO(spdlog::get("gather"), "splitters: {}", splitters);
   // std::vector<std::size_t> histogram(grid_comm.intra_node_comm().size(), 0u);
 
   default_init_vector<int> destinations(elements.size());
@@ -308,7 +310,7 @@ sort(std::span<T const> elements,
   // std::sort(tmp.begin(), tmp.end(), comp);
   // spdlog::get("gather-root")->debug("recv_elements {}", tmp);
   kamping::comm_world().barrier();
-  spdlog::get("gather-root")->debug("exchange level one");
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "exchange level one");
 
   kamping::measurements::timer().synchronize_and_start("partition-level-two");
   partitions =
@@ -318,8 +320,7 @@ sort(std::span<T const> elements,
   recv_elements = exchange_level_two(std::move(recv_elements),
                                      std::move(partitions), grid_comm);
   kamping::measurements::timer().stop_and_append();
-  spdlog::get("gather-root")
-      ->debug("exchange level two num recv elems {}", recv_elements.size());
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "exchange level two num recv elems {}", recv_elements.size());
   kamping::measurements::timer().synchronize_and_start("local-sorting");
   ips4o::parallel::sort(recv_elements.begin(), recv_elements.end(), comp);
   kamping::measurements::timer().stop_and_append();

@@ -133,9 +133,9 @@ allreduce_min(std::size_t n,
     KASSERT(v < min_edges.size());
     min_edges_tmp.emplace_back(v, min_edges[v]);
   }
-  spdlog::get("gather-root")
-      ->debug(fmt::runtime("n {}, min_edges {}\n vertices: {}"), n,
-              min_edges_tmp, vertices);
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
+                      fmt::runtime("n {}, min_edges {}\n vertices: {}"), n,
+                      min_edges_tmp, vertices);
 
   parallel_for(0u, n, [&](size_t i) {
     VId const src = vertices[i];
@@ -169,8 +169,8 @@ inline void determine_mst_edges(std::size_t n,
   std::size_t const v_end =
       (kamping::world_rank() + 1) * n / kamping::world_size();
 
-  spdlog::get("gather-root")
-      ->debug(fmt::runtime("gathered min edges: {}"), min_edges);
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
+                      fmt::runtime("gathered min edges: {}"), min_edges);
 
   parallel_for(0, n, [&](size_t i) {
     VId const src = vertices[i];
@@ -285,7 +285,8 @@ inline std::size_t Boruvka(std::size_t n, std::span<EdgeType> edges,
   [[maybe_unused]] size_t const m_initial = m;
   [[maybe_unused]] size_t const n_initial = n;
 
-  spdlog::get("gather-root")->debug("start Borukva n: {}, m: {}", n, m);
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "start Borukva n: {}, m: {}", n,
+                      m);
   kamping::comm_world().barrier();
   // edge based buffers
   default_init_vector<LocalEdgeId> local_edge_idxs_storage(m);
@@ -324,7 +325,7 @@ inline std::size_t Boruvka(std::size_t n, std::span<EdgeType> edges,
   size_t num_computed_mst_edges = 0;
   [[maybe_unused]] size_t round = 0;
 
-  spdlog::get("gather-root")->debug("start Borukva loop");
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "start Borukva loop");
   while (n > 1) {
     // views
     std::span local_vertices{local_vertices_storage.begin(), n};
@@ -337,13 +338,11 @@ inline std::size_t Boruvka(std::size_t n, std::span<EdgeType> edges,
         num_computed_mst_edges); // advance begin of free slots for new MST
                                  // edges
 
-    spdlog::get("gather-root")
-        ->debug(fmt::runtime("edge ids: {}"),
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), fmt::runtime("edge ids: {}"),
                 std::span{local_edge_idxs_storage.begin(), m});
-    spdlog::get("gather-root")->debug(fmt::runtime("edges: {}"), edges);
-    spdlog::get("gather-root")
-        ->debug(fmt::runtime("vertices: {}"), local_vertices);
-    spdlog::get("gather-root")->debug("round {}, n: {}, m: {}", round, n, m);
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), fmt::runtime("edges: {}"), edges);
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), fmt::runtime("vertices: {}"), local_vertices);
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "round {}, n: {}, m: {}", round, n, m);
 
     compute_min_edges<EdgeType>(min_incident_edges, local_edge_idxs, edges,
                                 local_vertices);
@@ -358,13 +357,14 @@ inline std::size_t Boruvka(std::size_t n, std::span<EdgeType> edges,
     determine_mst_edges(n, std::span{global_min_incident_edge}, local_vertices,
                         std::span{parents_storage}, is_local_vertex_root,
                         is_vertex_exhausted, potential_mst_edges);
-    spdlog::get("gather-root")
-        ->debug(fmt::runtime("potential mst edges {}"), potential_mst_edges);
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
+                        fmt::runtime("potential mst edges {}"),
+                        potential_mst_edges);
     num_computed_mst_edges +=
         add_mst_edges(potential_mst_edges, cur_mst_edges_buffer);
-    spdlog::get("gather-root")
-        ->debug(fmt::runtime("mst_edges {}"),
-                std::span(org_mst_edges.begin(), num_computed_mst_edges));
+    SPDLOG_LOGGER_DEBUG(
+        spdlog::get("gather"), fmt::runtime("mst_edges {}"),
+        std::span(org_mst_edges.begin(), num_computed_mst_edges));
     update_parents(local_vertices, std::span{parents_storage});
     // std::vector<VId> parents_tmp;
     // for (auto const& elem: parents_storage) {
