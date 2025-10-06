@@ -25,9 +25,14 @@ public:
           num_threads_{num_threads} {}
 
     void compute_representatives() && {
+
+	kamping::measurements::timer().synchronize_and_start("compute_non_final_representatives");
         auto unfinished_local_vertices = vertex_representatives_.compute_vertices_with_nonfinal_representatives();
+	kamping::measurements::timer().stop_and_append();
+	kamping::measurements::timer().synchronize_and_start("pointer_doubling");
         PointerDoubling{std::move(unfinished_local_vertices), vertex_representatives_, graph_, comm_, num_threads_}
             .execute();
+	kamping::measurements::timer().stop_and_append();
     }
 
 private:
