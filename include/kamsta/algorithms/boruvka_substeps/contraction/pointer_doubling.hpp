@@ -1,5 +1,6 @@
 #pragma once
 
+#include <kamping/measurements/timer.hpp>
 #include <span>
 
 #include "kamsta/algorithms/boruvka_substeps/component_root_computation.hpp"
@@ -58,9 +59,15 @@ public:
         }
         while (!has_finished()) {
             // TODO could also implement aggregation if multiple vertices have same predecessor
+	    kamping::measurements::timer().synchronize_and_start("send_requests");
             auto recv_requests = send_requests();
+	    kamping::measurements::timer().stop_and_append();
+	    kamping::measurements::timer().synchronize_and_start("send_replies");
             auto recv_replies  = send_replies(recv_requests);
+	    kamping::measurements::timer().stop_and_append();
+	    kamping::measurements::timer().synchronize_and_start("process_replies");
             process_replies(recv_replies);
+	    kamping::measurements::timer().stop_and_append();
         }
     }
 
