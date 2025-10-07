@@ -1,0 +1,50 @@
+#pragma once
+
+#include <nlohmann/detail/macro_scope.hpp>
+#include <nlohmann/json.hpp>
+
+#include "benchmark_config.hpp"
+#include "kamsta/algorithms/parameters.hpp"
+
+namespace kamsta {
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
+    AlgoParameters, distributed_boruvka_vertex_threshold, compression_level,
+    local_reduction_level, local_reduction_edge_threshold,
+    vertex_compaction_level)
+
+NLOHMANN_JSON_SERIALIZE_ENUM(
+    LocalReductionLevel,
+    {{LocalReductionLevel::none, "Boruvka"},
+     {LocalReductionLevel::local_edge_reduction, "local_edge_contraction"},
+     {LocalReductionLevel::local_contraction, "local_contraction"}})
+
+NLOHMANN_JSON_SERIALIZE_ENUM(
+    VertexCompactificationLevel,
+    {{VertexCompactificationLevel::do_not_compact_in_first_round,
+      "do_not_compact_in_first_round"},
+     {VertexCompactificationLevel::compact_in_first_round,
+      "compact_in_first_round"}})
+
+NLOHMANN_JSON_SERIALIZE_ENUM(CompressionLevel,
+                             {{CompressionLevel::do_not_compress,
+                               "do_not_compress"}})
+
+} // namespace kamsta
+
+namespace mst::benchmark {
+
+NLOHMANN_JSON_SERIALIZE_ENUM(Algorithm,
+                             {{Algorithm::boruvka, "Boruvka"},
+                              {Algorithm::filter_boruvka, "Filter-Boruvka"},
+                              {Algorithm::boruvka_allreduce,
+                               "Boruvka-Allreduce"},
+                              {Algorithm::gather_kruskal, "Gather-Kruskal"}})
+
+NLOHMANN_JSON_SERIALIZE_ENUM(CheckLevel,
+                             {{CheckLevel::no_checks, "no_checks"},
+                              {CheckLevel::check_result, "check_result"}})
+
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
+    Parameters, kagen_option_string, num_iterations, num_pe, num_threads,
+    max_ranks_per_compute_node, check_level, spdlog_level, algorithm, algo_params)
+} // namespace mst::benchmark

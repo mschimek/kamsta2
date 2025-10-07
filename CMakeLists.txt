@@ -9,7 +9,7 @@ set(KAMSTA_WARNINGS "" CACHE STRING
 FetchContent_Declare(
   kaval
   GIT_REPOSITORY https://github.com/niklas-uhl/kaval.git
-  GIT_TAG db04751
+  GIT_TAG 7bcc45d
   SOURCE_DIR ${CMAKE_CURRENT_LIST_DIR}/kaval)
 
 FetchContent_Declare(
@@ -79,6 +79,15 @@ FetchContent_Declare(
   GIT_SHALLOW ON)
 FetchContent_MakeAvailable(kamping-spdlog-adapter)
 
+FetchContent_Declare(
+  nlohmann_json
+  GIT_REPOSITORY https://github.com/nlohmann/json
+  GIT_TAG v3.12.0
+  GIT_SHALLOW ON
+  SYSTEM)
+
+FetchContent_MakeAvailable(nlohmann_json)
+
 set(SPDLOG_ACTIVE_LEVEL "SPDLOG_LEVEL_DEBUG" CACHE STRING "Value used for SPDLOG_ACTIVE_LEVEL")
 
 
@@ -97,12 +106,23 @@ FetchContent_MakeAvailable(
   parlaylib
 )
 
+
 message(STATUS "CMAKE_CXX_FLAGS after configuring deps:  ${CMAKE_CXX_FLAGS}")
+
+
+add_library(kamping_nlohmann_json_adapter INTERFACE)
+target_sources(
+  kamping_nlohmann_json_adapter
+  INTERFACE FILE_SET HEADERS BASE_DIRS include FILES
+            include/kamping/nlohmann_json_adapter/printer.hpp)
+target_link_libraries(kamping_nlohmann_json_adapter
+                      INTERFACE kamping::kamping nlohmann_json::nlohmann_json)
+add_library(kamping::nlohmann_json_adapter ALIAS kamping_nlohmann_json_adapter)
 
 
 add_library(base_target2 INTERFACE )
 target_link_libraries(base_target2 INTERFACE tlx)
-target_link_libraries(base_target2 INTERFACE KaGen::KaGen kamping::kamping CLI11::CLI11 kamping::spdlog-adapter kadis magic_enum::magic_enum parlay)
+target_link_libraries(base_target2 INTERFACE KaGen::KaGen kamping::kamping CLI11::CLI11 kamping::spdlog-adapter nlohmann_json::nlohmann_json kamping::nlohmann_json_adapter kadis magic_enum::magic_enum parlay)
 target_include_directories(base_target2 INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 if (KAMSTA_WARNINGS)

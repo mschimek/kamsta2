@@ -13,9 +13,11 @@
 #include <kamping/measurements/counter.hpp>
 #include <kamping/measurements/printer.hpp>
 #include <kamping/measurements/timer.hpp>
+#include <kamping/nlohmann_json_adapter/printer.hpp>
 #include <kamping/spdlog_adapter/logging.hpp>
 #include <kassert/kassert.hpp>
 #include <magic_enum/magic_enum.hpp>
+#include <nlohmann/json.hpp>
 
 #include "CLI_mpi.hpp"
 #include "kamsta/algorithms/base_mst_algorithms.hpp"
@@ -23,157 +25,14 @@
 #include "kamsta/algorithms/parameters.hpp"
 #include "kamsta/definitions.hpp"
 
+#include "benchmark_config.hpp"
+#include "serialization.hpp"
+
 #include <parlay/hash_table.h>
 
 namespace mst {
 
 namespace benchmark {
-
-enum class Graphtype { gnm, rgg2d, rgg3d, rhg, rmat, grid2d };
-enum class CheckLevel { no_checks, check_result };
-enum class Algorithm {
-  boruvka,
-  filter_boruvka,
-  boruvka_allreduce,
-  gather_kruskal
-};
-
-template <typename Enum> auto string_map() -> std::map<std::string, Enum> {
-  std::map<std::string, Enum> result;
-  auto entries = magic_enum::enum_entries<Enum>();
-  for (auto const &entry : entries) {
-    result.emplace(entry.second, entry.first);
-  }
-  return result;
-}
-
-template <typename Value>
-std::string get_first_key(std::map<std::string, Value> const &string_value_map,
-                          Value const &value) {
-  for (auto const &[cur_key, cur_value] : string_value_map) {
-    if (value == cur_value) {
-      return cur_key;
-    }
-  }
-  return "NOT_FOUND";
-}
-
-std::map<std::string, Algorithm> string_algorithm{
-    {"boruvka", Algorithm::boruvka},
-    {"filter-boruvka", Algorithm::filter_boruvka},
-    {"gather-kruskal", Algorithm::gather_kruskal}};
-
-std::map<std::string, CheckLevel> string_check_level{
-    {"no_checks", CheckLevel::no_checks},
-    {"check_result", CheckLevel::check_result}};
-
-std::map<std::string, spdlog::level::level_enum> string_spdlog_level{
-    {"trace", spdlog::level::trace}, {"debug", spdlog::level::debug},
-    {"info", spdlog::level::info},   {"warn", spdlog::level::warn},
-    {"error", spdlog::level::err},   {"critical", spdlog::level::critical},
-    {"off", spdlog::level::off}};
-
-int read_omp_num_threads() {
-  std::string const env_var = "OMP_NUM_THREADS";
-  char const *value = std::getenv(env_var.c_str());
-  int num_threads = 1;
-  if (value) {
-    try {
-      num_threads = std::stoi(value);
-    } catch (std::invalid_argument const &e) {
-      std::cerr << "Error: " << env_var << " is not a valid integer."
-                << std::endl;
-    } catch (std::out_of_range const &e) {
-      std::cerr << "Error: " << env_var << " is out of range for an integer."
-                << std::endl;
-    }
-  }
-  return num_threads;
-}
-
-struct Parameters {
-  // general setup parameter like input config, check level etc.
-  std::string kagen_option_string = "";
-  Graphtype graphtype = Graphtype::gnm;
-  std::size_t num_vertices = 1'000;
-  std::size_t num_edges = 10'000;
-  std::size_t num_iterations = 1;
-  std::size_t maximum_weight = 1u << 15;
-  std::size_t num_pe = 1;
-  std::size_t num_threads = 1;
-  std::size_t max_ranks_per_compute_node = 1;
-  std::string infile_directory = "";
-  std::string output_file = "stdcout";
-  std::string json_output_path = "";
-  CheckLevel check_level = CheckLevel::no_checks;
-  Algorithm algorithm = Algorithm::boruvka;
-  kamsta::AlgoParameters algo_params;
-
-  std::vector<std::pair<std::string, std::string>> config() const {
-    std::vector<std::pair<std::string, std::string>> config_vector;
-    if (kagen_option_string.empty()) {
-      config_vector.emplace_back("num_vertices", std::to_string(num_vertices));
-      config_vector.emplace_back("num_edges", std::to_string(num_edges));
-      // config_vector.emplace_back("graphtype", get_first_key(string_graphtype,
-      // graphtype));
-    } else {
-      kagen::PGeneratorConfig kagen_config;
-      kagen_config =
-          kagen::CreateConfigFromString(kagen_option_string, kagen_config);
-      if (kagen_config.generator == kagen::GeneratorType::FILE) {
-        // kagen option string has no information about number vertices/edges
-        // for graphs read from a file
-        config_vector.emplace_back("num_vertices",
-                                   std::to_string(num_vertices));
-        config_vector.emplace_back("num_edges", std::to_string(num_edges));
-      } else {
-        config_vector.emplace_back("num_vertices",
-                                   std::to_string(kagen_config.n));
-        config_vector.emplace_back("num_edges", std::to_string(kagen_config.m));
-      }
-
-      std::stringstream sstream;
-      sstream << kagen_config.generator;
-      config_vector.emplace_back("graphtype", sstream.str());
-    }
-    config_vector.emplace_back("num_iterations",
-                               std::to_string(num_iterations));
-    config_vector.emplace_back("num_pe", std::to_string(num_pe));
-    config_vector.emplace_back("num_threads", std::to_string(num_threads));
-    config_vector.emplace_back("max_ranks_per_compute_node",
-                               std::to_string(max_ranks_per_compute_node));
-    config_vector.emplace_back("kagen_option_string", kagen_option_string);
-    config_vector.emplace_back("check_level",
-                               magic_enum::enum_name(check_level));
-    config_vector.emplace_back("algorithm", magic_enum::enum_name(algorithm));
-    config_vector.emplace_back("max_weight", std::to_string(maximum_weight));
-
-    // algo parameters
-    config_vector.emplace_back(
-        "distributed_boruvka_vertex_threshold",
-        std::to_string(algo_params.distributed_boruvka_vertex_threshold));
-    config_vector.emplace_back(
-        "compression_level",
-        magic_enum::enum_name(algo_params.compression_level));
-    config_vector.emplace_back(
-        "local_reduction_level",
-        magic_enum::enum_name(algo_params.local_reduction_level));
-    config_vector.emplace_back(
-        "local_reduction_edge_threshold",
-        std::to_string(algo_params.local_reduction_edge_threshold));
-    config_vector.emplace_back(
-        "vertex_compaction_level",
-        magic_enum::enum_name(algo_params.vertex_compaction_level));
-    return config_vector;
-  }
-
-  friend std::ostream &operator<<(std::ostream &out, Parameters const &params) {
-    for (auto const &config_entry : params.config()) {
-      out << config_entry.first << "=" << config_entry.second << " ";
-    }
-    return out;
-  }
-};
 
 auto generate_graph(Parameters &params) {
   kamping::Communicator comm;
@@ -222,9 +81,8 @@ bool check_result(std::vector<kamsta::WEdge> const _mst_edges,
   auto const mst_weight_sum = comm_world().allreduce_single(
       send_buf(local_mst_weight), op(ops::plus<std::uint64_t>{}));
   if (expected_mst_weight_sum != mst_weight_sum) {
-    spdlog::get("gather")
-        ->error("actual weight: {}, expected weight {}", mst_weight_sum,
-                   expected_mst_weight_sum);
+    spdlog::get("gather")->error("actual weight: {}, expected weight {}",
+                                 mst_weight_sum, expected_mst_weight_sum);
     spdlog::get("gather")->critical("actual mst edges {}", _mst_edges);
   }
   comm_world().barrier();
@@ -267,6 +125,28 @@ inline void print_as_jsonlist_to_file(std::vector<std::string> objects,
   outstream << std::endl << "]" << std::endl;
 }
 
+struct Stats {
+  template <typename T> void set_config(T const &config) { config_ = config; }
+  void add_timer_output(nlohmann::ordered_json const &output) {
+    timer_output_.push_back(output);
+  }
+  void add_counter_output(nlohmann::ordered_json const &output) {
+    counter_output_.push_back(output);
+  }
+  void print(std::ostream &out) {
+    if (kamping::comm_world().is_root()) {
+      nlohmann::ordered_json json;
+      json["config"] = config_;
+      json["timer"] = timer_output_;
+      json["counter"] = counter_output_;
+      out << json.dump(2) << '\n';
+    }
+  }
+  nlohmann::ordered_json config_;
+  std::vector<nlohmann::ordered_json> timer_output_;
+  std::vector<nlohmann::ordered_json> counter_output_;
+};
+
 void run_experiments(Parameters const &params,
                      std::vector<kamsta::WEdge> const &edgelist) {
   using namespace kamping;
@@ -275,6 +155,8 @@ void run_experiments(Parameters const &params,
 
   std::vector<std::string> timer_output;
   std::vector<std::string> counter_output;
+  Stats stats;
+  stats.set_config(params);
   for (std::size_t i = 0; i < params.num_iterations; ++i) {
     auto edgelist_copy = edgelist;
     timer().clear();
@@ -300,20 +182,16 @@ void run_experiments(Parameters const &params,
 
     //  evaluate time measurements and other statistics
     {
-      auto config = params.config();
-      config.emplace(config.begin(), "iteration", std::to_string(i));
-      std::stringstream sstream_counter;
-      std::stringstream sstream_timer;
-      std::stringstream sstream_time_stamps;
-      kamping::measurements::SimpleJsonPrinter<std::int64_t> printer_counter(
-          sstream_counter, config);
-      kamping::measurements::SimpleJsonPrinter<double> printer_timer(
-          sstream_timer, config);
-
-      kamping::measurements::counter().aggregate_and_print(printer_counter);
-      kamping::measurements::timer().aggregate_and_print(printer_timer);
-      timer_output.push_back(sstream_timer.str());
-      counter_output.push_back(sstream_counter.str());
+      {
+        kamping::measurements::NLohmannJsonPrinter<double> printer;
+        kamping::measurements::timer().aggregate_and_print(printer);
+        stats.add_timer_output(printer.json());
+      }
+      {
+        kamping::measurements::NLohmannJsonPrinter<std::int64_t> printer;
+        kamping::measurements::counter().aggregate_and_print(printer);
+        stats.add_counter_output(printer.json());
+      }
     }
 
     if (params.check_level == benchmark::CheckLevel::check_result) {
@@ -332,8 +210,8 @@ void run_experiments(Parameters const &params,
     };
     std::string const output_path =
         remove_extension_if_present(params.json_output_path);
-    print_as_jsonlist_to_file(timer_output, output_path + "_timer.json");
-    print_as_jsonlist_to_file(counter_output, output_path + "_counter.json");
+    std::ofstream outstream(output_path + "_stats.json");
+    stats.print(outstream);
   }
 }
 void run_experiments(Parameters params) {
@@ -358,69 +236,10 @@ int main(int argc, char **argv) {
   backward::SignalHandling sh;
 
   kamping::Communicator comm;
-  auto spd_log_level = spdlog::level::info; // default level to log
 
-  mst::benchmark::Parameters params;
-  CLI::App app{"MST Benchmark"};
-  app.add_option("--kagen-option-string", params.kagen_option_string,
-                 "Options passed verbatim to KaGen.");
-  app.add_option("--kagen_option_string", params.kagen_option_string,
-                 "Options passed verbatim to KaGen.");
-  app.add_option("--algorithm", params.algorithm,
-                 "algorithm to use for mst computation")
-      ->transform(
-          CLI::CheckedTransformer(string_map<Algorithm>(), CLI::ignore_case));
-  app.add_option("--num-iterations", params.num_iterations,
-                 "number of iterations to execute");
-  app.add_option("--checks-level", params.check_level,
-                 "level of checks to perform")
-      ->transform(
-          CLI::CheckedTransformer(string_map<CheckLevel>(), CLI::ignore_case));
-  app.add_option("--log-level", spd_log_level, "level of logging")
-      ->transform(
-          CLI::CheckedTransformer(string_spdlog_level, CLI::ignore_case));
-  app.add_option("--compression-level", params.algo_params.compression_level,
-                 "level of compression to apply to the input before the actual "
-                 "algorithm starts.")
-      ->transform(CLI::CheckedTransformer(
-          string_map<kamsta::CompressionLevel>(), CLI::ignore_case));
-  app.add_option("--local-reduction-level",
-                 params.algo_params.local_reduction_level,
-                 "level of local reduction to apply to the input before the "
-                 "actual algorithm starts.")
-      ->transform(CLI::CheckedTransformer(
-          string_map<kamsta::LocalReductionLevel>(), CLI::ignore_case));
-  app.add_option("--local-reduction-edge-threshold",
-                 params.algo_params.local_reduction_edge_threshold,
-                 "Ratio of local to to total number of edges to apply local "
-                 "data reduction preprocessing");
-  app.add_option("--compactification-level",
-                 params.algo_params.vertex_compaction_level,
-                 "Compact vertices in first round.")
-      ->transform(CLI::CheckedTransformer(
-          string_map<kamsta::VertexCompactificationLevel>(), CLI::ignore_case));
-  app.add_option("--output-file", params.output_file, "path to output file");
-  app.add_option("--json-output-path", params.json_output_path,
-                 "path to json output");
-  app.add_option("--json_output_path", params.json_output_path,
-                 "path to json output");
-  app.add_option("--max-weight", params.maximum_weight,
-                 "maximum weight of an edge");
-  app.add_option("--max-ranks-per-compute-node",
-                 params.max_ranks_per_compute_node,
-                 "number of ranks residing on one compute node");
-  //app.add_option("--threads", params.num_threads,
-  //               "number of threads per mpi process. This number must match "
-  //               "the number of OpenMP threads specificed via OMP_NUM_THREADS");
-  app.add_option("--distributed-boruvka-vertex-threshold",
-                 params.algo_params.distributed_boruvka_vertex_threshold,
-                 "Threshold when to switch from distributed 'sparse' boruvka "
-                 "algorithm to a base case");
-
-  // parse arguments
-  CLI11_PARSE_MPI(app, argc, argv);
+  mst::benchmark::Parameters params = parse(argc, argv);
   // setup some parameters which cannot be inferred previously
-  spdlog::set_level(spd_log_level);
+  spdlog::set_level(params.spdlog_level);
   params.num_pe = comm.size();
   params.num_threads = read_omp_num_threads();
   omp_set_num_threads(static_cast<int>(params.num_threads));

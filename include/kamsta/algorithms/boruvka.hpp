@@ -197,7 +197,7 @@ boruvka_core(AlgoParameters const &algo_params,
                       base_case_mst_edge_ids2.end());
   timer().stop_and_append();
 
-  return std::move(mst_edge_ids);
+  return mst_edge_ids;
 }
 
 // inline std::vector<WEdge> boruvka_preprocessing(AlgoParameters const&
