@@ -34,7 +34,7 @@ message(STATUS "CMAKE_CXX_FLAGS before tlx: ${CMAKE_CXX_FLAGS}")
 set(_ORIGINAL_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
 FetchContent_Declare(tlx
   GIT_REPOSITORY  https://github.com/tlx/tlx.git
-  pdIT_TAG         cf83363
+  GIT_TAG         cf83363
   SYSTEM
 )
 FetchContent_MakeAvailable(tlx)
