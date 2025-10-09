@@ -144,7 +144,8 @@ boruvka_core(AlgoParameters const &algo_params,
                         fmt::runtime("in iteration: {} edges size: {}"),
                         boruvka_iteration, augmented_edges.size());
 
-    timer().synchronize_and_start("boruvka_iteration");
+    timer().synchronize_and_start("boruvka_iteration--" +
+                                  std::to_string(boruvka_iteration)); //quick hack to get distinguishable timer output
     bool continue_boruvka_computation = true;
     if (boruvka_iteration == 0) {
       timer().synchronize_and_start("graph_construction");
