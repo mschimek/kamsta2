@@ -63,11 +63,14 @@ private:
       ips4o::parallel::sort(graph_.edges().begin(), graph_.edges().end(), comp);
     }
     kamping::measurements::timer().stop_and_append();
+    kamping::measurements::timer().start("sort_edges_for_deduplication");
     parallel_for(0, comm_.thread_size(), [&](std::size_t thread_index) {
       auto const [edges_chunk, ranks_chunk] =
           create_task(thread_index, destination_ranks);
       compute_destination_ranks(edges_chunk, ranks_chunk);
     });
+    kamping::measurements::timer().stop_and_append();
+
     auto generate_msg = [&](std::size_t i) {
       VId const src = graph_.edges()[i].get_src();
       VId const local_id = graph_.get_local_id(src);
@@ -78,9 +81,13 @@ private:
     auto [buffer, counts, displs] =
         mpi::prepare_send_buf(graph_.edges().size(), generate_msg, destination,
                               comm_.thread_size(), comm_);
+
+    kamping::measurements::timer().synchronize_and_start("do_exchange");
     auto recv_buf = comm_.alltoallv(send_buf(buffer), send_counts(counts),
                                     send_displs(displs));
+    kamping::measurements::timer().stop_and_append();
 
+    kamping::measurements::timer().start("write_to_map");
     std::size_t const map_size =
         static_cast<std::size_t>(static_cast<double>(recv_buf.size()) * 1.1);
     growt::GlobalVIdMap<VId> map{map_size};
@@ -89,6 +96,7 @@ private:
       static_assert(sizeof(VId) >= 8);
       map.insert(elem.name + 1, elem.new_name);
     });
+    kamping::measurements::timer().stop_and_append();
     return map;
   }
   std::pair<std::span<EdgeType const>, std::span<PEID>>
