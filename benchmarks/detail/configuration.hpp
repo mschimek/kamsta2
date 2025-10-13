@@ -1,0 +1,32 @@
+#pragma once
+
+#include "kamsta/algorithms/parameters.hpp"
+#include <string>
+
+namespace mst::benchmark {
+enum class Graphtype { gnm, rgg2d, rgg3d, rhg, rmat, grid2d };
+enum class CheckLevel { no_checks, check_result };
+enum class Algorithm {
+  boruvka,
+  filter_boruvka,
+  boruvka_allreduce,
+  gather_kruskal
+};
+struct Parameters {
+  std::string kagen_option_string = "";
+  Graphtype graphtype = Graphtype::gnm;
+  std::size_t num_vertices = 1'000;
+  std::size_t num_edges = 10'000;
+  std::size_t num_iterations = 1;
+  std::size_t maximum_weight = 1u << 15;
+  std::size_t num_pe = 1;
+  std::size_t num_threads = 1;
+  std::size_t max_ranks_per_compute_node = 1;
+  std::string output_file = "stdcout";
+  std::string json_output_path = "";
+  spdlog::level::level_enum spdlog_level = spdlog::level::level_enum::critical;
+  CheckLevel check_level = CheckLevel::no_checks;
+  Algorithm algorithm = Algorithm::boruvka;
+  kamsta::AlgoParameters algo_params;
+};
+} // namespace mst::benchmark

@@ -1,0 +1,30 @@
+#include "detail/result_verification.hpp"
+
+#include "kamsta/algorithms/base_mst_algorithms.hpp"
+
+#include <kamping/collectives/allreduce.hpp>
+#include <kamping/collectives/barrier.hpp>
+#include <kamping/communicator.hpp>
+#include <kamping/spdlog_adapter/logging.hpp>
+
+bool mst::benchmark::check_result(
+    std::vector<kamsta::WEdge> const mst_edges,
+    std::vector<kamsta::WEdge> const &input_edges) {
+  using namespace kamping;
+  auto const expected_mst_edges =
+      kamsta::gather_mst(std::span<kamsta::WEdge const>{input_edges});
+  auto const expected_local_mst_weight =
+      kamsta::accumulate_edge_weights(expected_mst_edges);
+  auto const local_mst_weight = kamsta::accumulate_edge_weights(mst_edges);
+  auto const expected_mst_weight_sum = comm_world().allreduce_single(
+      send_buf(expected_local_mst_weight), op(ops::plus<std::uint64_t>{}));
+  auto const mst_weight_sum = comm_world().allreduce_single(
+      send_buf(local_mst_weight), op(ops::plus<std::uint64_t>{}));
+  if (expected_mst_weight_sum != mst_weight_sum) {
+    spdlog::get("gather")->error("actual weight: {}, expected weight {}",
+                                 mst_weight_sum, expected_mst_weight_sum);
+    spdlog::get("gather")->critical("actual mst edges {}", mst_edges);
+  }
+  comm_world().barrier();
+  return expected_mst_weight_sum == mst_weight_sum;
+}

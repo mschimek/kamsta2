@@ -115,6 +115,7 @@ inline Parameters parse(int argc, char **argv) {
 
   // parse arguments
   CLI11_PARSE_MPI(app, argc, argv);
+  params.num_threads = read_omp_num_threads();
   return params;
 }
 } // namespace mst::benchmark

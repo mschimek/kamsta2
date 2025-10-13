@@ -1,7 +1,7 @@
 add_executable(mst_benchmark)
 target_sources(mst_benchmark
  PRIVATE
- mst2.cpp
+ mst.cpp
  detail/algorithm_boruvka.cpp
  detail/algorithm_boruvka_allreduce.cpp
  detail/algorithm_gather_kruskal.cpp
