@@ -36,7 +36,28 @@ configure_file(build_config.hpp.in build_config.hpp @ONLY)
 
 
 
-add_executable(mst_benchmark2 mst2.cpp)
+add_executable(mst_benchmark2)
+target_sources(mst_benchmark2
+ PRIVATE
+ mst2.cpp
+ detail/algorithm_boruvka.cpp
+ detail/algorithm_boruvka_allreduce.cpp
+ detail/algorithm_gather_kruskal.cpp
+ detail/algorithm_factory.cpp
+ detail/graph_generation.cpp
+ detail/result_verification.cpp
+PRIVATE FILE_SET
+          HEADERS
+          BASE_DIRS
+          ${CMAKE_CURRENT_SOURCE_DIR}
+          ${CMAKE_CURRENT_BINARY_DIR}
+          FILES
+          detail/algorithm.hpp
+          detail/algorithm_factory.hpp
+          detail/graph_generation.hpp
+          detail/result_verification.hpp
+)
+
 target_link_libraries(mst_benchmark2 PRIVATE base_target2 timer kadis Backward::Interface KaGen::KaGen)
 target_compile_features(mst_benchmark2 PRIVATE cxx_std_20)
 

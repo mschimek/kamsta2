@@ -2,6 +2,7 @@
 
 #include <ips4o/ips4o.hpp>
 #include <kamping/collectives/allreduce.hpp>
+#include <kamping/collectives/allgather.hpp>
 #include <kamping/collectives/exscan.hpp>
 
 #include "kamsta/algorithms/boruvka_substeps/component_root_computation.hpp"

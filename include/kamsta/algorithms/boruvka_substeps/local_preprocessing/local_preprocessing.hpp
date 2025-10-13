@@ -21,7 +21,7 @@ struct EdgeStats {
   std::uint64_t total_num_edges;
 };
 
-EdgeStats compute_edge_stats(std::uint64_t num_edges,
+inline EdgeStats compute_edge_stats(std::uint64_t num_edges,
                              std::uint64_t num_surely_local_edges) {
   using namespace kamping;
   EdgeStats stats;

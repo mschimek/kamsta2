@@ -1,4 +1,3 @@
-#include "kagen/context.h"
 #include <map>
 #include <string>
 
@@ -7,11 +6,8 @@
 #include <CLI/Formatter.hpp>
 #include <backward.hpp>
 #include <kamping/collectives/allreduce.hpp>
-#include <kamping/collectives/alltoall.hpp>
-#include <kamping/collectives/reduce.hpp>
 #include <kamping/communicator.hpp>
 #include <kamping/measurements/counter.hpp>
-#include <kamping/measurements/printer.hpp>
 #include <kamping/measurements/timer.hpp>
 #include <kamping/nlohmann_json_adapter/printer.hpp>
 #include <kamping/spdlog_adapter/logging.hpp>
@@ -21,108 +17,33 @@
 
 #include "CLI_mpi.hpp"
 #include "kamsta/algorithms/base_mst_algorithms.hpp"
-#include "kamsta/algorithms/boruvka.hpp"
 #include "kamsta/algorithms/parameters.hpp"
 #include "kamsta/definitions.hpp"
 
+#include "detail/algorithm_factory.hpp"
+#include "detail/graph_generation.hpp"
+#include "detail/result_verification.hpp"
+
 #include "benchmark_config.hpp"
 #include "serialization.hpp"
-
-#include <parlay/hash_table.h>
 
 namespace mst {
 
 namespace benchmark {
 
-auto generate_graph(Parameters &params) {
-  kamping::Communicator comm;
-  kagen::KaGen gen(comm.mpi_communicator());
-  gen.UseEdgeListRepresentation();
-  gen.EnableBasicStatistics();
-  kagen::Graph graph;
 
-  // transform the edges in the requested edge representation, i.e. list of
-  // (src, dst, weight)
-  auto postprocess_kagen_graphs = [&](auto &&g) {
-    params.num_edges = g.NumberOfGlobalEdges();
-    params.num_vertices = g.NumberOfGlobalVertices();
-    std::vector<kamsta::WEdge> wedges;
-    wedges.reserve(g.NumberOfLocalEdges());
-    for (std::size_t i = 0; i < g.NumberOfLocalEdges(); ++i) {
-      wedges.emplace_back(g.edges[i].first, g.edges[i].second,
-                          g.edge_weights[i]);
-    }
-    return wedges;
-  };
-
-  if (!params.kagen_option_string.empty()) {
-    gen.ConfigureEdgeWeightGeneration(
-        kagen::EdgeWeightGeneratorType::UNIFORM_RANDOM, 1u,
-        static_cast<kagen::SInt>(
-            params.maximum_weight)); // use this setting as default if not
-                                     // specified otherwise in the option string
-    graph = gen.GenerateFromOptionString(params.kagen_option_string);
-    return postprocess_kagen_graphs(std::move(graph));
-  } else {
-    return std::vector<kamsta::WEdge>{};
-  }
-}
-
-bool check_result(std::vector<kamsta::WEdge> const _mst_edges,
-                  std::vector<kamsta::WEdge> const &input_edges) {
-  using namespace kamping;
-  auto const expected_mst_edges =
-      kamsta::gather_mst(std::span<kamsta::WEdge const>{input_edges});
-  auto const expected_local_mst_weight =
-      kamsta::accumulate_edge_weights(expected_mst_edges);
-  auto const local_mst_weight = kamsta::accumulate_edge_weights(_mst_edges);
-  auto const expected_mst_weight_sum = comm_world().allreduce_single(
-      send_buf(expected_local_mst_weight), op(ops::plus<std::uint64_t>{}));
-  auto const mst_weight_sum = comm_world().allreduce_single(
-      send_buf(local_mst_weight), op(ops::plus<std::uint64_t>{}));
-  if (expected_mst_weight_sum != mst_weight_sum) {
-    spdlog::get("gather")->error("actual weight: {}, expected weight {}",
-                                 mst_weight_sum, expected_mst_weight_sum);
-    spdlog::get("gather")->critical("actual mst edges {}", _mst_edges);
-  }
-  comm_world().barrier();
-  return expected_mst_weight_sum == mst_weight_sum;
-}
 
 std::vector<kamsta::WEdge>
 run_algorithm(Parameters const &params, std::vector<kamsta::WEdge> &&edgelist) {
-  kamsta::AlgoParameters algo_params = params.algo_params;
-  // following parameters are not really (?) algo parameters, think about where
-  // to place them
-  algo_params.num_threads = params.num_threads;
-  algo_params.max_ranks_per_compute_node = params.max_ranks_per_compute_node;
-  switch (params.algorithm) {
-  case Algorithm::gather_kruskal: {
-    return kamsta::gather_mst(std::span<kamsta::WEdge const>{edgelist});
-  }
-  case Algorithm::boruvka: {
-    return kamsta::boruvka(algo_params, std::move(edgelist));
-  }
-  case Algorithm::filter_boruvka: {
-  }
-  case Algorithm::boruvka_allreduce: {
-    return kamsta::dense_boruvka_allreduce(algo_params, std::move(edgelist));
-  }
-  }
-  return std::vector<kamsta::WEdge>{};
-}
-
-inline void print_as_jsonlist_to_file(std::vector<std::string> objects,
-                                      std::string filename) {
-  std::ofstream outstream(filename);
-  outstream << "[" << std::endl;
-  for (std::size_t i = 0; i < objects.size(); ++i) {
-    if (i > 0) {
-      outstream << "," << std::endl;
-    }
-    outstream << objects[i];
-  }
-  outstream << std::endl << "]" << std::endl;
+  using namespace kamping::measurements;
+  auto algo = get_algorithm(params);
+  timer().synchronize_and_start("process_input");
+  algo->process_input(std::move(edgelist));
+  timer().stop_and_append();
+  timer().synchronize_and_start("overall_algorithm");
+  algo->run();
+  timer().stop_and_append();
+  return std::move(algo->get_mst_edges());
 }
 
 struct Stats {
@@ -153,17 +74,13 @@ void run_experiments(Parameters const &params,
   using namespace kamping::measurements;
   auto const &comm = kamping::comm_world();
 
-  std::vector<std::string> timer_output;
-  std::vector<std::string> counter_output;
   Stats stats;
   stats.set_config(params);
   for (std::size_t i = 0; i < params.num_iterations; ++i) {
     auto edgelist_copy = edgelist;
     timer().clear();
     counter().clear();
-    timer().synchronize_and_start("overall_algorithm");
     auto const mst_edges = run_algorithm(params, std::move(edgelist_copy));
-    timer().stop_and_append();
     auto const mst_weight = kamsta::accumulate_edge_weights(mst_edges);
     auto const total_weight =
         comm.allreduce_single(send_buf(mst_weight), op(ops::plus<>{}));
@@ -242,6 +159,10 @@ int main(int argc, char **argv) {
   spdlog::set_level(params.spdlog_level);
   params.num_pe = comm.size();
   params.num_threads = read_omp_num_threads();
+  // todo somewhat redundant information, try to find better place for them
+  params.algo_params.num_threads = params.num_threads;
+  params.algo_params.max_ranks_per_compute_node =
+      params.max_ranks_per_compute_node;
   omp_set_num_threads(static_cast<int>(params.num_threads));
   run_experiments(params);
 }

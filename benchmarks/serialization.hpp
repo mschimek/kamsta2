@@ -3,7 +3,7 @@
 #include <nlohmann/detail/macro_scope.hpp>
 #include <nlohmann/json.hpp>
 
-#include "benchmark_config.hpp"
+#include "detail/configuration.hpp"
 #include "kamsta/algorithms/parameters.hpp"
 
 namespace kamsta {

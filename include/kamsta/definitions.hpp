@@ -7,7 +7,6 @@
 #include <utility>
 #include <vector>
 
-#include <kagen/kagen.h>
 #include <spdlog/fmt/fmt.h>
 #include <spdlog/fmt/ostr.h>
 

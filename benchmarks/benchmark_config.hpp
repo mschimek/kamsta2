@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CLI_mpi.hpp"
+#include "detail/configuration.hpp"
 #include "kamsta/algorithms/parameters.hpp"
 #include <CLI/App.hpp>
 #include <context.h>
@@ -10,15 +11,6 @@
 #include <string>
 
 namespace mst::benchmark {
-
-enum class Graphtype { gnm, rgg2d, rgg3d, rhg, rmat, grid2d };
-enum class CheckLevel { no_checks, check_result };
-enum class Algorithm {
-  boruvka,
-  filter_boruvka,
-  boruvka_allreduce,
-  gather_kruskal
-};
 
 template <typename Enum> auto string_map() -> std::map<std::string, Enum> {
   std::map<std::string, Enum> result;
@@ -62,23 +54,6 @@ inline int read_omp_num_threads() {
   return num_threads;
 }
 
-struct Parameters {
-  std::string kagen_option_string = "";
-  Graphtype graphtype = Graphtype::gnm;
-  std::size_t num_vertices = 1'000;
-  std::size_t num_edges = 10'000;
-  std::size_t num_iterations = 1;
-  std::size_t maximum_weight = 1u << 15;
-  std::size_t num_pe = 1;
-  std::size_t num_threads = 1;
-  std::size_t max_ranks_per_compute_node = 1;
-  std::string output_file = "stdcout";
-  std::string json_output_path = "";
-  spdlog::level::level_enum spdlog_level = spdlog::level::level_enum::critical;
-  CheckLevel check_level = CheckLevel::no_checks;
-  Algorithm algorithm = Algorithm::boruvka;
-  kamsta::AlgoParameters algo_params;
-};
 inline Parameters parse(int argc, char **argv) {
   mst::benchmark::Parameters params;
   CLI::App app{"MST Benchmark"};
