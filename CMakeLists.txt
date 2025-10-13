@@ -106,9 +106,7 @@ FetchContent_MakeAvailable(
   parlaylib
 )
 
-
 message(STATUS "CMAKE_CXX_FLAGS after configuring deps:  ${CMAKE_CXX_FLAGS}")
-
 
 add_library(kamping_nlohmann_json_adapter INTERFACE)
 target_sources(
@@ -120,19 +118,17 @@ target_link_libraries(kamping_nlohmann_json_adapter
 add_library(kamping::nlohmann_json_adapter ALIAS kamping_nlohmann_json_adapter)
 
 
-add_library(base_target2 INTERFACE )
-target_link_libraries(base_target2 INTERFACE tlx)
-target_link_libraries(base_target2 INTERFACE KaGen::KaGen kamping::kamping CLI11::CLI11 kamping::spdlog-adapter nlohmann_json::nlohmann_json kamping::nlohmann_json_adapter kadis magic_enum::magic_enum parlay)
-target_include_directories(base_target2 INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+add_library(base_target INTERFACE )
+target_link_libraries(base_target INTERFACE tlx)
+target_link_libraries(base_target INTERFACE KaGen::KaGen kamping::kamping CLI11::CLI11 kamping::spdlog-adapter nlohmann_json::nlohmann_json kamping::nlohmann_json_adapter kadis magic_enum::magic_enum parlay)
+target_include_directories(base_target INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 if (KAMSTA_WARNINGS)
  message(STATUS "Applying custom warnings: ${KAMSTA_WARNINGS}")
  separate_arguments(KAMSTA_WARNINGS)
- target_compile_options(base_target2 INTERFACE ${KAMSTA_WARNINGS})
+ target_compile_options(base_target INTERFACE ${KAMSTA_WARNINGS})
 endif()
 
-set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-set(CMAKE_BUILD_TYPE RELEASE)
 set(RQUICK_WITHOUT_OPENMP ON)
 
 set(MPI_DETERMINE_LIBRARY_VERSION TRUE)
@@ -142,61 +138,25 @@ find_package(TBB REQUIRED)
 find_package(OpenMP REQUIRED)
 find_package(Threads REQUIRED)
 
-#add_subdirectory(external/graphs EXCLUDE_FROM_ALL)
-#add_subdirectory(external/parlay EXCLUDE_FROM_ALL)
 
 add_subdirectory(external2/growt/growt EXCLUDE_FROM_ALL)
 add_library(growt INTERFACE)
 target_include_directories(growt SYSTEM INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/external2/growt>)
 target_include_directories(growt SYSTEM INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/external2/growt/growt>)
 
-add_library(base_target INTERFACE)
 
 target_compile_definitions(kadis PRIVATE RQUICK_WITHOUT_OPENMP)
 
-target_link_libraries(base_target2 INTERFACE growt)
-target_link_libraries(base_target2 INTERFACE ips4o)
- target_compile_options(base_target2 INTERFACE ${KAMSTA_WARNINGS})
+target_link_libraries(base_target INTERFACE growt)
+target_link_libraries(base_target INTERFACE ips4o)
+ target_compile_options(base_target INTERFACE ${KAMSTA_WARNINGS})
 
 if (SPDLOG_ACTIVE_LEVEL)
- target_compile_definitions(base_target2 INTERFACE SPDLOG_ACTIVE_LEVEL=${SPDLOG_ACTIVE_LEVEL})
+ target_compile_definitions(base_target INTERFACE SPDLOG_ACTIVE_LEVEL=${SPDLOG_ACTIVE_LEVEL})
  message(STATUS "SPDLOG_ACTIVE_LEVEL set to ${SPDLOG_ACTIVE_LEVEL}")
 else()
   message(WARNING "SPDLOG_ACTIVE_LEVEL is empty; SPDLOG_ACTIVE_LEVEL will not be defined")
 endif()
-
-target_compile_options(base_target INTERFACE ${WARNING_FLAGS} -DPARLAY_OPENMP -O3 -march=native -mcx16 -Wno-psabi)
-target_compile_definitions(base_target INTERFACE NDEBUG USE_ASSERTIONS)
-target_compile_features(base_target INTERFACE cxx_std_20)
-
-target_link_libraries(base_target INTERFACE MPI::MPI_CXX TBB::tbb OpenMP::OpenMP_CXX parlay)
-#target_link_libraries_system(base_target INTERFACE parlay)
-#target_link_libraries_system(base_target INTERFACE kadis)
-
-#OPTION(USE_THREAD_SANITIZER "Compile with Thread Sanitizer enabled" OFF)
-#if (USE_THREAD_SANITIZER)
-#  target_compile_options(base_target INTERFACE -fsanitize=thread -g -fno-omit-frame-pointer)
-#  target_link_options(base_target INTERFACE -fsanitize=thread)
-#endif()
-#OPTION(USE_ADDRESS_SANITIZER "Compile with ADDRESS Sanitizer enabled" OFF)
-#if (USE_ADDRESS_SANITIZER)
-#  message("USE_ADDRESS_SANITIZER: " ${USE_ADDRESS_SANITIZER})
-#  target_compile_options(base_target INTERFACE -fsanitize=address -g -fno-omit-frame-pointer)
-#  target_link_options(base_target INTERFACE -fsanitize=address)
-#endif()
-
-
-
-
-target_link_libraries(base_target INTERFACE tlx atomic)
-target_link_libraries(base_target INTERFACE growt)
-target_include_directories(base_target SYSTEM INTERFACE
-  ${CMAKE_CURRENT_SOURCE_DIR}/external/)
-target_include_directories(base_target INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-
-
-add_library(timer ${CMAKE_CURRENT_SOURCE_DIR}/include/util/timer.cpp)
-target_link_libraries(timer PRIVATE base_target)
 
 add_subdirectory(benchmarks)
 
