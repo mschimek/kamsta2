@@ -1,6 +1,7 @@
 #pragma once
 
 #include "kamsta/definitions.hpp"
+#include "kamsta/utils/indexed_data.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
 
 #include <kamping/collectives/alltoall.hpp>
@@ -148,6 +149,19 @@ public:
     };
 
     return do_reply();
+  }
+
+  /// @brief Returns (index, data[index]) pairs for a range of requested
+  /// (global) indices.
+  template <typename IndexType>
+  default_init_vector<IndexValue<IndexType>>
+  get_values(std::span<IndexType const> global_indices) const {
+    using namespace kamping;
+    auto get_index = [](IndexType const &i) { return i; };
+    auto construct_reply = [](IndexType const &i, T const &value) {
+      return IndexValue<T>{i, value};
+    };
+    return get_values(global_indices, get_index, construct_reply);
   }
 
   auto &get_local_array() { return data_; }

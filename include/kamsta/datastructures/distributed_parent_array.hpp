@@ -1,5 +1,6 @@
 #pragma once
 
+#include "kamsta/utils/indexed_data.hpp"
 #include "kamsta/utils/mpi/grid_communicators.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
 
