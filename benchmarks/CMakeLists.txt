@@ -23,7 +23,7 @@ target_sources(
 
 target_link_libraries(
   mst_benchmark PRIVATE base_target kadis Backward::Interface KaGen::KaGen
-                        filter_boruvka)
+                        boruvka_algorithms)
 target_compile_features(mst_benchmark PRIVATE cxx_std_23)
 
 target_compile_options(

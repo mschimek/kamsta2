@@ -4,6 +4,7 @@
 
 #include <ips4o/ips4o.hpp>
 #include <kamping/collectives/allreduce.hpp>
+#include <kamping/collectives/barrier.hpp>
 #include <kamping/communicator.hpp>
 #include <kassert/kassert.hpp>
 
