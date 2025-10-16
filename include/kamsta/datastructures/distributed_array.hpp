@@ -1,7 +1,6 @@
 #pragma once
 
 #include "kamsta/definitions.hpp"
-#include "kamsta/utils/indexed_data.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
 
 #include <kamping/collectives/alltoall.hpp>
