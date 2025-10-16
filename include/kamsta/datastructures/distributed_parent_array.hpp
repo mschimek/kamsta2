@@ -17,11 +17,10 @@ class ParentArray {
 public:
   ParentArray(Communicator const &comm, std::size_t n);
   ~ParentArray();
-  ParentArray(ParentArray&&) noexcept;
-  ParentArray& operator=(ParentArray&&) noexcept;
+  ParentArray(ParentArray &&) noexcept;
+  ParentArray &operator=(ParentArray &&) noexcept;
 
-  default_init_vector<IndexedVId>
-  get_parents(std::span<VId const> vertices);
+  default_init_vector<IndexedVId> get_parents(std::span<VId const> vertices);
   void update(std::span<IndexedVId const> new_parents);
   void shortcut();
 
