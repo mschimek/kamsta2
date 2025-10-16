@@ -1,6 +1,7 @@
 #pragma once
 
 #include <kamping/communicator.hpp>
+#include <kamping/collectives/exscan.hpp>
 
 #include "kamsta/definitions.hpp"
 #include "kamsta/utils/parallelism.hpp"

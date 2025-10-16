@@ -131,6 +131,10 @@ ParentArray::ParentArray(Communicator const &comm, std::size_t n)
           n, [&](std::size_t i, std::size_t begin) { return i + begin; },
           comm_->global_comm())} {}
 
+ParentArray::~ParentArray() = default;
+ParentArray::ParentArray(ParentArray &&) noexcept = default;
+ParentArray &ParentArray::operator=(ParentArray &&) noexcept = default;
+
 default_init_vector<IndexValue<VId>>
 ParentArray::get_parents(std::span<VId const> vertices) {
   return parents_->get_values(vertices);
