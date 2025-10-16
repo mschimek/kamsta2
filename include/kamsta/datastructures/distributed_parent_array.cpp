@@ -1,0 +1,146 @@
+#include <parlay/primitives.h>
+
+#include "kamsta/datastructures/distributed_array.hpp"
+#include "kamsta/datastructures/distributed_parent_array.hpp"
+#include "kamsta/utils/parallelism.hpp"
+
+#include <kamping/collectives/allreduce.hpp>
+
+#include <cstddef>
+#include <ranges>
+#include <span>
+
+namespace kamsta {
+namespace {
+template <typename T> T set_MSB(T t) {
+  static_assert(std::is_integral_v<T>);
+  static_assert(std::is_unsigned_v<T>);
+  constexpr T zero = 0u;
+  constexpr T ones = ~zero;
+  constexpr T all_ones_but_MSB = ones >> 1;
+  constexpr T only_MSB_set = ~all_ones_but_MSB;
+  return t | only_MSB_set;
+}
+
+template <typename T> T reset_MSB(T t) {
+  static_assert(std::is_integral_v<T>);
+  static_assert(std::is_unsigned_v<T>);
+  constexpr T zero = 0u;
+  constexpr T ones = ~zero;
+  constexpr T all_ones_but_MSB = ones >> 1;
+  return t & all_ones_but_MSB;
+}
+
+template <typename T> bool is_MSB_set(T t) {
+  static_assert(std::is_integral_v<T>);
+  static_assert(std::is_unsigned_v<T>);
+  constexpr T zero = 0u;
+  constexpr T ones = ~zero;
+  constexpr T all_ones_but_MSB = ones >> 1;
+  constexpr T only_MSB_set = ~all_ones_but_MSB;
+  return (t & only_MSB_set) != static_cast<T>(0);
+}
+
+void mark_as_root(VId &v) { v = set_MSB(v); }
+bool is_root(VId const &v) { return is_MSB_set(v); }
+void reset_mark(VId &v) { v = reset_MSB(v); }
+
+struct VertexParent {
+  VId vertex;
+  VId parent;
+};
+
+auto generate_requests(DistributedArray<VId, mpi::MultithreadComm> &array) {
+  auto const &local_array = array.get_local_array();
+  auto is_not_root =
+      parlay::delayed_tabulate(local_array.size(), [&](std::size_t i) {
+        return !is_root(local_array[i]);
+      });
+  auto non_roots = pack_index(is_not_root);
+  default_init_vector<VertexParent> requests(non_roots.size());
+  parallel_for(0ull, non_roots.size(), [&](std::size_t i) {
+    requests[i].vertex = static_cast<VId>(non_roots[i] + array.begin());
+    requests[i].parent = local_array[non_roots[i]];
+    reset_mark(requests[i].parent);
+  });
+  return requests;
+}
+
+void mark_roots(DistributedArray<VId, mpi::MultithreadComm> &array) {
+  auto &local_array = array.get_local_array();
+  parallel_for(0ull, local_array.size(), [&](std::size_t i) {
+    if (local_array[i] == i + array.begin()) {
+      mark_as_root(local_array[i]);
+    }
+  });
+}
+
+void reset_root_marks(DistributedArray<VId, mpi::MultithreadComm> &array) {
+  auto &local_array = array.get_local_array();
+  parallel_for(0ull, local_array.size(),
+               [&](std::size_t i) { reset_mark(local_array[i]); });
+}
+
+std::span<VertexParent> update_requests(std::span<VertexParent> prev_requests,
+                                        std::span<VertexParent> replies) {
+  auto unfinished_requests = parlay::filter(
+      replies, [&](VertexParent const &req) { return !is_root(req.parent); });
+  parallel_for(0, unfinished_requests.size(), [&](std::size_t i) {
+    prev_requests[i] = unfinished_requests[i];
+  });
+  return prev_requests.subspan(0, unfinished_requests.size());
+}
+
+std::span<VertexParent> jump(DistributedArray<VId, mpi::MultithreadComm> &array,
+                             std::span<VertexParent> requests) {
+  auto extract_parent = [](VertexParent const &req) { return req.parent; };
+  auto construct_reply = [](VertexParent const &req, const VId &value) {
+    VertexParent reply;
+    reply.vertex = req.vertex;
+    reply.parent = value;
+    return reply;
+  };
+  auto replies = array.get_values(requests | std::ranges::views::as_const,
+                                  extract_parent, construct_reply);
+  // update parent with grandparent in distributed array
+  parallel_for(0, replies.size(), [&](std::size_t i) {
+    auto const &[vertex, grandparent] = replies[i];
+    array.get_local_value(vertex) = grandparent;
+  });
+  return update_requests(requests, replies);
+}
+
+void pointer_jumping(DistributedArray<VId, mpi::MultithreadComm> &array,
+                     mpi::MultithreadComm const &comm) {
+  using namespace kamping;
+  mark_roots(array);
+  auto requests = generate_requests(array);
+  std::span<VertexParent> requests_view = requests;
+  do {
+    requests_view = jump(array, requests_view);
+  } while (comm.allreduce_single(send_buf(requests_view.size()),
+                                 kamping::op(kamping::ops::max<>())) > 0ull);
+  reset_root_marks(array);
+}
+} // namespace
+
+ParentArray::ParentArray(Communicator const &comm, std::size_t n)
+    : comm_{&comm},
+      parents_{std::make_unique<
+          DistributedArray<VId, typename Communicator::GlobalCommunicator>>(
+          n, [&](std::size_t i, std::size_t begin) { return i + begin; },
+          comm_->global_comm())} {}
+
+default_init_vector<IndexValue<VId>>
+ParentArray::get_parents(std::span<VId const> vertices) {
+  return parents_->get_values(vertices);
+}
+void ParentArray::update(std::span<IndexedVId const> new_parents) {
+  return parents_->set_values(new_parents);
+}
+void ParentArray::shortcut() {
+  KASSERT(parents_->global_size() < (std::numeric_limits<VId>::max() >> 2),
+          "Bit twiddling ...");
+  pointer_jumping(*parents_, comm_->global_comm());
+}
+} // namespace kamsta

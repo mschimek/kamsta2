@@ -38,6 +38,12 @@ public:
   void run() override;
 };
 
+class FilterBoruvka : public KamstaAlgorithm {
+public:
+  using KamstaAlgorithm::KamstaAlgorithm;
+  void run() override;
+};
+
 class BoruvkaAllreduce : public KamstaAlgorithm {
 public:
   using KamstaAlgorithm::KamstaAlgorithm;

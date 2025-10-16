@@ -1,0 +1,178 @@
+#pragma once
+
+#include "kamsta/definitions.hpp"
+#include "kamsta/utils/indexed_data.hpp"
+#include "kamsta/utils/mpi_utils.hpp"
+
+#include <kamping/collectives/alltoall.hpp>
+#include <kamping/communicator.hpp>
+
+#include <kassert/kassert.hpp>
+
+#include <span>
+namespace kamsta {
+class SenderMixin {
+public:
+  void set_sender(std::size_t sender) { sender_ = sender; }
+  std::size_t get_sender() const { return sender_; }
+
+protected:
+  std::size_t sender_{0};
+};
+
+template <typename T> class Envelope : public SenderMixin {
+public:
+  Envelope() = default;
+  template <typename... Args>
+  Envelope(Args &&...args) : payload(std::forward<Args>(args)...) {}
+  T payload;
+};
+
+template <typename T, typename Communicator> class DistributedArray {
+public:
+  /**
+   * @brief Distributes `n` elements as evenly as possible across all MPI
+   * processes.
+   *
+   * The distribution strategy aims for optimal load balance by ensuring that
+   * the number of elements assigned to any two processes differs by at most
+   * one.
+   *
+   * This is achieved by calculating a base slice size (`n / num_processes`) and
+   * a remainder (`n % num_processes`). The first `remainder` processes are
+   * assigned one extra element each (`base_slice_size + 1`), while the
+   * remaining processes are assigned the base slice size.
+   *
+   * @par Example Distribution:
+   * For n = 14 elements and p = 4 processes:
+   * - Base slice size = 3, Remainder = 2.
+   * - Process 0 gets 4 elements (indices 0-3).
+   * - Process 1 gets 4 elements (indices 4-7).
+   * - Process 2 gets 3 elements (indices 8-10).
+   * - Process 3 gets 3 elements (indices 11-13).
+   */
+  DistributedArray(std::size_t n, Communicator const &comm)
+      : comm_{&comm}, n_{n}, remainder_{n_ % comm_->size()},
+        small_slice_size_{n_ / comm_->size()} {
+    begin_ = (comm_->rank() * small_slice_size_) +
+             std::min(comm_->rank(), remainder_);
+    end_ = begin_ + small_slice_size_ +
+           static_cast<std::size_t>(comm_->rank() < remainder_);
+    data_.resize(end_ - begin_);
+  }
+
+  template <typename Init>
+  DistributedArray(std::size_t n, Init &&init, Communicator const &comm)
+      : DistributedArray(n, comm) {
+    parallel_init(data_, [&](std::size_t i) { return init(i, begin_); });
+  }
+
+  std::size_t get_rank(std::size_t i) const {
+    KASSERT(i < n_ && "global index out of range");
+    std::size_t const bigger_slice_size = (small_slice_size_ + 1);
+    std::size_t const bigger_slice_range = bigger_slice_size * remainder_;
+    bool const in_bigger_slice_range = i < bigger_slice_range;
+    if (in_bigger_slice_range)
+      return i / (bigger_slice_size);
+    i -= bigger_slice_range;
+    return (i / small_slice_size_) + remainder_;
+  }
+
+  T &get_local_value(std::size_t global_index) {
+    return data_[get_local_index(global_index)];
+  }
+  const T &get_local_value(std::size_t global_index) const {
+    return data_[get_local_index(global_index)];
+  }
+
+  // Precondition: This function assumes that the indices in the (index, value)
+  // pairs it receives are unique. Otherwise data races might occur.
+  template <typename Container> void set_values(Container const &index_values) {
+    using namespace kamping;
+    auto destination = [&](const std::size_t i) {
+      auto const &[index, value] = index_values[i];
+      std::size_t const dest_rank = get_rank(index);
+      if (dest_rank == comm_->rank()) {
+        get_local_value(index) = value;
+        return mpi::NO_TARGET_RANK;
+      }
+      return static_cast<int>(dest_rank);
+    };
+    auto generate = [&](std::size_t i) { return index_values[i]; };
+    auto [sbuf, scounts, sdispls] =
+        mpi::prepare_send_buf(index_values.size(), generate, destination,
+                              comm_->thread_size(), *comm_);
+    auto rbuf = comm_->alltoallv(send_buf(sbuf), send_counts(scounts),
+                                 send_displs(sdispls));
+    parallel_for(0, rbuf.size(), [&](std::size_t i) {
+      auto const &[index, value] = rbuf[i];
+      get_local_value(index) = value;
+    });
+  }
+
+  /// @brief Returns (index, data[index]) pairs for a range of requested
+  /// (global) indices.
+  template <typename Request, typename GetIndex, typename ConstructReply>
+  auto get_values(std::span<Request const> requests, GetIndex &&get_req_index,
+                  ConstructReply &&construct_reply) const {
+    using namespace kamping;
+    auto do_request = [&]() {
+      auto generate_req = [&](std::size_t i) {
+        auto env = Envelope<Request>{requests[i]};
+        env.set_sender(comm_->rank());
+        return env;
+      };
+      auto destination_req = [&](std::size_t i) {
+        return get_rank(get_req_index(requests[i]));
+      };
+      auto [sbuf, scounts, sdispls] =
+          mpi::prepare_send_buf(requests.size(), generate_req, destination_req,
+                                comm_->thread_size(), *comm_);
+      return comm_->alltoallv(send_buf(sbuf), send_counts(scounts),
+                              send_displs(sdispls));
+    };
+    auto rbuf_req = do_request();
+    auto do_reply = [&]() {
+      auto generate_reply = [&](std::size_t i) {
+        auto const index = get_req_index(rbuf_req[i].payload);
+        return construct_reply(rbuf_req[i].payload, get_local_value(index));
+      };
+      auto destination_reply = [&](std::size_t i) {
+        return rbuf_req[i].get_sender();
+      };
+      auto [sbuf, scounts, sdispls] = mpi::prepare_send_buf(
+          rbuf_req.size(), generate_reply, destination_reply,
+          comm_->thread_size(), *comm_);
+      dump(std::move(rbuf_req));
+      return comm_->alltoallv(send_buf(sbuf), send_counts(scounts),
+                              send_displs(sdispls));
+    };
+
+    return do_reply();
+  }
+
+  auto &get_local_array() { return data_; }
+  auto const &get_local_array() const { return data_; }
+
+  std::size_t begin() const { return begin_; }
+  std::size_t end() const { return end_; }
+
+  std::size_t global_size() const { return n_; }
+
+private:
+  std::size_t get_local_index(std::size_t global_index) const {
+    KASSERT((begin_ <= global_index && global_index < end_),
+            "global_index: " << global_index << " not in range ");
+    return global_index - begin_;
+  }
+
+private:
+  Communicator const *comm_;
+  std::size_t n_;
+  std::size_t remainder_;
+  std::size_t small_slice_size_;
+  std::size_t begin_;
+  std::size_t end_;
+  kamsta::default_init_vector<T> data_;
+};
+} // namespace kamsta

@@ -157,7 +157,6 @@ int main(int argc, char **argv) {
   // setup some parameters which cannot be inferred previously
   spdlog::set_level(params.spdlog_level);
   params.num_pe = comm.size();
-  params.num_threads = read_omp_num_threads();
   // todo somewhat redundant information, try to find better place for them
   params.algo_params.num_threads = params.num_threads;
   params.algo_params.max_ranks_per_compute_node =

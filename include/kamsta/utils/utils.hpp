@@ -120,7 +120,7 @@ template <typename T> T ceil_div(T numerator, T denominator) {
 
 template <typename Container> void dump(Container &&cont) {
   cont.clear();
-  Container{std::move(cont)};
+  Container(std::move(cont));
 }
 
 /// @brief For debugging purposes only.

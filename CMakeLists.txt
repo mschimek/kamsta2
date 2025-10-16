@@ -158,6 +158,8 @@ else()
   message(WARNING "SPDLOG_ACTIVE_LEVEL is empty; SPDLOG_ACTIVE_LEVEL will not be defined")
 endif()
 
+
+add_subdirectory(include)
 add_subdirectory(benchmarks)
 
 enable_testing()

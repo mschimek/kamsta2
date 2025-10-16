@@ -11,6 +11,8 @@
 namespace kamsta::mpi {
 
 using MultithreadComm = kamping::Communicator<default_init_vector, MultithreadSupport>;
+
+inline constexpr int NO_TARGET_RANK = -1;
 /**
  * Represents a task in splitting up the send data and determining a destination
  * */
@@ -76,7 +78,7 @@ auto prepare_send_buf(
         for (std::size_t j = task.idx_begin_; j < task.idx_end_; ++j) {
             auto const& elem = data[j];
             if (!predicate(elem, j)) {
-                destinations[j] = -1;
+                destinations[j] = NO_TARGET_RANK;
             } else {
                 destinations[j] = destination(elem, j);
                 ++task.send_counts_[static_cast<std::size_t>(destinations[j])];
@@ -94,7 +96,7 @@ auto prepare_send_buf(
         auto& task = tasks[i];
         for (std::size_t j = task.idx_begin_; j < task.idx_end_; ++j) {
             const PEID dest = destinations[j];
-            if (dest == -1) {
+            if (dest == NO_TARGET_RANK) {
                 continue;
             }
             auto const& elem         = data[j];
@@ -120,7 +122,7 @@ auto prepare_send_buf(
         for (std::size_t j = task.idx_begin_; j < task.idx_end_; ++j) {
             destinations[j] = destination(j);
             KASSERT(-1 <= destinations[j] && destinations[j] < comm.size_signed(), "Element has invalid rank");
-            if (destinations[j] == -1) {
+            if (destinations[j] == NO_TARGET_RANK) {
                 continue;
             }
             ++task.send_counts_[static_cast<std::size_t>(destinations[j])];
@@ -137,7 +139,7 @@ auto prepare_send_buf(
         auto& task = tasks[task_idx];
         for (std::size_t i = task.idx_begin_; i < task.idx_end_; ++i) {
             const PEID dest = destinations[i];
-            if (dest == -1) {
+            if (dest == NO_TARGET_RANK) {
                 continue;
             }
             auto const write_offset = static_cast<std::size_t>(send_displs[static_cast<std::size_t>(dest)])
