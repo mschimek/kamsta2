@@ -21,9 +21,7 @@ public:
 class KamstaAlgorithm : public AbstractAlgorithm {
 public:
   KamstaAlgorithm(mst::benchmark::Parameters const &params) : params_{params} {}
-  void process_input(std::vector<kamsta::WEdge> edges) override {
-    input_edges_ = std::move(edges);
-  }
+  void process_input(std::vector<kamsta::WEdge> edges) override;
   std::vector<kamsta::WEdge> &get_mst_edges() override { return mst_edges_; }
 
 protected:

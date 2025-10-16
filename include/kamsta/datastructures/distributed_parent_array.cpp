@@ -139,6 +139,9 @@ default_init_vector<IndexValue<VId>>
 ParentArray::get_parents(std::span<VId const> vertices) {
   return parents_->get_values(vertices);
 }
+default_init_vector<VId> &ParentArray::get_local_array() {
+  return parents_->get_local_array();
+}
 void ParentArray::update(std::span<IndexedVId const> new_parents) {
   return parents_->set_values(new_parents);
 }
