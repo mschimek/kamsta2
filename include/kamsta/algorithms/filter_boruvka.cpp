@@ -6,6 +6,7 @@
 #include "datastructures/edge_view.hpp"
 #include "kamsta/algorithms/boruvka_substeps/local_preprocessing/dispatcher.hpp"
 #include "kamsta/algorithms/filter_boruvka.hpp"
+#include "kamsta/algorithms/filter_substeps/edge_partitioning.hpp"
 #include "kamsta/datastructures/distributed_parent_array.hpp"
 
 #include "kamsta/datastructures/compression/uncompressed_graph_data.hpp"
@@ -37,34 +38,19 @@ filter_boruvka_core(AlgoParameters const &algo_params,
   mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm> grid_comm(
       comm, algo_params.max_ranks_per_compute_node);
 
-  std::size_t const n =
+  std::size_t const global_n =
       global_number_vertices(grid_comm.global_comm(), augmented_edges);
-  ParentArray parent_array(grid_comm, n);
+  std::size_t const global_m = grid_comm.global_comm().allreduce_single(
+      send_buf(augmented_edges.size()), op(std::plus<>{}));
+  ParentArray parent_array(grid_comm, global_n);
 
+  auto [light_edges, heavy_edges] =
+      partition_edges(std::move(augmented_edges), grid_comm.global_comm());
   auto gather_root_logger = spdlog::get("gather");
-  gather_root_logger->critical(fmt::runtime("edges: {}"), augmented_edges);
-  std::size_t const slice_size = n / comm_world().size();
-  std::vector<IndexValue<VId>> parent_updates(slice_size);
-  for (std::size_t i = 0; i < slice_size; ++i) {
-    parent_updates[i].index = i + comm_world().rank() * slice_size;
-    parent_updates[i].value = 4;
-  }
-  if (comm_world().rank() == 0) {
-    parent_updates[4].value = 2;
-    parent_updates[3].value = 3;
-    parent_updates[2].value = 1;
-    parent_updates[1].value = 0;
-    parent_updates[0].value = 0;
-  }
+  gather_root_logger->critical("light {}, heavy {}", light_edges.size(),
+                               heavy_edges.size());
+  gather_root_logger->critical("light {}, heavy {}", light_edges, heavy_edges);
 
-  gather_root_logger->critical(fmt::runtime("parent array: {}"),
-                               parent_array.get_local_array());
-  parent_array.update(parent_updates);
-  gather_root_logger->critical(fmt::runtime("parent array: {}"),
-                               parent_array.get_local_array());
-  parent_array.shortcut();
-  gather_root_logger->critical(fmt::runtime("parent array: {}"),
-                               parent_array.get_local_array());
   return {};
 }
 
@@ -89,8 +75,8 @@ std::vector<WEdge> filter_boruvka(AlgoParameters const &algo_params,
     counter().add("edges_after_discard",
                   static_cast<std::int64_t>(reduced_edges.size()));
     timer().synchronize_and_start("filter_boruvka_core");
-    mst_edge_ids = {}; // boruvka_core(algo_params, std::move(reduced_edges),
-                       //           std::move(mst_edge_ids), comm);
+    mst_edge_ids = filter_boruvka_core(algo_params, std::move(reduced_edges),
+                                       std::move(mst_edge_ids), comm);
     timer().stop_and_append();
     auto input_edges = input_data.extract_wedges();
     return RedistributeMstEdges{comm}.execute(
