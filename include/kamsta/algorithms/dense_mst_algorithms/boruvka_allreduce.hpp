@@ -20,10 +20,12 @@
 
 #include <spdlog/spdlog.h>
 
+#include "kamsta/algorithms/boruvka_substeps/compact_vertices.hpp"
 #include "kamsta/algorithms/boruvka_substeps/minimum_edge_computation.hpp"
 #include "kamsta/algorithms/boruvka_substeps/misc.hpp"
 #include "kamsta/algorithms/parameters.hpp"
 #include "kamsta/datastructures/compression/uncompressed_graph_data.hpp"
+#include "kamsta/datastructures/distributed_parent_array.hpp"
 #include "kamsta/definitions.hpp"
 #include "kamsta/edge_comparators.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
@@ -281,7 +283,8 @@ std::size_t remove_self_loops(std::size_t m, EdgeIds &edge_ids,
 
 template <typename EdgeType>
 inline std::size_t Boruvka(std::size_t n, std::span<EdgeType> edges,
-                           std::span<GlobalEdgeId> mst_edges_buffer) {
+                           std::span<GlobalEdgeId> mst_edges_buffer,
+                           std::span<std::atomic<VId>> parents_storage) {
   size_t m = edges.size();
   [[maybe_unused]] size_t const m_initial = m;
   [[maybe_unused]] size_t const n_initial = n;
@@ -306,7 +309,6 @@ inline std::size_t Boruvka(std::size_t n, std::span<EdgeType> edges,
   default_init_vector<GlobalEdgeId> potential_mst_edge_storage(n);
   // global vertex based buffers, i.e. buffers which are indexed by e=(u,v) u
   // and not some local index in [0, n_i') in round i
-  default_init_vector<std::atomic<VId>> parents_storage(n);
   default_init_vector<std::uint8_t> is_vertex_exhausted_storage(n);
 
   parallel_init(local_vertices_storage,
@@ -315,9 +317,7 @@ inline std::size_t Boruvka(std::size_t n, std::span<EdgeType> edges,
                 [](std::size_t) { return false; });
   parallel_init(potential_mst_edge_storage,
                 [](std::size_t) { return LOCAL_EDGEID_UNDEFINED; });
-  parallel_for(0u, n, [&](std::size_t i) {
-    parents_storage[i].store(i, std::memory_order_relaxed);
-  });
+
   parallel_init(is_vertex_exhausted_storage, [](std::size_t) { return false; });
 
   auto org_mst_edges = mst_edges_buffer;
@@ -340,10 +340,13 @@ inline std::size_t Boruvka(std::size_t n, std::span<EdgeType> edges,
                                  // edges
 
     SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), fmt::runtime("edge ids: {}"),
-                std::span{local_edge_idxs_storage.begin(), m});
-    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), fmt::runtime("edges: {}"), edges);
-    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), fmt::runtime("vertices: {}"), local_vertices);
-    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "round {}, n: {}, m: {}", round, n, m);
+                        std::span{local_edge_idxs_storage.begin(), m});
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), fmt::runtime("edges: {}"),
+                        edges);
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), fmt::runtime("vertices: {}"),
+                        local_vertices);
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "round {}, n: {}, m: {}", round,
+                        n, m);
 
     compute_min_edges<EdgeType>(min_incident_edges, local_edge_idxs, edges,
                                 local_vertices);
@@ -385,14 +388,68 @@ inline std::size_t Boruvka(std::size_t n, std::span<EdgeType> edges,
 
   return num_computed_mst_edges;
 }
+template <class EdgeType>
+auto dense_boruvka_allreduce_impl(std::size_t const n,
+                                  std::span<EdgeType> edges_,
+                                  ParentArray *parent_array,
+                                  VertexLookupTable *vertex_table) {
+  std::vector<GlobalEdgeId> mst_edge_global_ids(n);
+
+  default_init_vector<std::atomic<VId>> parents_storage(n);
+  parallel_for(0u, n, [&](std::size_t i) {
+    parents_storage[i].store(i, std::memory_order_relaxed);
+  });
+
+  std::size_t const computed_mst_edges = dense_mst::Boruvka(
+      n, edges_, std::span{mst_edge_global_ids}, parents_storage);
+  mst_edge_global_ids.resize(computed_mst_edges);
+
+  if (parent_array) {
+    KASSERT(vertex_table);
+    default_init_vector<ParentArray::IndexedVId> pa_updates(
+        vertex_table->num_owned_vertices());
+    parallel_for(0, vertex_table->num_owned_vertices(), [&](std::size_t i) {
+      VId compacted_vertex_id = i + vertex_table->begin_owned_compactified_id();
+      VId parent =
+          parents_storage[compacted_vertex_id].load(std::memory_order_relaxed);
+      pa_updates[i].index = vertex_table->get_original(compacted_vertex_id);
+      pa_updates[i].value = vertex_table->get_original(parent);
+    });
+
+    spdlog::get("gather")->critical("vertex lookup {} {}",
+                                    vertex_table->begin_owned_compactified_id(),
+                                    vertex_table->num_owned_vertices());
+    {
+      std::ostringstream oss;
+      for (auto &v : pa_updates) {
+        oss << v << " ";
+      }
+      spdlog::get("gather")->critical("pa updates {}", oss.str());
+    }
+    {
+      std::ostringstream oss;
+      for (auto &v : parent_array->get_local_array()) {
+        oss << v << " ";
+      }
+      spdlog::get("gather")->critical("parent array {}", oss.str());
+    }
+    parent_array->update(pa_updates);
+  }
+  return mst_edge_global_ids;
+}
+
 } // namespace dense_mst
 template <class EdgeType>
-auto dense_boruvka_allreduce(std::size_t const n, std::span<EdgeType> edges_) {
-  std::vector<GlobalEdgeId> mst_edge_global_ids(n);
-  std::size_t const computed_mst_edges =
-      dense_mst::Boruvka(n, edges_, std::span{mst_edge_global_ids});
-  mst_edge_global_ids.resize(computed_mst_edges);
-  return mst_edge_global_ids;
+auto dense_boruvka_allreduce(std::size_t const n, std::span<EdgeType> edges) {
+  return dense_mst::dense_boruvka_allreduce_impl(n, edges, nullptr, nullptr);
+}
+
+template <class EdgeType>
+auto dense_boruvka_allreduce(std::size_t const n, std::span<EdgeType> edges,
+                             ParentArray &parent_array,
+                             VertexLookupTable &vertex_table) {
+  return dense_mst::dense_boruvka_allreduce_impl(n, edges, &parent_array,
+                                                 &vertex_table);
 }
 
 inline std::vector<WEdge>

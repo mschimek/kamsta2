@@ -12,15 +12,15 @@ template <typename T, typename Communicator> class DistributedArray;
 
 class ParentArray {
   using Communicator = mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm>;
-  using IndexedVId = IndexValue<VId>;
 
 public:
+  using IndexedVId = IndexValue<VId>;
   ParentArray(Communicator const &comm, std::size_t n);
   ~ParentArray();
   ParentArray(ParentArray &&) noexcept;
   ParentArray &operator=(ParentArray &&) noexcept;
 
-  default_init_vector<VId>& get_local_array();
+  default_init_vector<VId> &get_local_array();
   default_init_vector<IndexedVId> get_parents(std::span<VId const> vertices);
   void update(std::span<IndexedVId const> new_parents);
   void shortcut();

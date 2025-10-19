@@ -1,5 +1,6 @@
 #pragma once
 
+#include <kamping/collectives/allgather.hpp>
 #include <kamping/collectives/exscan.hpp>
 
 #include "kamsta/algorithms/boruvka_substeps/edge_processing.hpp"
@@ -11,21 +12,21 @@ namespace kamsta {
 class VertexLookupTable {
 public:
   VertexLookupTable() = default;
-  template <typename Graph>
-  VertexLookupTable(VId compactified_begin, Graph const &graph)
+  template <typename Graph, typename Comm>
+  VertexLookupTable(VId compactified_begin, Graph const &graph,
+                    Comm const &comm)
       : begin_owned_compatified_id_{compactified_begin},
         num_owned_vertices_(graph.num_owned_vertices()) {
     compactified_to_original_.resize(num_owned_vertices_);
     parallel_for(0u, num_owned_vertices_, [&](std::size_t i) {
-      compactified_to_original_[i] = graph.get_global_id(i);
+      compactified_to_original_[i] =
+          graph.get_global_id(i + !graph.owns_min_vertex());
     });
+    compactified_to_original_ =
+        comm.allgatherv(kamping::send_buf(compactified_to_original_));
   }
   VId get_original(VId compactified_id) const {
-    KASSERT(begin_owned_compatified_id_ <= compactified_id);
-    KASSERT(compactified_id <
-            begin_owned_compatified_id_ + num_owned_vertices_);
-    return compactified_to_original_[compactified_id -
-                                     begin_owned_compatified_id_];
+    return compactified_to_original_[compactified_id];
   }
   VId begin_owned_compactified_id() const {
     return begin_owned_compatified_id_;
@@ -62,7 +63,7 @@ public:
     default_init_vector<VId> compact_local_names(graph.local_n());
     parallel_init(compact_local_names,
                   [&](std::size_t index) { return adjusted_prefix + index; });
-    VertexLookupTable lookup_table(prefix, graph);
+    VertexLookupTable lookup_table(prefix, graph, comm);
 
     auto remote_vertex_names =
         ExchangeVertexNames{graph, comm}.execute(compact_local_names);

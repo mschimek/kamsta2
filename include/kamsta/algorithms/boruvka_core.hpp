@@ -7,7 +7,6 @@
 
 #include <kamping/spdlog_adapter/logging.hpp>
 
-
 #include "kamsta/algorithms/boruvka_substeps/component_contraction.hpp"
 #include "kamsta/algorithms/boruvka_substeps/component_root_computation.hpp"
 #include "kamsta/algorithms/boruvka_substeps/edge_processing.hpp"
@@ -28,6 +27,7 @@ namespace kamsta {
 
 // #define REORDERING_BARRIER asm volatile("" ::: "memory");
 
+namespace internal {
 template <typename Graph, typename Comm>
 auto boruvka_step(Graph &graph, default_init_vector<GlobalEdgeId> mst_edge_ids,
                   Comm const &grid_comm, ParentArray *parent_array,
@@ -72,12 +72,40 @@ auto boruvka_step(Graph &graph, default_init_vector<GlobalEdgeId> mst_edge_ids,
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
                       "vertex repres after pointer doubling:\n{}",
                       vertex_representatives.to_string(graph));
-  vertex_representatives.clear_marks();
   timer().stop_and_append();
 
+  timer().synchronize_and_start("update_parent_array");
   if (parent_array) {
-    // update parent array
+    default_init_vector<ParentArray::IndexedVId> pa_updates;
+    for (std::size_t i = 0; i < vertex_representatives.size(); ++i) {
+      if (!vertex_representatives[i].is_isolated_vertex()) {
+        ParentArray::IndexedVId elem;
+        elem.index = graph.get_global_id(i);
+        elem.value = vertex_representatives[i].get_vertex_value();
+        if (elem.index != elem.value) {
+          pa_updates.push_back(elem);
+        }
+      }
+    }
+    {
+      std::ostringstream oss;
+      for (auto &v : pa_updates) {
+        oss << v << " ";
+      }
+      spdlog::get("gather")->critical("iter: pa updates {}", oss.str());
+    }
+    parent_array->update(pa_updates);
+    {
+      std::ostringstream oss;
+      for (auto &v : parent_array->get_local_array()) {
+        oss << v << " ";
+      }
+      spdlog::get("gather")->critical("parent array {}", oss.str());
+    }
   }
+
+  vertex_representatives.clear_marks();
+  timer().stop_and_append();
 
   timer().synchronize_and_start("exchange_component_roots");
   SPDLOG_DEBUG("before exchange component roots");
@@ -122,10 +150,12 @@ auto boruvka_step(Graph &graph, default_init_vector<GlobalEdgeId> mst_edge_ids,
   return std::make_tuple(std::move(recv_edges), std::move(mst_edge_ids));
 }
 
-auto boruvka_basecase(default_init_vector<WEdgeId> augmented_edges,
-                      default_init_vector<GlobalEdgeId> mst_edge_ids,
-                      mpi::MultithreadComm const &comm,
-                      stats::BoruvkaStats &stats) {
+inline auto boruvka_basecase(default_init_vector<WEdgeId> augmented_edges,
+                             default_init_vector<GlobalEdgeId> mst_edge_ids,
+                             ParentArray *parent_array,
+                             VertexLookupTable &vertex_lookup_table,
+                             mpi::MultithreadComm const &comm,
+                             stats::BoruvkaStats &stats) {
   using namespace kamping;
   using namespace kamping::measurements;
   timer().synchronize_and_start("base_case");
@@ -135,12 +165,126 @@ auto boruvka_basecase(default_init_vector<WEdgeId> augmented_edges,
       get_maximum_source_vertex(is_sorted_tag, augmented_edges);
   [[maybe_unused]] std::size_t const n =
       comm.allreduce_single(send_buf(max_vertex + 1ull), op(ops::max<>{}));
-  auto base_case_mst_edge_ids =
-      dense_boruvka_allreduce(n, std::span{augmented_edges});
-  stats.commit();
-  mst_edge_ids.insert(mst_edge_ids.end(), base_case_mst_edge_ids.begin(),
-                      base_case_mst_edge_ids.end());
+
+  if (parent_array) {
+    auto base_case_mst_edge_ids = dense_boruvka_allreduce(
+        n, std::span{augmented_edges}, *parent_array, vertex_lookup_table);
+    mst_edge_ids.insert(mst_edge_ids.end(), base_case_mst_edge_ids.begin(),
+                        base_case_mst_edge_ids.end());
+  } else {
+    auto base_case_mst_edge_ids =
+        dense_boruvka_allreduce(n, std::span{augmented_edges});
+    mst_edge_ids.insert(mst_edge_ids.end(), base_case_mst_edge_ids.begin(),
+                        base_case_mst_edge_ids.end());
+  }
   timer().stop_and_append();
   return mst_edge_ids;
 }
+
+template <typename F>
+inline bool construct_graph_and_run_step(
+    kamsta::AlgoParameters const &algo_params,
+    kamsta::default_init_vector<kamsta::WEdgeId> &augmented_edges,
+    std::size_t iteration, F &&run_step) {
+
+  using namespace kamping;
+  using namespace kamping::measurements;
+  using namespace kamsta;
+  if (iteration == 0) {
+    timer().synchronize_and_start("graph_construction");
+    if (algo_params.vertex_compaction_level ==
+        VertexCompactificationLevel::compact_in_first_round) {
+      ips4o::parallel::sort(augmented_edges.begin(), augmented_edges.end());
+      constexpr bool compact_vertices = true;
+      DistributedGraph<WEdgeId, compact_vertices> graph(
+          std::move(augmented_edges));
+      timer().stop_and_append();
+      return run_step(graph);
+    } else {
+      constexpr bool compact_vertices = false;
+      DistributedGraph<WEdgeId, compact_vertices> graph(
+          std::move(augmented_edges));
+      timer().stop_and_append();
+      return run_step(graph);
+    }
+
+  } else {
+    timer().synchronize_and_start("graph_construction");
+    constexpr bool compact_vertices = true;
+    DistributedGraph<WEdgeId, compact_vertices> graph(
+        std::move(augmented_edges));
+    timer().stop_and_append();
+    return run_step(graph);
+  }
+}
+
+inline default_init_vector<GlobalEdgeId> boruvka_core(
+    AlgoParameters const &algo_params,
+    default_init_vector<WEdgeId> augmented_edges,
+    default_init_vector<GlobalEdgeId> mst_edge_ids, ParentArray *parent_array,
+    mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm> const &grid_comm) {
+  using namespace kamping;
+  using namespace kamping::measurements;
+
+  stats::BoruvkaStats stats;
+
+  // some boilerplate for running one boruvka step/round
+  VertexLookupTable vertex_table;
+  auto do_boruvka_step_with_graph = [&](auto &graph) {
+    bool const stop_boruvka =
+        stop_distributed_boruvka(graph, grid_comm.global_comm(), algo_params);
+    if (stop_boruvka) {
+      vertex_table = CompactVertices::execute(graph, grid_comm.global_comm());
+      augmented_edges = std::move(graph.edges());
+      return false;
+    }
+    std::tie(augmented_edges, mst_edge_ids) =
+        internal::boruvka_step(graph, std::move(mst_edge_ids), grid_comm,
+                               parent_array, algo_params, stats);
+    return true;
+  };
+
+  // do boruvka iterations
+  for (std::size_t boruvka_iteration = 0; /*true*/; ++boruvka_iteration) {
+    stats.distributed_boruvka_iterations++;
+
+    timer().synchronize_and_start("boruvka_iteration--" +
+                                  std::to_string(boruvka_iteration));
+    // distinguishin which graph type should actual be run
+    bool const continue_boruvka_computation =
+        internal::construct_graph_and_run_step(algo_params, augmented_edges,
+                                               boruvka_iteration,
+                                               do_boruvka_step_with_graph);
+    timer().stop_and_append();
+    if (!continue_boruvka_computation) {
+      break;
+    }
+  }
+  mst_edge_ids = internal::boruvka_basecase(
+      augmented_edges, std::move(mst_edge_ids), parent_array, vertex_table,
+      grid_comm.global_comm(), stats);
+  stats.commit();
+  return mst_edge_ids;
+}
+
+} // namespace internal
+inline default_init_vector<GlobalEdgeId> boruvka_core(
+    AlgoParameters const &algo_params,
+    default_init_vector<WEdgeId> augmented_edges,
+    default_init_vector<GlobalEdgeId> mst_edge_ids,
+    mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm> const &grid_comm) {
+  return internal::boruvka_core(algo_params, std::move(augmented_edges),
+                                std::move(mst_edge_ids), nullptr, grid_comm);
+}
+
+inline default_init_vector<GlobalEdgeId> boruvka_core(
+    AlgoParameters const &algo_params,
+    default_init_vector<WEdgeId> augmented_edges,
+    default_init_vector<GlobalEdgeId> mst_edge_ids, ParentArray &parent_array,
+    mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm> const &grid_comm) {
+  return internal::boruvka_core(algo_params, std::move(augmented_edges),
+                                std::move(mst_edge_ids), &parent_array,
+                                grid_comm);
+}
+
 } // namespace kamsta

@@ -4,9 +4,10 @@
 
 #include "algorithms/boruvka_substeps/misc.hpp"
 #include "datastructures/edge_view.hpp"
+#include "kamsta/algorithms/boruvka_core.hpp"
 #include "kamsta/algorithms/boruvka_substeps/local_preprocessing/dispatcher.hpp"
-#include "kamsta/algorithms/mst_algorithms.hpp"
 #include "kamsta/algorithms/filter_substeps/edge_partitioning.hpp"
+#include "kamsta/algorithms/mst_algorithms.hpp"
 #include "kamsta/datastructures/distributed_parent_array.hpp"
 
 #include "kamsta/datastructures/compression/uncompressed_graph_data.hpp"
@@ -46,12 +47,14 @@ filter_boruvka_core(AlgoParameters const &algo_params,
 
   auto [light_edges, heavy_edges] =
       partition_edges(std::move(augmented_edges), grid_comm.global_comm());
-  auto gather_root_logger = spdlog::get("gather");
-  gather_root_logger->critical("light {}, heavy {}", light_edges.size(),
-                               heavy_edges.size());
-  gather_root_logger->critical("light {}, heavy {}", light_edges, heavy_edges);
 
-  return {};
+  mst_edge_ids = boruvka_core(algo_params, std::move(light_edges),
+                              std::move(mst_edge_ids), parent_array, grid_comm);
+  parent_array.shortcut();
+  auto gather_root_logger = spdlog::get("gather");
+  gather_root_logger->critical(fmt::runtime("parent array {}"), parent_array.get_local_array());
+
+  return mst_edge_ids;
 }
 
 std::vector<WEdge> filter_boruvka(AlgoParameters const &algo_params,
