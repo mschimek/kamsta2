@@ -17,6 +17,46 @@
 #include "kamsta/utils/mpi_utils.hpp"
 #include "kamsta/utils/statistics.hpp"
 
+namespace internal {
+template <typename F>
+bool construct_graph_and_run_step(
+    kamsta::AlgoParameters const &algo_params,
+    kamsta::default_init_vector<kamsta::WEdgeId> &augmented_edges,
+    std::size_t iteration, F &&run_step) {
+
+  using namespace kamping;
+  using namespace kamping::measurements;
+  using namespace kamsta;
+  if (iteration == 0) {
+    timer().synchronize_and_start("graph_construction");
+    if (algo_params.vertex_compaction_level ==
+        VertexCompactificationLevel::compact_in_first_round) {
+      ips4o::parallel::sort(augmented_edges.begin(), augmented_edges.end());
+      constexpr bool compact_vertices = true;
+      DistributedGraph<WEdgeId, compact_vertices> graph(
+          std::move(augmented_edges));
+      timer().stop_and_append();
+      return run_step(graph);
+    } else {
+      constexpr bool compact_vertices = false;
+      DistributedGraph<WEdgeId, compact_vertices> graph(
+          std::move(augmented_edges));
+      timer().stop_and_append();
+      return run_step(graph);
+    }
+
+  } else {
+    timer().synchronize_and_start("graph_construction");
+    constexpr bool compact_vertices = true;
+    DistributedGraph<WEdgeId, compact_vertices> graph(
+        std::move(augmented_edges));
+    timer().stop_and_append();
+    return run_step(graph);
+  }
+}
+
+} // namespace internal
+
 namespace kamsta {
 default_init_vector<GlobalEdgeId>
 boruvka_core(AlgoParameters const &algo_params,
@@ -30,6 +70,7 @@ boruvka_core(AlgoParameters const &algo_params,
 
   stats::BoruvkaStats stats;
 
+  // some boilerplate for running one boruvka step/round
   VertexLookupTable vertex_table;
   auto do_boruvka_step_with_graph = [&](auto &graph) {
     bool const stop_boruvka =
@@ -44,42 +85,17 @@ boruvka_core(AlgoParameters const &algo_params,
     return true;
   };
 
-
+  // do boruvka iterations
   for (std::size_t boruvka_iteration = 0; /*true*/; ++boruvka_iteration) {
     stats.distributed_boruvka_iterations++;
 
-    timer().synchronize_and_start(
-        "boruvka_iteration--" +
-        std::to_string(boruvka_iteration)); // quick hack to get distinguishable
-                                            // timer output
-    bool continue_boruvka_computation = true;
-    if (boruvka_iteration == 0) {
-      timer().synchronize_and_start("graph_construction");
-      if (algo_params.vertex_compaction_level ==
-          VertexCompactificationLevel::compact_in_first_round) {
-        ips4o::parallel::sort(augmented_edges.begin(), augmented_edges.end());
-        constexpr bool compact_vertices = true;
-        DistributedGraph<WEdgeId, compact_vertices> graph(
-            std::move(augmented_edges));
-        timer().stop_and_append();
-        continue_boruvka_computation = do_boruvka_step_with_graph(graph);
-      } else {
-        constexpr bool compact_vertices = false;
-        DistributedGraph<WEdgeId, compact_vertices> graph(
-            std::move(augmented_edges));
-        timer().stop_and_append();
-        continue_boruvka_computation = do_boruvka_step_with_graph(graph);
-      }
-
-    } else {
-      timer().synchronize_and_start("graph_construction");
-      constexpr bool compact_vertices = true;
-      DistributedGraph<WEdgeId, compact_vertices> graph(
-          std::move(augmented_edges));
-      timer().stop_and_append();
-      continue_boruvka_computation = do_boruvka_step_with_graph(graph);
-    }
-
+    timer().synchronize_and_start("boruvka_iteration--" +
+                                  std::to_string(boruvka_iteration));
+    // distinguishin which graph type should actual be run
+    bool const continue_boruvka_computation =
+        ::internal::construct_graph_and_run_step(algo_params, augmented_edges,
+                                                 boruvka_iteration,
+                                                 do_boruvka_step_with_graph);
     timer().stop_and_append();
     if (!continue_boruvka_computation) {
       break;
