@@ -5,7 +5,7 @@
 #include "algorithms/boruvka_substeps/misc.hpp"
 #include "datastructures/edge_view.hpp"
 #include "kamsta/algorithms/boruvka_substeps/local_preprocessing/dispatcher.hpp"
-#include "kamsta/algorithms/filter_boruvka.hpp"
+#include "kamsta/algorithms/mst_algorithms.hpp"
 #include "kamsta/algorithms/filter_substeps/edge_partitioning.hpp"
 #include "kamsta/datastructures/distributed_parent_array.hpp"
 

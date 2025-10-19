@@ -8,21 +8,52 @@
 
 namespace kamsta {
 
+class VertexLookupTable {
+public:
+  VertexLookupTable() = default;
+  template <typename Graph>
+  VertexLookupTable(VId compactified_begin, Graph const &graph)
+      : begin_owned_compatified_id_{compactified_begin},
+        num_owned_vertices_(graph.num_owned_vertices()) {
+    compactified_to_original_.resize(num_owned_vertices_);
+    parallel_for(0u, num_owned_vertices_, [&](std::size_t i) {
+      compactified_to_original_[i] = graph.get_global_id(i);
+    });
+  }
+  VId get_original(VId compactified_id) const {
+    KASSERT(begin_owned_compatified_id_ <= compactified_id);
+    KASSERT(compactified_id <
+            begin_owned_compatified_id_ + num_owned_vertices_);
+    return compactified_to_original_[compactified_id -
+                                     begin_owned_compatified_id_];
+  }
+  VId begin_owned_compactified_id() const {
+    return begin_owned_compatified_id_;
+  }
+  std::size_t num_owned_vertices() const { return num_owned_vertices_; }
+
+private:
+  VId begin_owned_compatified_id_;
+  std::size_t num_owned_vertices_;
+  default_init_vector<VId> compactified_to_original_;
+};
+
 class CompactVertices {
 public:
   template <typename Graph, typename Communicator>
-  static std::size_t execute(Graph &graph, Communicator const &comm) {
+  static auto execute(Graph &graph, Communicator const &comm) {
     using namespace kamping;
     std::size_t const num_owned_vertices = graph.num_owned_vertices();
     std::size_t const prefix =
         comm.exscan_single(send_buf(num_owned_vertices), op(std::plus<>{}),
                            values_on_rank_0(0ull));
 
+    bool const owns_min_vertex = graph.owns_min_vertex();
     std::size_t const adjusted_prefix = [&]() {
       // if min vertex is not owned, e.g., we have PE_0=[0,1,2], PE_1=[2,3,4],
       // then PE 1 needs to decrement the prefix by one to assign its v_min to
       // the same value as v_max on PE 0
-      if (graph.owns_min_vertex()) {
+      if (owns_min_vertex) {
         return prefix;
       } else {
         return prefix - 1u;
@@ -31,14 +62,17 @@ public:
     default_init_vector<VId> compact_local_names(graph.local_n());
     parallel_init(compact_local_names,
                   [&](std::size_t index) { return adjusted_prefix + index; });
+    VertexLookupTable lookup_table(prefix, graph);
 
     auto remote_vertex_names =
         ExchangeVertexNames{graph, comm}.execute(compact_local_names);
     EdgeProcessor edge_processor{graph};
     edge_processor.rename_edges(compact_local_names, remote_vertex_names);
     edge_processor.remove_self_loops();
-    return comm.allreduce_single(send_buf(num_owned_vertices),
-                                 op(std::plus<>{}));
+    // std::size_t num_compact_vertices =
+    //     comm.allreduce_single(send_buf(num_owned_vertices),
+    //     op(std::plus<>{}));
+    return lookup_table;
   }
 };
 } // namespace kamsta

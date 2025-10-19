@@ -1,6 +1,5 @@
 #include "./algorithm.hpp"
 
-#include "kamsta/algorithms/boruvka.hpp"
 #include "kamsta/edge_comparators.hpp"
 
 void KamstaAlgorithm::process_input(std::vector<kamsta::WEdge> edges) {

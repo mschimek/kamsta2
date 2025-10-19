@@ -21,7 +21,7 @@ bool mst::benchmark::check_result(
   auto const mst_weight_sum = comm_world().allreduce_single(
       send_buf(local_mst_weight), op(ops::plus<std::uint64_t>{}));
   if (expected_mst_weight_sum != mst_weight_sum) {
-    spdlog::get("gather")->error("actual weight: {}, expected weight {}",
+    spdlog::get("gather")->critical("actual weight: {}, expected weight {}",
                                  mst_weight_sum, expected_mst_weight_sum);
     spdlog::get("gather")->critical("actual mst edges {}", mst_edges);
   }
