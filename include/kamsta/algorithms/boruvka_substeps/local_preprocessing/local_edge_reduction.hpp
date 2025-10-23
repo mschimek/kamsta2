@@ -1,5 +1,6 @@
 #pragma once
 
+#include "kamsta/definitions.hpp"
 #include "kamsta/datastructures/edge_view.hpp"
 #include "kamsta/algorithms/boruvka_substeps/local_preprocessing/misc.hpp"
 #include "kamsta/algorithms/base_mst_algorithms.hpp"

@@ -21,7 +21,7 @@ public:
   ParentArray &operator=(ParentArray &&) noexcept;
 
   default_init_vector<VId> &get_local_array();
-  default_init_vector<IndexedVId> get_parents(std::span<VId const> vertices);
+  default_init_vector<IndexedVId> get_parents(std::span<VId const> vertices) const;
   void update(std::span<IndexedVId const> new_parents);
   void shortcut();
 

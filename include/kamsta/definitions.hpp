@@ -9,6 +9,7 @@
 
 #include <spdlog/fmt/fmt.h>
 #include <spdlog/fmt/ostr.h>
+#include <spdlog/fmt/ranges.h>
 
 #include "kamsta/utils/allocators.hpp"
 

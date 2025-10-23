@@ -46,7 +46,8 @@
             "binaryDir": "build-release-with-kassert",
             "inherits": "release",
             "cacheVariables": {
-		"KAMPING_ASSERTION_LEVEL": "heavy"
+		"KAMPING_ASSERTION_LEVEL": "heavy",
+		"SPDLOG_ACTIVE_LEVEL": "SPDLOG_LEVEL_DEBUG"
             }
         }, {
             "name": "debug",

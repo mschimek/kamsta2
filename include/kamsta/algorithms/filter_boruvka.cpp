@@ -3,6 +3,7 @@
 #include <kamping/measurements/timer.hpp>
 
 #include "algorithms/boruvka_substeps/misc.hpp"
+#include "algorithms/filter_substeps/rename_edges.hpp"
 #include "datastructures/edge_view.hpp"
 #include "kamsta/algorithms/boruvka_core.hpp"
 #include "kamsta/algorithms/boruvka_substeps/local_preprocessing/dispatcher.hpp"
@@ -39,20 +40,47 @@ filter_boruvka_core(AlgoParameters const &algo_params,
   mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm> grid_comm(
       comm, algo_params.max_ranks_per_compute_node);
 
+  auto gather_root_logger = spdlog::get("gather");
   std::size_t const global_n =
       global_number_vertices(grid_comm.global_comm(), augmented_edges);
   std::size_t const global_m = grid_comm.global_comm().allreduce_single(
       send_buf(augmented_edges.size()), op(std::plus<>{}));
   ParentArray parent_array(grid_comm, global_n);
 
+  SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("initial edges {}"),
+                      augmented_edges);
   auto [light_edges, heavy_edges] =
       partition_edges(std::move(augmented_edges), grid_comm.global_comm());
 
+  SPDLOG_LOGGER_DEBUG(gather_root_logger,
+                      fmt::runtime("light size {} heavy {}"),
+                      light_edges.size(), heavy_edges.size());
+
   mst_edge_ids = boruvka_core(algo_params, std::move(light_edges),
                               std::move(mst_edge_ids), parent_array, grid_comm);
+
+  SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("light mst edges {}"),
+                      mst_edge_ids);
   parent_array.shortcut();
-  auto gather_root_logger = spdlog::get("gather");
-  gather_root_logger->critical(fmt::runtime("parent array {}"), parent_array.get_local_array());
+  SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("parent array {}"),
+                      parent_array.get_local_array());
+
+  SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("heavy edges {}"),
+                      heavy_edges);
+  heavy_edges = rename_edges(std::move(heavy_edges), parent_array, grid_comm);
+  SPDLOG_LOGGER_DEBUG(gather_root_logger,
+                      fmt::runtime("filtered heavy edges {}"),
+                      heavy_edges.size());
+
+  SPDLOG_LOGGER_DEBUG(gather_root_logger,
+                      fmt::runtime("heavy edges renamed {}"), heavy_edges);
+  heavy_edges = sort(std::span<WEdgeId const>{heavy_edges}, grid_comm,
+                     SrcDstWeightIdOrder<WEdgeId>{});
+  mst_edge_ids = boruvka_core(algo_params, std::move(heavy_edges),
+                              std::move(mst_edge_ids), parent_array, grid_comm);
+
+  SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("all mst edges {}"),
+                      mst_edge_ids);
 
   return mst_edge_ids;
 }

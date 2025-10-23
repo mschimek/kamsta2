@@ -40,6 +40,7 @@ auto boruvka_step(Graph &graph, default_init_vector<GlobalEdgeId> mst_edge_ids,
   SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("after graph init: {}"),
                       graph.edges());
 
+  stats.distributed_boruvka_iterations++;
   stats.num_edges_at_start.push_back(graph.edges().size());
   stats.num_vertices_at_start.push_back(graph.local_n());
 
@@ -87,21 +88,12 @@ auto boruvka_step(Graph &graph, default_init_vector<GlobalEdgeId> mst_edge_ids,
         }
       }
     }
-    {
-      std::ostringstream oss;
-      for (auto &v : pa_updates) {
-        oss << v << " ";
-      }
-      spdlog::get("gather")->critical("iter: pa updates {}", oss.str());
-    }
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "in boruvka step: pa updates {}",
+                        pa_updates);
     parent_array->update(pa_updates);
-    {
-      std::ostringstream oss;
-      for (auto &v : parent_array->get_local_array()) {
-        oss << v << " ";
-      }
-      spdlog::get("gather")->critical("parent array {}", oss.str());
-    }
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
+                        "in boruvka step: parent array {}",
+                        parent_array->get_local_array());
   }
 
   vertex_representatives.clear_marks();
@@ -142,10 +134,10 @@ auto boruvka_step(Graph &graph, default_init_vector<GlobalEdgeId> mst_edge_ids,
   SPDLOG_DEBUG("before duplicate removal");
   recv_edges = DuplicateRemoval::execute(std::span<WEdgeId const>{recv_edges},
                                          grid_comm.global_comm());
-  SPDLOG_DEBUG("num_edges after duplicate {}", augmented_edges.size());
+  SPDLOG_DEBUG("num_edges after duplicate {}", recv_edges.size());
   SPDLOG_DEBUG("after duplicate removal");
   stats.num_edges_after_duplicate_removal.push_back(recv_edges.size());
-  SPDLOG_DEBUG("num_edges {}", augmented_edges.size());
+  SPDLOG_DEBUG("num_edges {}", recv_edges.size());
   timer().stop_and_append();
   return std::make_tuple(std::move(recv_edges), std::move(mst_edge_ids));
 }
@@ -246,7 +238,6 @@ inline default_init_vector<GlobalEdgeId> boruvka_core(
 
   // do boruvka iterations
   for (std::size_t boruvka_iteration = 0; /*true*/; ++boruvka_iteration) {
-    stats.distributed_boruvka_iterations++;
 
     timer().synchronize_and_start("boruvka_iteration--" +
                                   std::to_string(boruvka_iteration));

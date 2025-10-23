@@ -393,6 +393,8 @@ auto dense_boruvka_allreduce_impl(std::size_t const n,
                                   std::span<EdgeType> edges_,
                                   ParentArray *parent_array,
                                   VertexLookupTable *vertex_table) {
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
+                      fmt::runtime("n: {}, base case edges {}"), n, edges_);
   std::vector<GlobalEdgeId> mst_edge_global_ids(n);
 
   default_init_vector<std::atomic<VId>> parents_storage(n);
@@ -416,23 +418,14 @@ auto dense_boruvka_allreduce_impl(std::size_t const n,
       pa_updates[i].value = vertex_table->get_original(parent);
     });
 
-    spdlog::get("gather")->critical("vertex lookup {} {}",
-                                    vertex_table->begin_owned_compactified_id(),
-                                    vertex_table->num_owned_vertices());
-    {
-      std::ostringstream oss;
-      for (auto &v : pa_updates) {
-        oss << v << " ";
-      }
-      spdlog::get("gather")->critical("pa updates {}", oss.str());
-    }
-    {
-      std::ostringstream oss;
-      for (auto &v : parent_array->get_local_array()) {
-        oss << v << " ";
-      }
-      spdlog::get("gather")->critical("parent array {}", oss.str());
-    }
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "vertex lookup {} {}",
+                        vertex_table->begin_owned_compactified_id(),
+                        vertex_table->num_owned_vertices());
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "pa updates {}", pa_updates);
+
+    std::ostringstream oss;
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "parent array {}",
+                        parent_array->get_local_array());
     parent_array->update(pa_updates);
   }
   return mst_edge_global_ids;

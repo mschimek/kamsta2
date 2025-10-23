@@ -136,7 +136,7 @@ ParentArray::ParentArray(ParentArray &&) noexcept = default;
 ParentArray &ParentArray::operator=(ParentArray &&) noexcept = default;
 
 default_init_vector<IndexValue<VId>>
-ParentArray::get_parents(std::span<VId const> vertices) {
+ParentArray::get_parents(std::span<VId const> vertices) const {
   return parents_->get_values(vertices);
 }
 default_init_vector<VId> &ParentArray::get_local_array() {
