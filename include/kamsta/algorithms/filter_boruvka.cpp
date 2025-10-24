@@ -111,7 +111,9 @@ bool stop_recursion(AlgoParameters const &algo_params,
   const bool graph_is_sparse = (avg_degree < 4);
 
   const bool stop_recursion_flag =
-      graph_is_small || graph_is_small || graph_is_small;
+      graph_is_empty || graph_is_small || graph_is_sparse;
+
+  SPDLOG_LOGGER_CRITICAL(spdlog::get("gather"), "inital n {}, initial m {}, current m {} avg-degree {}", graph_params.initial_global_num_vertices, graph_params.initial_global_num_edges, num_global_edges, avg_degree);
   return stop_recursion_flag;
 }
 
@@ -197,8 +199,7 @@ auto filter_boruvka_impl(AlgoParameters const &algo_params,
   mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm> grid_comm(
       comm, algo_params.max_ranks_per_compute_node);
 
-  GraphParams const graph_params{augmented_edges.size(),
-                                 get_num_local_vertices(augmented_edges), comm};
+  GraphParams const graph_params{get_num_local_vertices(augmented_edges), augmented_edges.size(),comm};
 
   auto gather_root_logger = spdlog::get("gather");
   std::size_t const global_n =
