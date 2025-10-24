@@ -74,7 +74,7 @@ Weight select_pivot_weight(std::vector<T> &local_samples, Comp &&comp,
 
 template <typename EdgeType, typename Comm>
 std::pair<default_init_vector<EdgeType>, default_init_vector<EdgeType>>
-partition_edges(default_init_vector<EdgeType> &&edges, Comm const &comm) {
+partition_edges(default_init_vector<EdgeType> edges, Comm const &comm) {
 
   auto local_samples = draw_samples<EdgeType>(edges, comm);
   const auto comp = WeightOrder<EdgeType>{};

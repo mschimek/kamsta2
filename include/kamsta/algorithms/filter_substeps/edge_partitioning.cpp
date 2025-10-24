@@ -3,6 +3,6 @@
 
 namespace kamsta {
 template std::pair<default_init_vector<WEdgeId>, default_init_vector<WEdgeId>>
-partition_edges(default_init_vector<WEdgeId> &&edges,
+partition_edges(default_init_vector<WEdgeId> edges,
                 mpi::MultithreadComm const &comm);
 }

@@ -5,11 +5,11 @@
 namespace kamsta {
 template <typename EdgeType, typename Comm>
 std::pair<default_init_vector<EdgeType>, default_init_vector<EdgeType>>
-partition_edges(default_init_vector<EdgeType> &&edges, Comm const &comm);
+partition_edges(default_init_vector<EdgeType>edges, Comm const &comm);
 
 extern template std::pair<default_init_vector<WEdgeId>,
                           default_init_vector<WEdgeId>>
-partition_edges(default_init_vector<WEdgeId> &&edges,
+partition_edges(default_init_vector<WEdgeId>edges,
                 mpi::MultithreadComm const &comm);
 
 } // namespace kamsta
