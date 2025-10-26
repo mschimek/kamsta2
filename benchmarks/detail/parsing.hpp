@@ -94,6 +94,16 @@ inline Parameters parse(int argc, char **argv) {
                  "Compact vertices in first round.")
       ->transform(CLI::CheckedTransformer(
           string_map<kamsta::VertexCompactificationLevel>(), CLI::ignore_case));
+
+  app.add_option("--filtering-basecase-degree-threshold",
+                 params.algo_params.filter_parameters.basecase_degree_threshold,
+                 "Avg. degree when to stop partitioning.");
+  app.add_option(
+      "--filtering-stop-right-recursion",
+      params.algo_params.filter_parameters
+          .stop_right_recursion_threshold_per_pe,
+      "Num edges per pe when to actually not do right recursion but return "
+      "directly.");
   app.add_option("--output-file", params.output_file, "path to output file");
   app.add_option("--json-output-path", params.json_output_path,
                  "path to json output");

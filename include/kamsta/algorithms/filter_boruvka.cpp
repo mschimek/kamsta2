@@ -103,17 +103,17 @@ bool stop_recursion(AlgoParameters const &algo_params,
       comm.allreduce_single(send_buf(local_num_edges), op(std::plus<>{}));
   const bool graph_is_empty = (num_global_edges == 0u);
 
-  const std::size_t threshold_size_edges = 10'000u * comm.size();
+  const std::size_t threshold_size_edges =
+      10'000u * comm.size() * comm.thread_size();
   const bool graph_is_small = (num_global_edges < threshold_size_edges);
   const double avg_degree =
       num_global_edges /
       static_cast<double>(graph_params.initial_global_num_vertices);
-  const bool graph_is_sparse = (avg_degree < 4);
+  const bool graph_is_sparse =
+      (avg_degree < algo_params.filter_parameters.basecase_degree_threshold);
 
   const bool stop_recursion_flag =
       graph_is_empty || graph_is_small || graph_is_sparse;
-
-  SPDLOG_LOGGER_CRITICAL(spdlog::get("gather"), "inital n {}, initial m {}, current m {} avg-degree {}", graph_params.initial_global_num_vertices, graph_params.initial_global_num_edges, num_global_edges, avg_degree);
   return stop_recursion_flag;
 }
 
@@ -125,7 +125,9 @@ bool stop_right_recursion(AlgoParameters const &algo_params,
   std::size_t const global_num_heavy_edges =
       comm.allreduce_single(send_buf(local_num_heavy_edges), op(std::plus<>{}));
 
-  const std::size_t threshold_size_edges = 1'000u * comm.size();
+  const std::size_t threshold_size_edges =
+      algo_params.filter_parameters.stop_right_recursion_threshold_per_pe *
+      comm.size() * comm.thread_size();
   const bool graph_is_small = (global_num_heavy_edges < threshold_size_edges);
 
   const bool stop_rirecursion_flag = graph_is_small;
@@ -199,7 +201,8 @@ auto filter_boruvka_impl(AlgoParameters const &algo_params,
   mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm> grid_comm(
       comm, algo_params.max_ranks_per_compute_node);
 
-  GraphParams const graph_params{get_num_local_vertices(augmented_edges), augmented_edges.size(),comm};
+  GraphParams const graph_params{get_num_local_vertices(augmented_edges),
+                                 augmented_edges.size(), comm};
 
   auto gather_root_logger = spdlog::get("gather");
   std::size_t const global_n =
@@ -218,12 +221,11 @@ auto filter_boruvka_impl(AlgoParameters const &algo_params,
                             grid_comm, SrcDstWeightIdOrder<WEdgeId>{});
     timer().stop_and_append();
 
-    return boruvka_core(algo_params, std::move(r.leftover_edges),
-                        std::move(r.mst_edge_ids), grid_comm);
+    r.mst_edge_ids = boruvka_core(algo_params, std::move(r.leftover_edges),
+                                  std::move(r.mst_edge_ids), grid_comm);
     timer().stop_and_append();
-  } else {
-    return r.mst_edge_ids;
   }
+  return r.mst_edge_ids;
 }
 
 std::vector<WEdge> filter_boruvka(AlgoParameters const &algo_params,

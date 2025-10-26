@@ -16,6 +16,12 @@ enum class VertexCompactificationLevel {
   do_not_compact_in_first_round,
   compact_in_first_round
 };
+
+struct FilterBoruvkaParamters {
+  double basecase_degree_threshold = 6.0;
+  std::size_t stop_right_recursion_threshold_per_pe = 5'000;
+};
+
 struct AlgoParameters {
   AlgoParameters() {
     KASSERT(kamping::mpi_env.initialized());
@@ -29,6 +35,7 @@ struct AlgoParameters {
   std::size_t max_ranks_per_compute_node = 1;
   std::size_t distributed_boruvka_vertex_threshold = 35'000;
   double local_reduction_edge_threshold = 0.5;
+  FilterBoruvkaParamters filter_parameters;
   CompressionLevel compression_level = CompressionLevel::do_not_compress;
   LocalReductionLevel local_reduction_level = LocalReductionLevel::none;
   VertexCompactificationLevel vertex_compaction_level =

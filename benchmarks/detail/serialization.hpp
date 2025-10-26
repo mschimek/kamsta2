@@ -8,9 +8,13 @@
 
 namespace kamsta {
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
+    FilterBoruvkaParamters, basecase_degree_threshold,
+    stop_right_recursion_threshold_per_pe)
+
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     AlgoParameters, distributed_boruvka_vertex_threshold, compression_level,
     local_reduction_level, local_reduction_edge_threshold,
-    vertex_compaction_level)
+    vertex_compaction_level, filter_parameters)
 
 NLOHMANN_JSON_SERIALIZE_ENUM(
     LocalReductionLevel,
@@ -46,5 +50,6 @@ NLOHMANN_JSON_SERIALIZE_ENUM(CheckLevel,
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     Parameters, kagen_option_string, num_iterations, num_pe, num_threads,
-    max_ranks_per_compute_node, check_level, spdlog_level, algorithm, algo_params)
+    max_ranks_per_compute_node, check_level, spdlog_level, algorithm,
+    algo_params)
 } // namespace mst::benchmark
