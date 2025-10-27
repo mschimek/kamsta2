@@ -94,6 +94,22 @@ struct GraphParams {
   std::size_t initial_global_num_vertices;
 };
 
+struct RecursionTracker {
+  void descend_left() { computational_path.push_back('L'); }
+  void descend_right() { computational_path.push_back('R'); }
+  void return_back() {
+    KASSERT(computational_path.size() > 0);
+    computational_path.resize(computational_path.size() - 1);
+  }
+  std::string get_path() const { return computational_path; }
+  std::string computational_path;
+};
+
+RecursionTracker &get_recursion_tracker() {
+  static RecursionTracker tracker;
+  return tracker;
+}
+
 bool stop_recursion(AlgoParameters const &algo_params,
                     GraphParams const &graph_params,
                     std::size_t local_num_edges,
@@ -141,24 +157,47 @@ Result recursive_call(
     mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm> const &grid_comm) {
   using namespace kamping;
   using namespace kamping::measurements;
+  auto &recursion_tracker = get_recursion_tracker();
+  auto const agg_ops = {GlobalAggregationMode::sum, GlobalAggregationMode::max,
+                        GlobalAggregationMode::min};
+
+  measurements::counter().add("edges--" + recursion_tracker.get_path(),
+                              static_cast<std::int64_t>(edges.size()), agg_ops);
 
   if (stop_recursion(algo_params, graph_params, edges.size(),
                      grid_comm.global_comm())) {
-    return Result{.mst_edge_ids = boruvka_core(algo_params, std::move(edges),
-                                               std::move(mst_edge_ids),
-                                               parent_array, grid_comm),
-                  .leftover_edges = {}};
+
+    timer().synchronize_and_start("basecase-dist-boruvka");
+    Result r{.mst_edge_ids =
+                 boruvka_core(algo_params, std::move(edges),
+                              std::move(mst_edge_ids), parent_array, grid_comm),
+             .leftover_edges = {}};
+    timer().stop_and_append();
+    return r;
   }
 
   auto [light_edges, heavy_edges] =
       partition_edges(std::move(edges), grid_comm.global_comm());
 
+  measurements::counter().add("light_edges--" + recursion_tracker.get_path(),
+                              static_cast<std::int64_t>(light_edges.size()),
+                              agg_ops);
+  measurements::counter().add("heavy_edges--" + recursion_tracker.get_path(),
+                              static_cast<std::int64_t>(heavy_edges.size()),
+                              agg_ops);
+
   timer().synchronize_and_start("filter-boruvka-left");
+  recursion_tracker.descend_left();
   Result result =
       recursive_call(algo_params, graph_params, std::move(light_edges),
                      std::move(mst_edge_ids), parent_array, grid_comm);
+  recursion_tracker.return_back();
   timer().stop_and_append();
+
   timer().synchronize_and_start("filter-edges");
+  measurements::counter().add(
+      "leftover_edges--" + recursion_tracker.get_path(),
+      static_cast<std::int64_t>(result.leftover_edges.size()), agg_ops);
   heavy_edges =
       do_global_edge_filtering(parent_array, grid_comm, std::move(heavy_edges),
                                std::move(result.leftover_edges));
@@ -169,14 +208,16 @@ Result recursive_call(
                             grid_comm.global_comm())) {
     timer().synchronize_and_start("filter-boruvka-right");
     {
-      timer().synchronize_and_start("redistribute-edges");
+      timer().synchronize_and_start("redistribute-edges-before-recursion");
       heavy_edges = sort(std::span<WEdgeId const>{heavy_edges}, grid_comm,
                          SrcDstWeightIdOrder<WEdgeId>{});
       timer().stop_and_append();
     }
+    recursion_tracker.descend_right();
     result =
         recursive_call(algo_params, graph_params, std::move(heavy_edges),
                        std::move(result.mst_edge_ids), parent_array, grid_comm);
+    recursion_tracker.return_back();
     timer().stop_and_append();
   } else {
     result.leftover_edges = std::move(heavy_edges);
