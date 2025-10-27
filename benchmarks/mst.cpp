@@ -30,8 +30,6 @@ namespace mst {
 
 namespace benchmark {
 
-
-
 std::vector<kamsta::WEdge>
 run_algorithm(Parameters const &params, std::vector<kamsta::WEdge> &&edgelist) {
   using namespace kamping::measurements;
@@ -86,7 +84,8 @@ void run_experiments(Parameters const &params,
     auto const total_num_edges =
         comm.allreduce_single(send_buf(mst_edges.size()), op(ops::plus<>{}));
     if (comm.is_root()) {
-      std::cout << "MSTWeight=" << total_weight << " #edges=" << total_num_edges
+      std::cout << "mst-weight=" << total_weight << " num-mst-edges=" << total_num_edges
+                << " instance='" << params.kagen_option_string << "'"
                 << std::endl;
     }
     counter().add("mst_weight", mst_weight,
