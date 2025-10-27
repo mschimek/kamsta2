@@ -3,9 +3,8 @@ project(KaMSTa)
 
 include(FetchContent)
 
-set(KAMSTA_WARNINGS
-    ""
-    CACHE STRING "Semicolon-separated warning flags for the the kamsta target")
+# set(KAMSTA_WARNINGS "" CACHE STRING "Semicolon-separated warning flags for the
+# the kamsta target")
 
 FetchContent_Declare(
   kaval
@@ -179,6 +178,12 @@ else()
     WARNING
       "SPDLOG_ACTIVE_LEVEL is empty; SPDLOG_ACTIVE_LEVEL will not be defined")
 endif()
+
+# option(USE_ADDRESS_SANITIZER "Compile with Thread Sanitizer enabled" OFF)
+# if(USE_ADDRESS_SANITIZER) message("USE_ADDRESS_SANITIZER: "
+# ${USE_ADDRESS_SANITIZER}) target_compile_options(base_target INTERFACE
+# -fsanitize=address -g -fno-omit-frame-pointer) target_link_options(base_target
+# INTERFACE -fsanitize=address) endif()
 
 add_subdirectory(include)
 add_subdirectory(benchmarks)

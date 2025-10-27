@@ -38,7 +38,7 @@
                 "CMAKE_BUILD_TYPE": "Release",
 		"SPDLOG_ACTIVE_LEVEL": "SPDLOG_LEVEL_CRITICAL",
                 "CMAKE_CXX_FLAGS": "-DNDEBUG -gdwarf-3 -O3 -march=native -DKASSERT_ASSERTION_LEVEL=0",
-		"KAMSTA_WARNINGS": "$env{WARNING}"
+		"KAMSTA_WARNINGS": "$env{WARNINGS}"
             }
         }, {
             "name": "release-with-kassert",
@@ -58,7 +58,7 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug",
                 "CMAKE_CXX_FLAGS": "-g -Og -march=native",
-		"KAMSTA_WARNINGS": "$env{WARNING}"
+		"KAMSTA_WARNINGS": "$env{WARNINGS}"
             }
         }, {
             "name": "asan",

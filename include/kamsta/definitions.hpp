@@ -7,9 +7,16 @@
 #include <utility>
 #include <vector>
 
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wsign-conversion"
+#endif
 #include <spdlog/fmt/fmt.h>
 #include <spdlog/fmt/ostr.h>
 #include <spdlog/fmt/ranges.h>
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 #include "kamsta/utils/allocators.hpp"
 
@@ -189,7 +196,7 @@ struct LocalWEdgeId {
 
     void set_weight_and_edge_id(uint64_t weight, uint64_t id) {
         weight_   = static_cast<Weight>(weight);
-        local_id_ = id;
+        local_id_ = static_cast<LocalEdgeId>(id);
     }
     std::uint64_t get_edge_id() const {
         return local_id_;

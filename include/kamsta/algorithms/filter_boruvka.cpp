@@ -251,8 +251,6 @@ auto filter_boruvka_impl(AlgoParameters const &algo_params,
   auto gather_root_logger = spdlog::get("gather");
   std::size_t const global_n =
       global_number_vertices(grid_comm.global_comm(), augmented_edges);
-  std::size_t const global_m = grid_comm.global_comm().allreduce_single(
-      send_buf(augmented_edges.size()), op(std::plus<>{}));
   ParentArray parent_array(grid_comm, global_n);
 
   Result r =

@@ -13,7 +13,14 @@
 #pragma GCC diagnostic pop
 #endif
 
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wsign-conversion"
+#endif
 #include <spdlog/spdlog.h>
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 #include "kamsta/definitions.hpp"
 #include "kamsta/utils/mpi_utils.hpp"

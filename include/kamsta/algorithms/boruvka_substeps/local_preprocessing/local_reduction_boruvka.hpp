@@ -4,7 +4,16 @@
 #include "kamsta/datastructures/edge_view.hpp"
 #include "kamsta/utils/utils.hpp"
 #include <kamping/measurements/timer.hpp>
+
+
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wsign-conversion"
+#endif
 #include <spdlog/spdlog.h>
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 namespace kamsta {
 

@@ -9,8 +9,16 @@
 #include <kamping/communicator.hpp>
 #include <kamping/measurements/counter.hpp>
 #include <kamping/measurements/timer.hpp>
+
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wsign-conversion"
+#endif
 #include <kamping/nlohmann_json_adapter/printer.hpp>
 #include <kamping/spdlog_adapter/logging.hpp>
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 #include <kassert/kassert.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <nlohmann/json.hpp>
@@ -84,9 +92,9 @@ void run_experiments(Parameters const &params,
     auto const total_num_edges =
         comm.allreduce_single(send_buf(mst_edges.size()), op(ops::plus<>{}));
     if (comm.is_root()) {
-      std::cout << "mst-weight=" << total_weight << " num-mst-edges=" << total_num_edges
-                << " instance='" << params.kagen_option_string << "'"
-                << std::endl;
+      std::cout << "mst-weight=" << total_weight
+                << " num-mst-edges=" << total_num_edges << " instance='"
+                << params.kagen_option_string << "'" << std::endl;
     }
     counter().add("mst_weight", mst_weight,
                   {GlobalAggregationMode::min, GlobalAggregationMode::max,

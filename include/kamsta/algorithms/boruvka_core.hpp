@@ -3,9 +3,16 @@
 #include <kamping/collectives/alltoall.hpp>
 #include <kamping/communicator.hpp>
 #include <kamping/measurements/timer.hpp>
-#include <spdlog/spdlog.h>
 
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wsign-conversion"
+#endif
 #include <kamping/spdlog_adapter/logging.hpp>
+#include <spdlog/spdlog.h>
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 #include "kamsta/algorithms/boruvka_substeps/component_contraction.hpp"
 #include "kamsta/algorithms/boruvka_substeps/component_root_computation.hpp"
@@ -81,7 +88,7 @@ auto boruvka_step(Graph &graph, default_init_vector<GlobalEdgeId> mst_edge_ids,
     for (std::size_t i = 0; i < vertex_representatives.size(); ++i) {
       if (!vertex_representatives[i].is_isolated_vertex()) {
         ParentArray::IndexedVId elem;
-        elem.index = graph.get_global_id(i);
+        elem.index = graph.get_global_id(static_cast<LocalVId>(i));
         elem.value = vertex_representatives[i].get_vertex_value();
         if (elem.index != elem.value) {
           pa_updates.push_back(elem);

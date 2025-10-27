@@ -19,8 +19,8 @@ public:
         num_owned_vertices_(graph.num_owned_vertices()) {
     compactified_to_original_.resize(num_owned_vertices_);
     parallel_for(0u, num_owned_vertices_, [&](std::size_t i) {
-      compactified_to_original_[i] =
-          graph.get_global_id(i + !graph.owns_min_vertex());
+      compactified_to_original_[i] = graph.get_global_id(
+          static_cast<LocalVId>(i + !graph.owns_min_vertex()));
     });
     compactified_to_original_ =
         comm.allgatherv(kamping::send_buf(compactified_to_original_));

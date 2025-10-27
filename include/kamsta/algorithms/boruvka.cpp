@@ -1,9 +1,17 @@
 #include <kamping/collectives/alltoall.hpp>
 #include <kamping/communicator.hpp>
 #include <kamping/measurements/timer.hpp>
-#include <spdlog/spdlog.h>
 
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wsign-conversion"
+#endif
+#include <spdlog/spdlog.h>
 #include <kamping/spdlog_adapter/logging.hpp>
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+
 
 #include "algorithms/boruvka_substeps/compact_vertices.hpp"
 #include "algorithms/boruvka_substeps/local_preprocessing/dispatcher.hpp"

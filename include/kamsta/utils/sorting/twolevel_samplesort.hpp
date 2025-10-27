@@ -6,8 +6,15 @@
 #include <span>
 #include <vector>
 
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wsign-conversion"
+#endif
 #include <spdlog/fmt/ostr.h>
 #include <spdlog/spdlog.h>
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 #include "RQuick/RQuick.hpp"
 #include "kamping/collectives/allreduce.hpp"
