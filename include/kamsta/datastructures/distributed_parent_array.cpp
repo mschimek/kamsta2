@@ -5,6 +5,7 @@
 #include "kamsta/utils/parallelism.hpp"
 
 #include <kamping/collectives/allreduce.hpp>
+#include <kassert/kassert.hpp>
 
 #include <cstddef>
 #include <ranges>

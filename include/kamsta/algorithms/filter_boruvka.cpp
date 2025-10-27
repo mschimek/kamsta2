@@ -94,7 +94,8 @@ struct GraphParams {
   std::size_t initial_global_num_vertices;
 };
 
-struct RecursionTracker {
+class RecursionTracker {
+public:
   void descend_left() { computational_path.push_back('L'); }
   void descend_right() { computational_path.push_back('R'); }
   void return_back() {
@@ -102,6 +103,8 @@ struct RecursionTracker {
     computational_path.resize(computational_path.size() - 1);
   }
   std::string get_path() const { return computational_path; }
+
+private:
   std::string computational_path;
 };
 
@@ -168,9 +171,9 @@ Result recursive_call(
                      grid_comm.global_comm())) {
 
     timer().synchronize_and_start("basecase-dist-boruvka");
-    Result r{.mst_edge_ids =
-                 boruvka_core(algo_params, std::move(edges),
-                              std::move(mst_edge_ids), parent_array, grid_comm),
+    Result r{.mst_edge_ids = boruvka_core(
+                 algo_params, std::move(edges), std::move(mst_edge_ids),
+                 parent_array, grid_comm, recursion_tracker.get_path()),
              .leftover_edges = {}};
     timer().stop_and_append();
     return r;

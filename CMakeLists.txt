@@ -3,8 +3,9 @@ project(KaMSTa)
 
 include(FetchContent)
 
-set(KAMSTA_WARNINGS "" CACHE STRING
-    "Semicolon-separated warning flags for the the kamsta target")
+set(KAMSTA_WARNINGS
+    ""
+    CACHE STRING "Semicolon-separated warning flags for the the kamsta target")
 
 FetchContent_Declare(
   kaval
@@ -15,7 +16,7 @@ FetchContent_Declare(
 FetchContent_Declare(
   kamping
   GIT_REPOSITORY https://github.com/kamping-site/kamping.git
-  GIT_TAG 1effe84
+  GIT_TAG 97387a6
   SYSTEM)
 
 FetchContent_Declare(
@@ -24,39 +25,47 @@ FetchContent_Declare(
   GIT_TAG v2.3.2
   SYSTEM)
 
-FetchContent_Declare(magic-enum
-  GIT_REPOSITORY  https://github.com/Neargye/magic_enum.git
-  GIT_TAG         v0.9.7
-  SYSTEM
-)
+FetchContent_Declare(
+  magic-enum
+  GIT_REPOSITORY https://github.com/Neargye/magic_enum.git
+  GIT_TAG v0.9.7
+  SYSTEM)
 
 message(STATUS "CMAKE_CXX_FLAGS before tlx: ${CMAKE_CXX_FLAGS}")
 set(_ORIGINAL_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
-FetchContent_Declare(tlx
-  GIT_REPOSITORY  https://github.com/tlx/tlx.git
-  GIT_TAG         cf83363
-  SYSTEM
-)
+FetchContent_Declare(
+  tlx
+  GIT_REPOSITORY https://github.com/tlx/tlx.git
+  GIT_TAG cf83363
+  SYSTEM)
 FetchContent_MakeAvailable(tlx)
 set(CMAKE_CXX_FLAGS ${_ORIGINAL_CXX_FLAGS})
 
 message(STATUS "CMAKE_CXX_FLAGS before ips4o:  ${CMAKE_CXX_FLAGS}")
 
-FetchContent_Declare(ips4o
-  GIT_REPOSITORY  https://github.com/mschimek/ips4o.git
-  GIT_TAG         eb30352
-  SYSTEM
-)
+FetchContent_Declare(
+  ips4o
+  GIT_REPOSITORY https://github.com/mschimek/ips4o.git
+  GIT_TAG eb30352
+  SYSTEM)
 FetchContent_MakeAvailable(ips4o)
 message(STATUS "CMAKE_CXX_FLAGS before kadis: ${CMAKE_CXX_FLAGS}")
 
-FetchContent_Declare(kadis
-  GIT_REPOSITORY  https://github.com/mschimek/KaDiS.git
-  GIT_TAG         868a0e7
-  SYSTEM
-)
+FetchContent_Declare(
+  kadis
+  GIT_REPOSITORY https://github.com/mschimek/KaDiS.git
+  GIT_TAG 868a0e7
+  SYSTEM)
 
 FetchContent_MakeAvailable(kaval kamping cli11 magic-enum kadis)
+
+FetchContent_Declare(
+  kassert
+  GIT_REPOSITORY https://github.com/kamping-site/kassert.git
+  GIT_TAG a01c484
+  SYSTEM)
+
+FetchContent_MakeAvailable(kassert)
 
 FetchContent_Declare(
   bakward-mpi
@@ -66,11 +75,11 @@ FetchContent_Declare(
 
 FetchContent_MakeAvailable(bakward-mpi)
 
-FetchContent_Declare(parlaylib
-  GIT_REPOSITORY  https://github.com/mschimek/parlaylib.git
-  GIT_TAG         fa366f4
-  SYSTEM
-)
+FetchContent_Declare(
+  parlaylib
+  GIT_REPOSITORY https://github.com/mschimek/parlaylib.git
+  GIT_TAG fa366f4
+  SYSTEM)
 
 FetchContent_Declare(
   kamping-spdlog-adapter
@@ -88,23 +97,19 @@ FetchContent_Declare(
 
 FetchContent_MakeAvailable(nlohmann_json)
 
-set(SPDLOG_ACTIVE_LEVEL "SPDLOG_LEVEL_DEBUG" CACHE STRING "Value used for SPDLOG_ACTIVE_LEVEL")
-
-
-
+set(SPDLOG_ACTIVE_LEVEL
+    "SPDLOG_LEVEL_DEBUG"
+    CACHE STRING "Value used for SPDLOG_ACTIVE_LEVEL")
 
 set(KAGEN_USE_SPARSEHASH OFF)
 set(KAGEN_ENABLE_BRAIN_GRAPH OFF)
 FetchContent_Declare(
   kagen
   GIT_REPOSITORY https://github.com/KarlsruheGraphGeneration/KaGen.git
-  GIT_TAG 27b8367
+  GIT_TAG acb84bf
   SYSTEM)
 
-FetchContent_MakeAvailable(
-  kagen
-  parlaylib
-)
+FetchContent_MakeAvailable(kagen parlaylib)
 
 message(STATUS "CMAKE_CXX_FLAGS after configuring deps:  ${CMAKE_CXX_FLAGS}")
 
@@ -117,16 +122,27 @@ target_link_libraries(kamping_nlohmann_json_adapter
                       INTERFACE kamping::kamping nlohmann_json::nlohmann_json)
 add_library(kamping::nlohmann_json_adapter ALIAS kamping_nlohmann_json_adapter)
 
-
-add_library(base_target INTERFACE )
+add_library(base_target INTERFACE)
 target_link_libraries(base_target INTERFACE tlx)
-target_link_libraries(base_target INTERFACE KaGen::KaGen kamping::kamping CLI11::CLI11 kamping::spdlog-adapter nlohmann_json::nlohmann_json kamping::nlohmann_json_adapter kadis magic_enum::magic_enum parlay)
-target_include_directories(base_target INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(
+  base_target
+  INTERFACE KaGen::KaGen
+            kamping::kamping
+            kassert::kassert
+            CLI11::CLI11
+            kamping::spdlog-adapter
+            nlohmann_json::nlohmann_json
+            kamping::nlohmann_json_adapter
+            kadis
+            magic_enum::magic_enum
+            parlay)
+target_include_directories(base_target
+                           INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
-if (KAMSTA_WARNINGS)
- message(STATUS "Applying custom warnings: ${KAMSTA_WARNINGS}")
- separate_arguments(KAMSTA_WARNINGS)
- target_compile_options(base_target INTERFACE ${KAMSTA_WARNINGS})
+if(KAMSTA_WARNINGS)
+  message(STATUS "Applying custom warnings: ${KAMSTA_WARNINGS}")
+  separate_arguments(KAMSTA_WARNINGS)
+  target_compile_options(base_target INTERFACE ${KAMSTA_WARNINGS})
 endif()
 
 set(RQUICK_WITHOUT_OPENMP ON)
@@ -138,26 +154,31 @@ find_package(TBB REQUIRED)
 find_package(OpenMP REQUIRED)
 find_package(Threads REQUIRED)
 
-
 add_subdirectory(external2/growt/growt EXCLUDE_FROM_ALL)
 add_library(growt INTERFACE)
-target_include_directories(growt SYSTEM INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/external2/growt>)
-target_include_directories(growt SYSTEM INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/external2/growt/growt>)
-
+target_include_directories(
+  growt SYSTEM
+  INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/external2/growt>)
+target_include_directories(
+  growt SYSTEM
+  INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/external2/growt/growt>
+)
 
 target_compile_definitions(kadis PRIVATE RQUICK_WITHOUT_OPENMP)
 
 target_link_libraries(base_target INTERFACE growt)
 target_link_libraries(base_target INTERFACE ips4o)
- target_compile_options(base_target INTERFACE ${KAMSTA_WARNINGS})
+target_compile_options(base_target INTERFACE ${KAMSTA_WARNINGS})
 
-if (SPDLOG_ACTIVE_LEVEL)
- target_compile_definitions(base_target INTERFACE SPDLOG_ACTIVE_LEVEL=${SPDLOG_ACTIVE_LEVEL})
- message(STATUS "SPDLOG_ACTIVE_LEVEL set to ${SPDLOG_ACTIVE_LEVEL}")
+if(SPDLOG_ACTIVE_LEVEL)
+  target_compile_definitions(
+    base_target INTERFACE SPDLOG_ACTIVE_LEVEL=${SPDLOG_ACTIVE_LEVEL})
+  message(STATUS "SPDLOG_ACTIVE_LEVEL set to ${SPDLOG_ACTIVE_LEVEL}")
 else()
-  message(WARNING "SPDLOG_ACTIVE_LEVEL is empty; SPDLOG_ACTIVE_LEVEL will not be defined")
+  message(
+    WARNING
+      "SPDLOG_ACTIVE_LEVEL is empty; SPDLOG_ACTIVE_LEVEL will not be defined")
 endif()
-
 
 add_subdirectory(include)
 add_subdirectory(benchmarks)

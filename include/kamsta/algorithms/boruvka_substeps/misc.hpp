@@ -11,8 +11,8 @@
 namespace kamsta {
 template <typename Graph, typename Communicator>
 inline bool stop_distributed_boruvka(Graph const& graph, Communicator const& comm, AlgoParameters const& params) {
-    using namespace kamping;
-    std::size_t global_num_vertices = comm.allreduce_single(send_buf(graph.local_n()), op(ops::plus<>{}));
+    using namespace kamping::params;
+    std::size_t global_num_vertices = comm.allreduce_single(send_buf(graph.local_n()), op(kamping::ops::plus<>{}));
     bool const  stop_boruvka        = global_num_vertices <= params.distributed_boruvka_vertex_threshold;
     return stop_boruvka;
 }
@@ -64,7 +64,7 @@ public:
     /// @brief We assume that the global edge ids are globally sorted (increasing order)
     template <typename Communicator>
     EdgeIndexLocator(GlobalEdgeId max_edge_id, Communicator const& comm) {
-        using namespace kamping;
+        using namespace kamping::params;
         global_distribution_ = comm.allgather(send_buf(GlobalIdInterval{max_edge_id, comm.rank_signed()}));
         auto it = std::remove_if(global_distribution_.begin(), global_distribution_.end(), [](auto const& interval) {
             return interval.is_empty();
@@ -103,10 +103,10 @@ public:
     template <typename WEdgeType>
     std::vector<WEdgeType>
     execute(std::span<WEdgeType const> reference_edges, std::span<GlobalEdgeId const> mst_edge_global_ids) && {
-        using namespace kamping;
+        using namespace kamping::params;
         // compute global edge offsets
         GlobalEdgeId min_id =
-            comm_.exscan_single(send_buf(reference_edges.size()), op(std::plus<>{}), kamping::values_on_rank_0(0ull));
+            comm_.exscan_single(send_buf(reference_edges.size()), op(std::plus<>{}), values_on_rank_0(0ull));
         GlobalEdgeId max_id = reference_edges.empty() ? GLOBAL_EDGEID_UNDEFINED : (min_id + reference_edges.size() - 1);
         // send information about MST edge to rank originally owning the edge
         auto const recv_mst_edge_ids = exchange_global_ids(max_id, mst_edge_global_ids);
@@ -115,7 +115,7 @@ public:
 
 private:
     auto exchange_global_ids(GlobalEdgeId max_id, std::span<GlobalEdgeId const> mst_edge_global_ids) const {
-        using namespace kamping;
+        using namespace kamping::params;
         EdgeIndexLocator locator(max_id, comm_);
         auto             generate = [&](std::size_t index) {
             return mst_edge_global_ids[index];

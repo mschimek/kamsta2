@@ -3,6 +3,7 @@
 #include <cstddef>
 
 #include <kamping/communicator.hpp>
+#include <kassert/kassert.hpp>
 #include <spdlog/spdlog.h>
 
 namespace kamsta {

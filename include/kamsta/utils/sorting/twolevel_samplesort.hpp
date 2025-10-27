@@ -57,13 +57,13 @@ SplitterDistribution
 compute_splitter_distribution(std::size_t local_sample_size,
                               Communicator const &comm,
                               std::size_t next_level_group_size) {
-  using namespace kamping;
+  using namespace kamping::params;
 
   SplitterDistribution res;
   res.global_sample_size =
-      comm.allreduce_single(send_buf(local_sample_size), op(ops::plus<>{}));
+      comm.allreduce_single(send_buf(local_sample_size), op(std::plus<>{}));
   res.global_sample_prefix = comm.exscan_single(
-      send_buf(local_sample_size), op(ops::plus<>{}), values_on_rank_0(0ull));
+      send_buf(local_sample_size), op(std::plus<>{}), values_on_rank_0(0ull));
 
   std::size_t remainder = comm.size() % next_level_group_size;
   bool is_last_group_incomplete = remainder != 0;
@@ -85,7 +85,7 @@ template <typename T, typename Communicator, typename Comp>
 default_init_vector<T>
 compute_splitters(std::vector<T> &local_samples, Communicator const &comm,
                   std::size_t next_level_group_size, Comp &&comp) {
-  using namespace kamping;
+  using namespace kamping::params;
   MPI_Datatype mpi_type_t = kamping::mpi_datatype<T>();
   int tag = 10'000;
   std::mt19937_64 gen(comm.rank());
@@ -175,7 +175,7 @@ template <typename T, typename Communicator>
 default_init_vector<T> exchange_level_one(
     std::span<T const> elements, default_init_vector<int> &&destinations,
     mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm) {
-  using namespace kamping;
+  using namespace kamping::params;
   auto rerouted_elements = intra_node_proxy_exchange(
       elements, destinations,
       grid_comm); // also sets destinations to -1 for elements rerouted in proxy
@@ -218,7 +218,7 @@ template <typename T, typename Communicator>
 default_init_vector<T> exchange_level_two(
     default_init_vector<T> &&elements, default_init_vector<int> &&destinations,
     mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm) {
-  using namespace kamping;
+  using namespace kamping::params;
   auto generate = [&](std::size_t index) { return elements[index]; };
 
   auto destination = [&](std::size_t index) { return destinations[index]; };
@@ -252,7 +252,8 @@ default_init_vector<int> partition_first_level(
         static_cast<int>(std::distance(splitters.begin(), it));
   };
   parallel_for(0, elements.size(), compute_destination);
-  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "splitters level one {}", splitters);
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "splitters level one {}",
+                      splitters);
   return destinations;
 }
 
@@ -320,7 +321,9 @@ sort(std::span<T const> elements,
   recv_elements = exchange_level_two(std::move(recv_elements),
                                      std::move(partitions), grid_comm);
   kamping::measurements::timer().stop_and_append();
-  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "exchange level two num recv elems {}", recv_elements.size());
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
+                      "exchange level two num recv elems {}",
+                      recv_elements.size());
   kamping::measurements::timer().synchronize_and_start("local-sorting");
   ips4o::parallel::sort(recv_elements.begin(), recv_elements.end(), comp);
   kamping::measurements::timer().stop_and_append();

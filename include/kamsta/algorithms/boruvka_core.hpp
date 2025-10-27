@@ -33,7 +33,7 @@ auto boruvka_step(Graph &graph, default_init_vector<GlobalEdgeId> mst_edge_ids,
                   Comm const &grid_comm, ParentArray *parent_array,
                   AlgoParameters const &algo_params,
                   stats::BoruvkaStats &stats) {
-  using namespace kamping;
+  using namespace kamping::params;
   using namespace kamping::measurements;
 
   auto gather_root_logger = spdlog::get("gather");
@@ -50,7 +50,7 @@ auto boruvka_step(Graph &graph, default_init_vector<GlobalEdgeId> mst_edge_ids,
 
   timer().synchronize_and_start("compute_component_roots");
   auto vertex_representatives =
-      ComputeComponentRoots{min_edge_idxs, graph, comm_world(),
+      ComputeComponentRoots{min_edge_idxs, graph, grid_comm.global_comm(),
                             algo_params.num_threads}
           .execute();
   timer().stop_and_append();
@@ -66,7 +66,7 @@ auto boruvka_step(Graph &graph, default_init_vector<GlobalEdgeId> mst_edge_ids,
 
   timer().synchronize_and_start("contract_components");
   SPDLOG_DEBUG("contract components");
-  ComponentContraction{graph, vertex_representatives, comm_world(),
+  ComponentContraction{graph, vertex_representatives, grid_comm.global_comm(),
                        algo_params.num_threads}
       .compute_representatives();
 
@@ -148,15 +148,15 @@ inline auto boruvka_basecase(default_init_vector<WEdgeId> augmented_edges,
                              VertexLookupTable &vertex_lookup_table,
                              mpi::MultithreadComm const &comm,
                              stats::BoruvkaStats &stats) {
-  using namespace kamping;
+  using namespace kamping::params;
   using namespace kamping::measurements;
   timer().synchronize_and_start("base_case");
   ips4o::parallel::sort(augmented_edges.begin(), augmented_edges.end(),
                         SrcDstWeightOrder<WEdgeId>{});
   VId const max_vertex =
       get_maximum_source_vertex(is_sorted_tag, augmented_edges);
-  [[maybe_unused]] std::size_t const n =
-      comm.allreduce_single(send_buf(max_vertex + 1ull), op(ops::max<>{}));
+  [[maybe_unused]] std::size_t const n = comm.allreduce_single(
+      send_buf(max_vertex + 1ull), op(kamping::ops::max<>{}));
 
   if (parent_array) {
     auto base_case_mst_edge_ids = dense_boruvka_allreduce(
@@ -214,11 +214,13 @@ inline default_init_vector<GlobalEdgeId> boruvka_core(
     AlgoParameters const &algo_params,
     default_init_vector<WEdgeId> augmented_edges,
     default_init_vector<GlobalEdgeId> mst_edge_ids, ParentArray *parent_array,
-    mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm> const &grid_comm) {
+    mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm> const &grid_comm,
+    std::string recursion_level = "") {
   using namespace kamping;
   using namespace kamping::measurements;
 
   stats::BoruvkaStats stats;
+  stats.name_suffix = recursion_level;
 
   // some boilerplate for running one boruvka step/round
   VertexLookupTable vertex_table;
@@ -263,19 +265,22 @@ inline default_init_vector<GlobalEdgeId> boruvka_core(
     AlgoParameters const &algo_params,
     default_init_vector<WEdgeId> augmented_edges,
     default_init_vector<GlobalEdgeId> mst_edge_ids,
-    mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm> const &grid_comm) {
+    mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm> const &grid_comm,
+    std::string recursion_level = "") {
   return internal::boruvka_core(algo_params, std::move(augmented_edges),
-                                std::move(mst_edge_ids), nullptr, grid_comm);
+                                std::move(mst_edge_ids), nullptr, grid_comm,
+                                recursion_level);
 }
 
 inline default_init_vector<GlobalEdgeId> boruvka_core(
     AlgoParameters const &algo_params,
     default_init_vector<WEdgeId> augmented_edges,
     default_init_vector<GlobalEdgeId> mst_edge_ids, ParentArray &parent_array,
-    mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm> const &grid_comm) {
+    mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm> const &grid_comm,
+    std::string recursion_level = "") {
   return internal::boruvka_core(algo_params, std::move(augmented_edges),
                                 std::move(mst_edge_ids), &parent_array,
-                                grid_comm);
+                                grid_comm, recursion_level);
 }
 
 } // namespace kamsta

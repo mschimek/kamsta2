@@ -124,7 +124,7 @@ allreduce_min(std::size_t n,
               std::span<std::atomic<LocalEdgeId> const> min_edges,
               std::span<EdgeType const> edges, std::span<VId const> vertices,
               default_init_vector<WEdgeId> &&allreduce_buffer) {
-  using namespace kamping;
+  using namespace kamping::params;
   allreduce_buffer.resize(n);
   parallel_init(allreduce_buffer, [](std::size_t) {
     return WEdgeId{VID_UNDEFINED, VID_UNDEFINED, WEIGHT_INF,
@@ -155,9 +155,9 @@ allreduce_min(std::size_t n,
       allreduce_buffer[i] = reduce_edge;
     }
   });
-  comm_world().allreduce(
+  kamping::comm_world().allreduce(
       send_recv_buf(allreduce_buffer),
-      op(WeightSrcDstReducer<WEdgeId>{}, ops::non_commutative));
+      op(WeightSrcDstReducer<WEdgeId>{}, kamping::ops::non_commutative));
   return allreduce_buffer;
 }
 
@@ -448,7 +448,7 @@ auto dense_boruvka_allreduce(std::size_t const n, std::span<EdgeType> edges,
 inline std::vector<WEdge>
 dense_boruvka_allreduce(AlgoParameters const &algo_params,
                         std::vector<WEdge> &&edges) {
-  using namespace kamping;
+  using namespace kamping::params;
   mpi::MultithreadComm comm;
   comm.set_thread_size(algo_params.num_threads);
   switch (algo_params.compression_level) {
@@ -459,8 +459,8 @@ dense_boruvka_allreduce(AlgoParameters const &algo_params,
                           SrcDstWeightOrder<WEdgeId>{});
     VId const max_vertex =
         get_maximum_source_vertex(is_sorted_tag, augmented_edges);
-    [[maybe_unused]] std::size_t const n =
-        comm.allreduce_single(send_buf(max_vertex + 1ull), op(ops::max<>{}));
+    [[maybe_unused]] std::size_t const n = comm.allreduce_single(
+        send_buf(max_vertex + 1ull), op(kamping::ops::max<>{}));
     auto mst_edge_ids = dense_boruvka_allreduce(n, std::span{augmented_edges});
     auto input_edges = input_data.extract_wedges();
     return RedistributeMstEdges{comm}.execute(
