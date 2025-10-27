@@ -3,8 +3,9 @@ project(KaMSTa)
 
 include(FetchContent)
 
-# set(KAMSTA_WARNINGS "" CACHE STRING "Semicolon-separated warning flags for the
-# the kamsta target")
+set(KAMSTA_WARNINGS
+    ""
+    CACHE STRING "Semicolon-separated warning flags for the kamsta target")
 
 FetchContent_Declare(
   kaval

@@ -11,7 +11,16 @@
 #include <kamping/mpi_datatype.hpp>
 
 #include <cmath>
+
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wnull-dereference"
+#endif
 #include <parlay/primitives.h>
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+
 #include <random>
 
 namespace kamsta {
@@ -35,7 +44,8 @@ template <typename T, typename Comm>
 std::vector<T> draw_samples(std::span<T const> elements, Comm const &comm) {
   std::size_t const oversampling_ratio = 32;
   std::size_t const num_samples =
-      1 + (oversampling_ratio * std::log2(comm.size()));
+      1u + static_cast<std::size_t>((static_cast<double>(oversampling_ratio) *
+                                     std::log2(comm.size())));
   std::size_t const seed = comm.rank() + 42;
   return draw_samples(elements, num_samples, seed);
 }
@@ -86,7 +96,6 @@ partition_edges(default_init_vector<EdgeType> edges, Comm const &comm) {
     return edge.get_weight() > pivot;
   };
 
-  const std::size_t num_edges = edges.size();
   const std::size_t num_light_edges = parlay::count_if(edges, is_light);
   default_init_vector<EdgeType> light_edges(num_light_edges);
   default_init_vector<EdgeType> heavy_edges(edges.size() - num_light_edges);

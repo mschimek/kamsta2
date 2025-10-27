@@ -36,7 +36,7 @@ inline std::map<std::string, spdlog::level::level_enum> string_spdlog_level{
     {"error", spdlog::level::err},   {"critical", spdlog::level::critical},
     {"off", spdlog::level::off}};
 
-inline int read_omp_num_threads() {
+inline std::size_t read_omp_num_threads() {
   std::string const env_var = "OMP_NUM_THREADS";
   char const *value = std::getenv(env_var.c_str());
   int num_threads = 1;
@@ -51,7 +51,10 @@ inline int read_omp_num_threads() {
                 << std::endl;
     }
   }
-  return num_threads;
+  if (num_threads <= 0) {
+    std::cerr << "Error: " << env_var << " is negative." << std::endl;
+  }
+  return static_cast<std::size_t>(num_threads);
 }
 
 inline Parameters parse(int argc, char **argv) {

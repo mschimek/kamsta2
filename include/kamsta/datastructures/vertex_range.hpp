@@ -4,7 +4,15 @@
 #include "kamsta/definitions.hpp"
 #include "kamsta/edge_comparators.hpp"
 #include <kassert/kassert.hpp>
+
+#if defined(__GNUC__) || defined(__clang__)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wnull-dereference"
+#endif
 #include <parlay/primitives.h>
+#if defined(__GNUC__) || defined(__clang__)
+    #pragma GCC diagnostic pop
+#endif
 
 namespace kamsta {
 

@@ -96,10 +96,10 @@ void run_experiments(Parameters const &params,
                 << " num-mst-edges=" << total_num_edges << " instance='"
                 << params.kagen_option_string << "'" << std::endl;
     }
-    counter().add("mst_weight", mst_weight,
+    counter().add("mst_weight", static_cast<std::int64_t>(mst_weight),
                   {GlobalAggregationMode::min, GlobalAggregationMode::max,
                    GlobalAggregationMode::sum});
-    counter().add("mst_edges", mst_edges.size(),
+    counter().add("mst_edges", static_cast<std::int64_t>(mst_edges.size()),
                   {GlobalAggregationMode::min, GlobalAggregationMode::max,
                    GlobalAggregationMode::sum});
 

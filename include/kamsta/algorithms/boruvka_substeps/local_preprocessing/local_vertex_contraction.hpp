@@ -29,7 +29,7 @@ compute_min_cut_weights(EdgeView<EdgeType> edgeview) {
     const auto &edge = edges[i];
     if (range.is_strictly_contained(edge))
       return;
-    const LocalEdgeId e_id = i;
+    const LocalEdgeId e_id = static_cast<LocalEdgeId>(i);
     const EdgeIdWeight id_weight{e_id, edge.get_weight()};
     min_cut_weight::write_min(min_cut_weights[normalize(edge.get_src())],
                               id_weight, comp);
@@ -81,9 +81,10 @@ local_vertex_contraction(default_init_vector<EdgeType> edges,
     auto min_cut_weights = compute_min_cut_weights(edge_view);
     auto relevant_local_edges =
         get_relevant_local_edges(edge_view, std::span{min_cut_weights});
-    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),"min cut weights: {}",
-                get_standard_vector(std::span{min_cut_weights}));
-    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "relevant local edges: {}", relevant_local_edges);
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "min cut weights: {}",
+                        get_standard_vector(std::span{min_cut_weights}));
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "relevant local edges: {}",
+                        relevant_local_edges);
     timer().stop_and_append();
     timer().synchronize_and_start("local_vertex_contraction_boruvka");
 

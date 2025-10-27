@@ -1,4 +1,11 @@
+#if defined(__GNUC__) || defined(__clang__)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wnull-dereference"
+#endif
 #include <parlay/primitives.h>
+#if defined(__GNUC__) || defined(__clang__)
+    #pragma GCC diagnostic pop
+#endif
 
 #include "kamsta/datastructures/distributed_array.hpp"
 #include "kamsta/datastructures/distributed_parent_array.hpp"
@@ -60,7 +67,7 @@ auto generate_requests(DistributedArray<VId, mpi::MultithreadComm> &array) {
   auto non_roots = pack_index(is_not_root);
   default_init_vector<VertexParent> requests(non_roots.size());
   parallel_for(0ull, non_roots.size(), [&](std::size_t i) {
-    requests[i].vertex = static_cast<VId>(non_roots[i] + array.begin());
+    requests[i].vertex = non_roots[i] + array.begin();
     requests[i].parent = local_array[non_roots[i]];
     reset_mark(requests[i].parent);
   });

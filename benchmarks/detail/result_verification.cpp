@@ -5,7 +5,16 @@
 #include <kamping/collectives/allreduce.hpp>
 #include <kamping/collectives/barrier.hpp>
 #include <kamping/communicator.hpp>
+
+
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wsign-conversion"
+#endif
 #include <kamping/spdlog_adapter/logging.hpp>
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 bool mst::benchmark::check_result(
     std::vector<kamsta::WEdge> const mst_edges,

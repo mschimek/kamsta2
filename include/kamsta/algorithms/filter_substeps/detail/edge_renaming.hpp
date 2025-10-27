@@ -7,8 +7,15 @@
 #include "kamsta/definitions.hpp"
 #include "kamsta/edge_comparators.hpp"
 
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wnull-dereference"
+#endif
 #include <parlay/hash_table.h>
 #include <parlay/primitives.h>
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 namespace kamsta::internal {
 template <typename T> auto get_max_num_local_vertices(std::span<T> edges) {
@@ -19,10 +26,9 @@ template <typename T> auto get_max_num_local_vertices(std::span<T> edges) {
   return (max_it->get_src() - min_it->get_src()) + 1ull;
 }
 
-static std::size_t get_table_size(const std::size_t num_elements) {
+inline std::size_t get_table_size(const std::size_t num_elements) {
   std::size_t min_size = 5'000;
-  return std::max(min_size,
-                  static_cast<std::size_t>((num_elements + 10) * 1.5));
+  return std::max(min_size, ((num_elements + 10u) * 3u) / 2u);
 }
 template <typename T> auto get_src_vertices(std::span<T> edges) {
   const std::size_t num_local_vertices = get_max_num_local_vertices(edges);

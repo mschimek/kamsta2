@@ -153,8 +153,7 @@ inline auto boruvka_basecase(default_init_vector<WEdgeId> augmented_edges,
                              default_init_vector<GlobalEdgeId> mst_edge_ids,
                              ParentArray *parent_array,
                              VertexLookupTable &vertex_lookup_table,
-                             mpi::MultithreadComm const &comm,
-                             stats::BoruvkaStats &stats) {
+                             mpi::MultithreadComm const &comm) {
   using namespace kamping::params;
   using namespace kamping::measurements;
   timer().synchronize_and_start("base_case");
@@ -262,7 +261,7 @@ inline default_init_vector<GlobalEdgeId> boruvka_core(
   }
   mst_edge_ids = internal::boruvka_basecase(
       augmented_edges, std::move(mst_edge_ids), parent_array, vertex_table,
-      grid_comm.global_comm(), stats);
+      grid_comm.global_comm());
   stats.commit();
   return mst_edge_ids;
 }

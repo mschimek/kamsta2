@@ -15,9 +15,10 @@ class SenderMixin {
 public:
   void set_sender(std::size_t sender) { sender_ = sender; }
   std::size_t get_sender() const { return sender_; }
+  int get_sender_signed() const { return static_cast<int>(sender_); }
 
 protected:
-  std::size_t sender_{0};
+  std::size_t sender_{0u};
 };
 
 template <typename T> class Envelope : public SenderMixin {
@@ -123,7 +124,7 @@ public:
         return env;
       };
       auto destination_req = [&](std::size_t i) {
-        return get_rank(get_req_index(requests[i]));
+        return static_cast<int>(get_rank(get_req_index(requests[i])));
       };
       auto [sbuf, scounts, sdispls] =
           mpi::prepare_send_buf(requests.size(), generate_req, destination_req,
@@ -138,7 +139,7 @@ public:
         return construct_reply(rbuf_req[i].payload, get_local_value(index));
       };
       auto destination_reply = [&](std::size_t i) {
-        return rbuf_req[i].get_sender();
+        return rbuf_req[i].get_sender_signed();
       };
       auto [sbuf, scounts, sdispls] = mpi::prepare_send_buf(
           rbuf_req.size(), generate_reply, destination_reply,
