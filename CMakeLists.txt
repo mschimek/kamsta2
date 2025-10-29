@@ -106,7 +106,7 @@ set(KAGEN_ENABLE_BRAIN_GRAPH OFF)
 FetchContent_Declare(
   kagen
   GIT_REPOSITORY https://github.com/KarlsruheGraphGeneration/KaGen.git
-  GIT_TAG acb84bf
+  GIT_TAG e0ec8c0
   SYSTEM)
 
 FetchContent_MakeAvailable(kagen parlaylib)

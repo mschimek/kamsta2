@@ -2,14 +2,7 @@
 
 #include "kamsta/edge_comparators.hpp"
 
-#if defined(__GNUC__) || defined(__clang__)
-    #pragma GCC diagnostic push
-    #pragma GCC diagnostic ignored "-Wnull-dereference"
-#endif
-#include <parlay/primitives.h>
-#if defined(__GNUC__) || defined(__clang__)
-    #pragma GCC diagnostic pop
-#endif
+#include "parlay/warnings_guard/primitives.hpp"
 
 #include <span>
 

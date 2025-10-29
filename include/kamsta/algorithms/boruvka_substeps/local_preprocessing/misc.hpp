@@ -2,7 +2,7 @@
 
 #include <span>
 
-#include <parlay/hash_table.h>
+#include "parlay/warnings_guard/hash_table.hpp"
 #include <spdlog/spdlog.h>
 
 #include "kamsta/datastructures/growt.hpp"

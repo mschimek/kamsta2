@@ -7,15 +7,8 @@
 #include "kamsta/definitions.hpp"
 #include "kamsta/edge_comparators.hpp"
 
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wnull-dereference"
-#endif
-#include <parlay/hash_table.h>
-#include <parlay/primitives.h>
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
+#include "parlay/warnings_guard/primitives.hpp"
+#include "parlay/warnings_guard/hash_table.hpp"
 
 namespace kamsta::internal {
 template <typename T> auto get_max_num_local_vertices(std::span<T> edges) {

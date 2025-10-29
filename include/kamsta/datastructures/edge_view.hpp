@@ -1,13 +1,6 @@
 #pragma once
 
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wnull-dereference"
-#endif
-#include <parlay/primitives.h>
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
+#include "parlay/warnings_guard/primitives.hpp"
 
 #include "kamsta/datastructures/vertex_range.hpp"
 #include "kamsta/definitions.hpp"

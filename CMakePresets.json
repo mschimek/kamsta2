@@ -10,8 +10,7 @@
                 "DEV_ERROR_WARNINGS": "-Wduplicated-branches;-Wduplicated-cond;-Wlogical-op;-Wold-style-cast;-Wuseless-cast;-Wcast-align;-Wnull-dereference -Wunreachable-code;-Wundef;-Wformat=2",
                 "SUGGESTION_WARNINGS": "-Wnoexcept;-Wsuggest-override;-Wmissing-noreturn",
                 "PERFORMANCE_WARNINGS": "-Wdouble-promotion;-Wunsafe-loop-optimizations;-Wdisabled-optimization",
-                "WARNINGS": "$env{COMMON_WARNINGS};$env{DEV_ERROR_WARNINGS};$env{SUGGESTION_WARNINGS};$env{PERFORMANCE_WARNINGS}",
-                "DEV_OPTIONS": "-gdwarf-3 -g3 -O3 -march=native -flto=auto -fuse-linker-plugin -fno-fat-lto-objects"
+                "WARNINGS": "$env{COMMON_WARNINGS};$env{DEV_ERROR_WARNINGS};$env{SUGGESTION_WARNINGS};$env{PERFORMANCE_WARNINGS}"
             },
             "cacheVariables": {
                 "CMAKE_EXPORT_COMPILE_COMMANDS": true,
@@ -21,8 +20,8 @@
 		"IPS4O_USE_MCX16": true,
 		"SPDLOG_ACTIVE_LEVEL": "SPDLOG_LEVEL_DEBUG",
                 "CMAKE_BUILD_TYPE": "Debug",
-                "CMAKE_CXX_FLAGS": "-fdiagnostics-color=always -fdiagnostics-show-template-tree $env{DEV_OPTIONS} $env{WARNINGS}",
-                "CMAKE_CXX_SCAN_FOR_MODULES": false
+                "CMAKE_CXX_SCAN_FOR_MODULES": false,
+                "CMAKE_CXX_STANDARD": "23"
             },
             "warnings": {
                 "dev": true,
@@ -37,7 +36,8 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
 		"SPDLOG_ACTIVE_LEVEL": "SPDLOG_LEVEL_CRITICAL",
-                "CMAKE_CXX_FLAGS": "-DNDEBUG -gdwarf-3 -O3 -march=native -DKASSERT_ASSERTION_LEVEL=0",
+                "CMAKE_CXX_FLAGS_RELEASE": "-DNDEBUG -O3 -march=native -DKASSERT_ASSERTION_LEVEL=0 -Wno-alloc-size-larger-than",
+                "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON",
 		"KAMSTA_WARNINGS": "$env{WARNINGS}"
             }
         }, {
@@ -69,37 +69,14 @@
                 "CMAKE_BUILD_TYPE": "Release",
                 "CMAKE_CXX_FLAGS": "-fsanitize=address,pointer-compare,pointer-subtract -fsanitize-address-use-after-scope -fstack-protector-strong $env{DEV_OPTIONS} $env{WARNINGS}"
             }
-        }, {
-            "name": "ubsan",
-            "displayName": "Undefined Behavior Sanitizer",
-            "binaryDir": "build-ubsan",
-            "inherits": "default",
-            "cacheVariables": {
-                "CMAKE_CXX_FLAGS": "-fsanitize=undefined,float-divide-by-zero,float-cast-overflow $env{DEV_OPTIONS} $env{WARNINGS}"
-            }
-        }, {
-            "name": "tsan",
-            "displayName": "Thread Sanitizer",
-            "binaryDir": "build-tsan",
-            "inherits": "default",
-            "cacheVariables": {
-                "CMAKE_CXX_FLAGS": "-fsanitize=thread $env{DEV_OPTIONS} $env{WARNINGS}"
-            }
-        }, {
-            "name": "msan",
-            "displayName": "Memory Sanitizer",
-            "binaryDir": "build-msan",
-            "inherits": "default",
-            "cacheVariables": {
-                "CMAKE_CXX_FLAGS": "-fsanitize=memory $env{DEV_OPTIONS} $env{WARNINGS}"
-            }
         }
     ],
     "buildPresets": [
         {
             "name": "default",
             "displayName": "Default Development",
-            "configurePreset": "default"
+            "configurePreset": "default",
+	    "targets": "mst_benchmark"
         }, {
             "name": "release",
             "displayName": "Release Build",
@@ -114,21 +91,6 @@
             "name": "asan",
             "displayName": "Address Sanitizer",
             "configurePreset": "asan",
-            "inherits": "default"
-        }, {
-            "name": "ubsan",
-            "displayName": "Undefined Behavior Sanitizer",
-            "configurePreset": "ubsan",
-            "inherits": "default"
-        }, {
-            "name": "tsan",
-            "displayName": "Thread Sanitizer",
-            "configurePreset": "tsan",
-            "inherits": "default"
-        }, {
-            "name": "msan",
-            "displayName": "Memory Sanitizer",
-            "configurePreset": "msan",
             "inherits": "default"
         }
     ],
@@ -155,21 +117,6 @@
             "environment": {
                 "ASAN_OPTIONS": "detect_invalid_pointer_pairs=2:detect_leaks=1:detect_stack_use_after_return=1:strict_string_checks=1:strict_init_order=1:check_initialization_order=1"
             }
-        }, {
-            "name": "ubsan",
-            "displayName": "Undefined Behavior Sanitizer",
-            "configurePreset": "ubsan",
-            "inherits": "default"
-        }, {
-            "name": "tsan",
-            "displayName": "Thread Sanitizer",
-            "configurePreset": "tsan",
-            "inherits": "default"
-        }, {
-            "name": "msan",
-            "displayName": "Memory Sanitizer",
-            "configurePreset": "msan",
-            "inherits": "default"
         }
     ]
 }

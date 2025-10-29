@@ -8,15 +8,8 @@
 #include <kamping/communicator.hpp>
 #include <kassert/kassert.hpp>
 
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wnull-dereference"
-#endif
-#include <parlay/primitives.h>
-#include <parlay/sequence.h>
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
+#include "parlay/warnings_guard/primitives.hpp"
+#include "parlay/warnings_guard/sequence.hpp"
 
 #include <spdlog/spdlog.h>
 
