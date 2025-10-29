@@ -34,6 +34,7 @@ namespace kamsta {
 
 // #define REORDERING_BARRIER asm volatile("" ::: "memory");
 
+
 namespace internal {
 template <typename Graph, typename Comm>
 auto boruvka_step(Graph &graph, default_init_vector<GlobalEdgeId> mst_edge_ids,
