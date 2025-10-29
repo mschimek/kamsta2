@@ -67,7 +67,7 @@
             "inherits": "default",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
-                "CMAKE_CXX_FLAGS": "-fsanitize=address,pointer-compare,pointer-subtract -fsanitize-address-use-after-scope -fstack-protector-strong $env{DEV_OPTIONS} $env{WARNINGS}"
+                "CMAKE_CXX_FLAGS": "-fsanitize=address,pointer-compare,pointer-subtract -fsanitize-address-use-after-scope -fstack-protector-strong -DKASSERT_ASSERTION_LEVEL=30"
             }
         }
     ],
