@@ -47,10 +47,15 @@ bool mst::benchmark::check_mst_edge_ids(
     std::vector<
         std::optional<kamsta::default_init_vector<kamsta::GlobalEdgeId>>> const
         &mst_edges_ids_per_iter) {
+
+  using namespace kamping;
   if (mst_edges_ids_per_iter.empty()) {
     return true;
   }
-  return std::all_of(
+  bool is_deterministic = std::all_of(
       mst_edges_ids_per_iter.begin(), mst_edges_ids_per_iter.end(),
       [&](const auto &ids) { return ids == mst_edges_ids_per_iter.front(); });
+
+  return comm_world().allreduce_single(send_buf(is_deterministic),
+                                       op(ops::logical_and<>{}));
 }
