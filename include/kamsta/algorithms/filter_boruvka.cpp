@@ -254,7 +254,7 @@ BoruvkaResult filter_boruvka_setup(AlgoParameters const &algo_params,
         std::span<WEdge const>{input_edges},
         std::span<GlobalEdgeId const>{mst_edge_ids});
     result_object.mst_edge_ids = std::move(mst_edge_ids);
-			break;
+    break;
   }
   default: {
     std::abort();

@@ -58,7 +58,7 @@ private:
     using namespace kamping;
     default_init_vector<PEID> destination_ranks(graph_.edges().size());
     kamping::measurements::timer().start("local_sort_edges");
-    auto const comp = SrcDstOrder<EdgeType>{};
+    auto const comp = SrcDstIdOrder<EdgeType>{};
     if (!parlay::is_sorted(graph_.edges(), comp)) {
       ips4o::parallel::sort(graph_.edges().begin(), graph_.edges().end(), comp);
     }
