@@ -98,7 +98,8 @@ local_vertex_contraction(default_init_vector<EdgeType> edges,
                      mst_edges_from_contraction.end());
     SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "mst edge ids: {}", mst_edges);
   }
-  ips4o::parallel::sort(edges.begin(), edges.end());
+  ips4o::parallel::sort(edges.begin(), edges.end(),
+                        SrcDstWeightIdOrder<EdgeType>{});
   constexpr bool compact_vertices = false;
   DistributedGraph<WEdgeId, compact_vertices> graph(std::move(edges));
   auto remote_vertex_representatives =

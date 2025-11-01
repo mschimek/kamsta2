@@ -34,7 +34,6 @@ namespace kamsta {
 
 // #define REORDERING_BARRIER asm volatile("" ::: "memory");
 
-
 namespace internal {
 template <typename Graph, typename Comm>
 auto boruvka_step(Graph &graph, default_init_vector<GlobalEdgeId> mst_edge_ids,
@@ -159,7 +158,7 @@ inline auto boruvka_basecase(default_init_vector<WEdgeId> augmented_edges,
   using namespace kamping::measurements;
   timer().synchronize_and_start("base_case");
   ips4o::parallel::sort(augmented_edges.begin(), augmented_edges.end(),
-                        SrcDstWeightOrder<WEdgeId>{});
+                        SrcDstWeightIdOrder<WEdgeId>{});
   VId const max_vertex =
       get_maximum_source_vertex(is_sorted_tag, augmented_edges);
   [[maybe_unused]] std::size_t const n = comm.allreduce_single(
@@ -193,7 +192,8 @@ inline bool construct_graph_and_run_step(
     timer().synchronize_and_start("graph_construction");
     if (algo_params.vertex_compaction_level ==
         VertexCompactificationLevel::compact_in_first_round) {
-      ips4o::parallel::sort(augmented_edges.begin(), augmented_edges.end());
+      ips4o::parallel::sort(augmented_edges.begin(), augmented_edges.end(),
+                            SrcDstWeightIdOrder<WEdgeId>{});
       constexpr bool compact_vertices = true;
       DistributedGraph<WEdgeId, compact_vertices> graph(
           std::move(augmented_edges));
