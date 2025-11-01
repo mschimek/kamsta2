@@ -6,7 +6,6 @@
 #include <kamping/collectives/barrier.hpp>
 #include <kamping/communicator.hpp>
 
-
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wsign-conversion"
@@ -42,4 +41,16 @@ bool mst::benchmark::check_result(
   }
   comm_world().barrier();
   return expected_mst_weight_sum == mst_weight_sum;
+}
+
+bool mst::benchmark::check_mst_edge_ids(
+    std::vector<
+        std::optional<kamsta::default_init_vector<kamsta::GlobalEdgeId>>> const
+        &mst_edges_ids_per_iter) {
+  if (mst_edges_ids_per_iter.empty()) {
+    return true;
+  }
+  return std::all_of(
+      mst_edges_ids_per_iter.begin(), mst_edges_ids_per_iter.end(),
+      [&](const auto &ids) { return ids == mst_edges_ids_per_iter.front(); });
 }

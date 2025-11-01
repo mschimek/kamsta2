@@ -6,18 +6,18 @@
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wsign-conversion"
 #endif
-#include <spdlog/spdlog.h>
 #include <kamping/spdlog_adapter/logging.hpp>
+#include <spdlog/spdlog.h>
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop
 #endif
-
 
 #include "algorithms/boruvka_substeps/compact_vertices.hpp"
 #include "algorithms/boruvka_substeps/local_preprocessing/dispatcher.hpp"
 
 #include "kamsta/algorithms/boruvka_core.hpp"
 #include "kamsta/algorithms/boruvka_substeps/misc.hpp"
+#include "kamsta/algorithms/mst_algorithms.hpp"
 #include "kamsta/algorithms/parameters.hpp"
 #include "kamsta/datastructures/compression/uncompressed_graph_data.hpp"
 #include "kamsta/datastructures/distributed_graph.hpp"
@@ -26,17 +26,21 @@
 #include "kamsta/utils/statistics.hpp"
 
 namespace kamsta {
-std::vector<WEdge> boruvka(AlgoParameters const &algo_params,
-                           std::vector<WEdge> &&edges) {
+
+namespace {
+
+BoruvkaResult boruvka_impl(AlgoParameters const &algo_params,
+                           std::vector<WEdge> &&edges,
+                           mpi::MultithreadComm &comm) {
   auto gather_root_logger = spdlog::get("gather");
   using namespace kamping;
   using namespace kamping::measurements;
-  mpi::MultithreadComm comm;
   mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm> grid_comm(
       comm, algo_params.max_ranks_per_compute_node);
 
   comm.set_thread_size(algo_params.num_threads);
 
+  BoruvkaResult result_object;
   switch (algo_params.compression_level) {
   case CompressionLevel::do_not_compress: {
     timer().synchronize_and_start("input_compression");
@@ -54,14 +58,29 @@ std::vector<WEdge> boruvka(AlgoParameters const &algo_params,
                                 std::move(mst_edge_ids), grid_comm);
     timer().stop_and_append();
     auto input_edges = input_data.extract_wedges();
-    return RedistributeMstEdges{comm}.execute(
+    result_object.mst_edges = RedistributeMstEdges{comm}.execute(
         std::span<WEdge const>{input_edges},
         std::span<GlobalEdgeId const>{mst_edge_ids});
+    result_object.mst_edge_ids = std::move(mst_edge_ids);
+    break;
   }
   default: {
-    return {};
+    std::abort();
   }
   }
+  return result_object;
+}
+} // namespace
+
+BoruvkaResult boruvka_debug(AlgoParameters const &algo_params,
+                            std::vector<WEdge> &&edges) {
+  mpi::MultithreadComm comm;
+  return boruvka_impl(algo_params, std::move(edges), comm);
+}
+std::vector<WEdge> boruvka(AlgoParameters const &algo_params,
+                           std::vector<WEdge> &&edges) {
+  mpi::MultithreadComm comm;
+  return boruvka_impl(algo_params, std::move(edges), comm).mst_edges;
 }
 
 } // namespace kamsta

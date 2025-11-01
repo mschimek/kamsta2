@@ -39,7 +39,9 @@ namespace mst::benchmark {
 
 NLOHMANN_JSON_SERIALIZE_ENUM(Algorithm,
                              {{Algorithm::boruvka, "Boruvka"},
+                              {Algorithm::boruvka_debug, "Boruvka-Debug"},
                               {Algorithm::filter_boruvka, "Filter-Boruvka"},
+                              {Algorithm::filter_boruvka_debug, "Filter-Boruvka-Debug"},
                               {Algorithm::boruvka_allreduce,
                                "Boruvka-Allreduce"},
                               {Algorithm::gather_kruskal, "Gather-Kruskal"}})

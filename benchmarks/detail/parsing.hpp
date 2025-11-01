@@ -23,7 +23,9 @@ template <typename Enum> auto string_map() -> std::map<std::string, Enum> {
 
 inline std::map<std::string, Algorithm> string_algorithm{
     {"boruvka", Algorithm::boruvka},
+    {"boruvka-debug", Algorithm::boruvka_debug},
     {"filter-boruvka", Algorithm::filter_boruvka},
+    {"filter-boruvka-debug", Algorithm::filter_boruvka_debug},
     {"gather-kruskal", Algorithm::gather_kruskal}};
 
 inline std::map<std::string, CheckLevel> string_check_level{

@@ -38,8 +38,8 @@ namespace mst {
 
 namespace benchmark {
 
-std::vector<kamsta::WEdge>
-run_algorithm(Parameters const &params, std::vector<kamsta::WEdge> &&edgelist) {
+auto run_algorithm(Parameters const &params,
+                   std::vector<kamsta::WEdge> &&edgelist) {
   using namespace kamping::measurements;
   auto algo = get_algorithm(params);
   timer().synchronize_and_start("process_input");
@@ -48,7 +48,7 @@ run_algorithm(Parameters const &params, std::vector<kamsta::WEdge> &&edgelist) {
   timer().synchronize_and_start("overall_algorithm");
   algo->run();
   timer().stop_and_append();
-  return std::move(algo->get_mst_edges());
+  return algo;
 }
 
 struct Stats {
@@ -81,11 +81,15 @@ void run_experiments(Parameters const &params,
 
   Stats stats;
   stats.set_config(params);
+  std::vector<std::optional<kamsta::default_init_vector<kamsta::GlobalEdgeId>>>
+      mst_edge_ids_per_iteration;
   for (std::size_t i = 0; i < params.num_iterations; ++i) {
     auto edgelist_copy = edgelist;
     timer().clear();
     counter().clear();
-    auto const mst_edges = run_algorithm(params, std::move(edgelist_copy));
+    auto algo = run_algorithm(params, std::move(edgelist_copy));
+    auto const mst_edges = algo->get_mst_edges();
+    mst_edge_ids_per_iteration.push_back(algo->get_mst_edge_ids());
     auto const mst_weight = kamsta::accumulate_edge_weights(mst_edges);
     auto const total_weight =
         comm.allreduce_single(send_buf(mst_weight), op(ops::plus<>{}));
@@ -126,21 +130,29 @@ void run_experiments(Parameters const &params,
     }
   }
 
-  if (kamping::comm_world().is_root()) {
-    auto remove_extension_if_present = [](std::string const &path) {
-      auto pos = path.find(".json");
-      return path.substr(0, pos);
-    };
-    std::string const output_path =
-        remove_extension_if_present(params.json_output_path);
-    std::ofstream outstream(output_path + "_stats.json");
-    stats.print(outstream);
+  if (params.check_level == benchmark::CheckLevel::check_result) {
+      bool const is_ok = check_mst_edge_ids(mst_edge_ids_per_iteration);
+      if (!is_ok) {
+        MPI_Abort(kamping::comm_world().mpi_communicator(),
+                  1); // TODO lookup error code
+      }
+	}
+
+    if (kamping::comm_world().is_root()) {
+      auto remove_extension_if_present = [](std::string const &path) {
+        auto pos = path.find(".json");
+        return path.substr(0, pos);
+      };
+      std::string const output_path =
+          remove_extension_if_present(params.json_output_path);
+      std::ofstream outstream(output_path + "_stats.json");
+      stats.print(outstream);
+    }
   }
-}
-void run_experiments(Parameters params) {
-  auto edgelist = generate_graph(params);
-  run_experiments(params, edgelist);
-}
+  void run_experiments(Parameters params) {
+    auto edgelist = generate_graph(params);
+    run_experiments(params, edgelist);
+  }
 
 } // namespace benchmark
 

@@ -17,6 +17,8 @@
 #include <vector>
 
 namespace kamsta {
+
+namespace {
 template <typename Comm>
 std::size_t global_number_vertices(Comm const &comm,
                                    std::span<WEdgeId const> edges) {
@@ -222,15 +224,15 @@ auto filter_boruvka_impl(AlgoParameters const &algo_params,
   }
   return r.mst_edge_ids;
 }
-
-std::vector<WEdge> filter_boruvka(AlgoParameters const &algo_params,
-                                  std::vector<WEdge> &&edges) {
+BoruvkaResult filter_boruvka_setup(AlgoParameters const &algo_params,
+                                   std::vector<WEdge> &&edges,
+                                   mpi::MultithreadComm &comm) {
   auto gather_root_logger = spdlog::get("gather");
   using namespace kamping;
   using namespace kamping::measurements;
-  mpi::MultithreadComm comm;
   comm.set_thread_size(algo_params.num_threads);
 
+  BoruvkaResult result_object;
   switch (algo_params.compression_level) {
   case CompressionLevel::do_not_compress: {
     timer().synchronize_and_start("input_compression");
@@ -248,13 +250,29 @@ std::vector<WEdge> filter_boruvka(AlgoParameters const &algo_params,
                                        std::move(mst_edge_ids), comm);
     timer().stop_and_append();
     auto input_edges = input_data.extract_wedges();
-    return RedistributeMstEdges{comm}.execute(
+    result_object.mst_edges = RedistributeMstEdges{comm}.execute(
         std::span<WEdge const>{input_edges},
         std::span<GlobalEdgeId const>{mst_edge_ids});
+    result_object.mst_edge_ids = std::move(mst_edge_ids);
+			break;
   }
   default: {
-    return {};
+    std::abort();
   }
   }
+  return result_object;
+}
+} // namespace
+
+BoruvkaResult filter_boruvka_debug(AlgoParameters const &algo_params,
+                                   std::vector<WEdge> &&edges) {
+  mpi::MultithreadComm comm;
+  return filter_boruvka_setup(algo_params, std::move(edges), comm);
+}
+
+std::vector<WEdge> filter_boruvka(AlgoParameters const &algo_params,
+                                  std::vector<WEdge> &&edges) {
+  mpi::MultithreadComm comm;
+  return filter_boruvka_setup(algo_params, std::move(edges), comm).mst_edges;
 }
 } // namespace kamsta

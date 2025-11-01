@@ -8,7 +8,9 @@ enum class Graphtype { gnm, rgg2d, rgg3d, rhg, rmat, grid2d };
 enum class CheckLevel { no_checks, check_result };
 enum class Algorithm {
   boruvka,
+  boruvka_debug,
   filter_boruvka,
+  filter_boruvka_debug,
   boruvka_allreduce,
   gather_kruskal
 };

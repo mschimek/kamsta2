@@ -15,6 +15,8 @@ public:
   virtual void process_input(std::vector<kamsta::WEdge>) = 0;
   virtual void run() = 0;
   virtual std::vector<kamsta::WEdge> &get_mst_edges() = 0;
+  virtual std::optional<kamsta::default_init_vector<kamsta::GlobalEdgeId>>
+  get_mst_edge_ids() = 0;
   virtual ~AbstractAlgorithm() = default;
 };
 
@@ -23,11 +25,16 @@ public:
   KamstaAlgorithm(mst::benchmark::Parameters const &params) : params_{params} {}
   void process_input(std::vector<kamsta::WEdge> edges) override;
   std::vector<kamsta::WEdge> &get_mst_edges() override { return mst_edges_; }
+  auto get_mst_edge_ids() -> std::optional<
+      kamsta::default_init_vector<kamsta::GlobalEdgeId>> override {
+    return std::nullopt;
+  }
 
 protected:
   mst::benchmark::Parameters params_;
   std::vector<kamsta::WEdge> input_edges_;
   std::vector<kamsta::WEdge> mst_edges_;
+  kamsta::default_init_vector<kamsta::GlobalEdgeId> mst_edge_ids_;
 };
 
 class Boruvka : public KamstaAlgorithm {
@@ -36,10 +43,32 @@ public:
   void run() override;
 };
 
+class BoruvkaDebug : public KamstaAlgorithm {
+public:
+  using KamstaAlgorithm::KamstaAlgorithm;
+  void run() override;
+  auto get_mst_edge_ids() -> std::optional<
+      kamsta::default_init_vector<kamsta::GlobalEdgeId>> override {
+    return std::make_optional(mst_edge_ids_);
+  }
+
+private:
+};
+
 class FilterBoruvka : public KamstaAlgorithm {
 public:
   using KamstaAlgorithm::KamstaAlgorithm;
   void run() override;
+};
+
+class FilterBoruvkaDebug : public KamstaAlgorithm {
+public:
+  using KamstaAlgorithm::KamstaAlgorithm;
+  void run() override;
+  auto get_mst_edge_ids() -> std::optional<
+      kamsta::default_init_vector<kamsta::GlobalEdgeId>> override {
+    return std::make_optional(mst_edge_ids_);
+  }
 };
 
 class BoruvkaAllreduce : public KamstaAlgorithm {
