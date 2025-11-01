@@ -5,7 +5,6 @@
 #include "kamsta/utils/utils.hpp"
 #include <kamping/measurements/timer.hpp>
 
-
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wsign-conversion"
@@ -22,7 +21,7 @@ template <typename Comp>
 void write_min(std::atomic<EdgeIdWeight> &a, EdgeIdWeight const &new_a,
                Comp &&comp = Comp{}) {
   static_assert(std::atomic<EdgeIdWeight>::is_always_lock_free);
-  auto curr = a.load();
+  auto curr = a.load(std::memory_order_relaxed);
   while (comp(new_a, curr) &&
          !a.compare_exchange_weak(curr, new_a, std::memory_order_relaxed)) {
   }
@@ -57,17 +56,7 @@ void compute_min_edges_cutedges(std::span<std::atomic<LocalEdgeId>> min_edges,
                                   std::memory_order_relaxed);
   });
 
-  // lexicographically compares edges with respect to (weight, dst vertex)
-  // values
-  auto comp = [](auto const &lhs, auto const &rhs) {
-    auto const lhs_weight = lhs.get_weight();
-    auto const rhs_weight = rhs.get_weight();
-    if (lhs_weight == rhs_weight) {
-      return lhs.get_dst() < rhs.get_dst();
-    }
-    return lhs_weight < rhs_weight;
-  };
-
+  auto const &comp = WeightDstLocalIdOrder<EdgeType>{};
   // iterate over all edges in parallel and try to write edge e=(v,u) as min
   // edge for v if e has lower weight (or smaller u) than previous value.
   parallel_for(0u, edge_ids.size(), [&](std::size_t i) {
@@ -253,7 +242,8 @@ void update_parents_and_cut_weights(
   parallel_for(0, vertices.size(), [&](size_t i) {
     const VId normalized_v = normalize_vertex(vertices[i]);
     const VId normalized_parent_v = normalize_vertex(parents[normalized_v]);
-    const EdgeIdWeight id_weight{min_cut_weights[normalized_v].load()};
+    const EdgeIdWeight id_weight{
+        min_cut_weights[normalized_v].load(std::memory_order_relaxed)};
     min_cut_weight::write_min(min_cut_weights[normalized_parent_v], id_weight,
                               comp);
   });
@@ -385,16 +375,17 @@ default_init_vector<GlobalEdgeId> boruvka_respecting_cutedges(
         num_computed_mst_edges); // advance begin of free slots for new MST
                                  // edges
     auto debug_outputter = [&]() {
-       SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "local edges: {}", local_edges);
-       SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "local vertices: {}",
-                           local_vertices);
-       SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "parents: {}",
-                           get_standard_vector(parents));
-       SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "min incided edges: {}",
-                           get_standard_vector(min_incident_edges));
-       SPDLOG_LOGGER_DEBUG(
-           spdlog::get("gather"), "mst edges: {}",
-           std::span{mst_edges_storage.data(), num_computed_mst_edges});
+      SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "local edges: {}",
+                          local_edges);
+      SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "local vertices: {}",
+                          local_vertices);
+      SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "parents: {}",
+                          get_standard_vector(parents));
+      SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "min incided edges: {}",
+                          get_standard_vector(min_incident_edges));
+      SPDLOG_LOGGER_DEBUG(
+          spdlog::get("gather"), "mst edges: {}",
+          std::span{mst_edges_storage.data(), num_computed_mst_edges});
     };
     if constexpr (debug_output) {
       SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "before \n");

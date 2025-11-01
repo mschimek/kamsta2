@@ -19,6 +19,18 @@ struct WeightSrcDstOrder {
                < std::make_tuple(rhs.get_weight(), rhs.get_src(), rhs.get_dst());
     }
 };
+template <typename EdgeType>
+struct WeightDstLocalIdOrder {
+    bool operator()(EdgeType const& lhs, LocalEdgeId lhs_local_id, EdgeType const& rhs, LocalEdgeId rhs_local_id) const {
+      auto const lhs_weight = lhs.get_weight();
+      auto const rhs_weight = rhs.get_weight();
+      if (lhs_weight == rhs_weight) {
+        return std::make_tuple(lhs.get_dst(), lhs_local_id) <
+               std::make_tuple(rhs.get_dst(), rhs_local_id);
+      }
+      return lhs_weight < rhs_weight;
+    }
+};
 
 template <typename EdgeType, typename RefEdges>
 struct WeightIndirectMinMaxEndpointOrder {

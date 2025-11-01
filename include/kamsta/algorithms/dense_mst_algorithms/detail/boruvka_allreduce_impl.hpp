@@ -43,24 +43,7 @@ void compute_min_edges(std::span<std::atomic<LocalEdgeId>> min_edges,
                                  std::memory_order_relaxed);
   });
 
-  // lexicographically compares edges with respect to (weight, dst vertex)
-  // values
-  auto comp = [](auto const &lhs, auto const &rhs) {
-    auto const lhs_weight = lhs.get_weight();
-    auto const rhs_weight = rhs.get_weight();
-    if (lhs_weight == rhs_weight) {
-      return lhs.get_dst() < rhs.get_dst();
-      // return std::tuple(lhs.get_dst(), lhs.get_global_id()) <
-      // std::tuple(rhs.get_dst(), rhs.get_global_id());
-    }
-    return lhs_weight < rhs_weight;
-  };
-
-  // std::vector<std::atomic<LocalEdgeId>> min_edges_copy(min_edges.size());
-  // for (std::size_t i = 0; i < min_edges.size(); ++i) {
-  //     min_edges_copy[i] = min_edges[i].load();
-  // }
-
+  auto const comp = WeightDstLocalIdOrder<EdgeType>{};
   // iterate over all edges in parallel and try to write edge e=(v,u) as min
   // edge for v if e has lower weight (or smaller u) than previous value.
   parallel_for(0u, edge_ids.size(), [&](std::size_t i) {
@@ -426,14 +409,16 @@ auto dense_boruvka_allreduce_impl(std::size_t const n,
 
 } // namespace dense_mst
 template <class EdgeType>
-std::vector<GlobalEdgeId> dense_boruvka_allreduce(std::size_t const n, std::span<EdgeType> edges) {
+std::vector<GlobalEdgeId> dense_boruvka_allreduce(std::size_t const n,
+                                                  std::span<EdgeType> edges) {
   return dense_mst::dense_boruvka_allreduce_impl(n, edges, nullptr, nullptr);
 }
 
 template <class EdgeType>
-std::vector<GlobalEdgeId> dense_boruvka_allreduce(std::size_t const n, std::span<EdgeType> edges,
-                             ParentArray &parent_array,
-                             VertexLookupTable &vertex_table) {
+std::vector<GlobalEdgeId>
+dense_boruvka_allreduce(std::size_t const n, std::span<EdgeType> edges,
+                        ParentArray &parent_array,
+                        VertexLookupTable &vertex_table) {
   return dense_mst::dense_boruvka_allreduce_impl(n, edges, &parent_array,
                                                  &vertex_table);
 }

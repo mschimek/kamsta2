@@ -44,11 +44,14 @@
             "name": "release-with-kassert",
             "displayName": "Release Build with KAssertions",
             "binaryDir": "build-release-with-kassert",
-            "inherits": "release",
+            "inherits": "default",
             "cacheVariables": {
-		"KAMPING_ASSERTION_LEVEL": "heavy",
-                "CMAKE_CXX_FLAGS": "-DNDEBUG -gdwarf-3 -O3 -march=native -DKASSERT_ASSERTION_LEVEL=30",
-		"SPDLOG_ACTIVE_LEVEL": "SPDLOG_LEVEL_DEBUG"
+                "KAMPING_ASSERTION_LEVEL": "heavy",
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_CXX_FLAGS": "-DNDEBUG -gdwarf-3 -g -O3 -march=native -DKASSERT_ASSERTION_LEVEL=30",
+                "SPDLOG_ACTIVE_LEVEL": "SPDLOG_LEVEL_DEBUG",
+                "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON",
+                "KAMSTA_WARNINGS": "$env{WARNINGS}"
             }
         }, {
             "name": "debug",
