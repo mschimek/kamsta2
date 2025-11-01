@@ -48,7 +48,8 @@ NLOHMANN_JSON_SERIALIZE_ENUM(Algorithm,
 
 NLOHMANN_JSON_SERIALIZE_ENUM(CheckLevel,
                              {{CheckLevel::no_checks, "no_checks"},
-                              {CheckLevel::check_result, "check_result"}})
+                              {CheckLevel::check_result, "check_result"},
+                              {CheckLevel::check_consistency, "check_consistency"}})
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     Parameters, kagen_option_string, num_iterations, num_pe, num_threads,

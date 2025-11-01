@@ -130,29 +130,30 @@ void run_experiments(Parameters const &params,
     }
   }
 
-  if (params.check_level == benchmark::CheckLevel::check_result) {
-      bool const is_ok = check_mst_edge_ids(mst_edge_ids_per_iteration);
-      if (!is_ok) {
-        MPI_Abort(kamping::comm_world().mpi_communicator(),
-                  1); // TODO lookup error code
-      }
-	}
-
-    if (kamping::comm_world().is_root()) {
-      auto remove_extension_if_present = [](std::string const &path) {
-        auto pos = path.find(".json");
-        return path.substr(0, pos);
-      };
-      std::string const output_path =
-          remove_extension_if_present(params.json_output_path);
-      std::ofstream outstream(output_path + "_stats.json");
-      stats.print(outstream);
+  if (params.check_level == benchmark::CheckLevel::check_result ||
+      params.check_level == benchmark::CheckLevel::check_consistency) {
+    bool const is_ok = check_mst_edge_ids(mst_edge_ids_per_iteration);
+    if (!is_ok) {
+      MPI_Abort(kamping::comm_world().mpi_communicator(),
+                1); // TODO lookup error code
     }
   }
-  void run_experiments(Parameters params) {
-    auto edgelist = generate_graph(params);
-    run_experiments(params, edgelist);
+
+  if (kamping::comm_world().is_root()) {
+    auto remove_extension_if_present = [](std::string const &path) {
+      auto pos = path.find(".json");
+      return path.substr(0, pos);
+    };
+    std::string const output_path =
+        remove_extension_if_present(params.json_output_path);
+    std::ofstream outstream(output_path + "_stats.json");
+    stats.print(outstream);
   }
+}
+void run_experiments(Parameters params) {
+  auto edgelist = generate_graph(params);
+  run_experiments(params, edgelist);
+}
 
 } // namespace benchmark
 

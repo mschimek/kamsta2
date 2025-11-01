@@ -5,7 +5,7 @@
 
 namespace mst::benchmark {
 enum class Graphtype { gnm, rgg2d, rgg3d, rhg, rmat, grid2d };
-enum class CheckLevel { no_checks, check_result };
+enum class CheckLevel { no_checks, check_result, check_consistency };
 enum class Algorithm {
   boruvka,
   boruvka_debug,
