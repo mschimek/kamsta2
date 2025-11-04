@@ -15,6 +15,10 @@ std::vector<kamsta::WEdge> mst::benchmark::generate_graph(Parameters &params) {
     params.num_vertices = g.NumberOfGlobalVertices();
     std::vector<kamsta::WEdge> wedges;
     wedges.reserve(g.NumberOfLocalEdges());
+    if (g.edge_weights.size() != g.NumberOfLocalEdges()) {
+      throw std::runtime_error(
+          "Number of edge weights does not match number of edges");
+    }
     for (std::size_t i = 0; i < g.NumberOfLocalEdges(); ++i) {
       wedges.emplace_back(g.edges[i].first, g.edges[i].second,
                           g.edge_weights[i]);
@@ -23,11 +27,6 @@ std::vector<kamsta::WEdge> mst::benchmark::generate_graph(Parameters &params) {
   };
 
   if (!params.kagen_option_string.empty()) {
-    gen.ConfigureEdgeWeightGeneration(
-        kagen::EdgeWeightGeneratorType::UNIFORM_RANDOM, 1u,
-        static_cast<kagen::SInt>(
-            params.maximum_weight)); // use this setting as default if not
-                                     // specified otherwise in the option string
     graph = gen.GenerateFromOptionString(params.kagen_option_string);
     return postprocess_kagen_graphs(std::move(graph));
   } else {
