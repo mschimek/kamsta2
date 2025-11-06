@@ -7,7 +7,7 @@
             "binaryDir": "build",
             "environment": {
                 "COMMON_WARNINGS": "-Wall;-Wextra;-Wpedantic;-Wconversion;-Wsign-conversion;-Wshadow;-Wnon-virtual-dtor",
-                "DEV_ERROR_WARNINGS": "-Wduplicated-branches;-Wduplicated-cond;-Wlogical-op;-Wold-style-cast;-Wuseless-cast;-Wcast-align;-Wnull-dereference -Wunreachable-code;-Wundef;-Wformat=2",
+                "DEV_ERROR_WARNINGS": "-Wduplicated-branches;-Wduplicated-cond;-Wlogical-op;-Wold-style-cast;-Wuseless-cast;-Wcast-align;-Wnull-dereference;-Wunreachable-code;-Wundef;-Wformat=2",
                 "SUGGESTION_WARNINGS": "-Wnoexcept;-Wsuggest-override;-Wmissing-noreturn",
                 "PERFORMANCE_WARNINGS": "-Wdouble-promotion;-Wunsafe-loop-optimizations;-Wdisabled-optimization",
                 "WARNINGS": "$env{COMMON_WARNINGS};$env{DEV_ERROR_WARNINGS};$env{SUGGESTION_WARNINGS};$env{PERFORMANCE_WARNINGS}"
@@ -20,7 +20,6 @@
 		"IPS4O_USE_MCX16": true,
 		"SPDLOG_ACTIVE_LEVEL": "SPDLOG_LEVEL_DEBUG",
                 "CMAKE_BUILD_TYPE": "Debug",
-                "CMAKE_CXX_SCAN_FOR_MODULES": false,
                 "CMAKE_CXX_STANDARD": "23"
             },
             "warnings": {
