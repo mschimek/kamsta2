@@ -211,7 +211,10 @@ auto filter_boruvka_impl(AlgoParameters const &algo_params,
   Result r =
       recursive_call(algo_params, graph_params, std::move(augmented_edges),
                      std::move(mst_edge_ids), parent_array, grid_comm);
-  if (!r.leftover_edges.empty()) {
+  std::size_t const global_num_leftover_edges =
+      grid_comm.global_comm().allreduce_single(
+          send_buf(r.leftover_edges.size()), op(std::plus{}));
+  if (global_num_leftover_edges > 0u) {
     timer().synchronize_and_start("leftover-mst-call");
     timer().synchronize_and_start("redistribute-edges");
     r.leftover_edges = sort(std::span<WEdgeId const>{r.leftover_edges},
