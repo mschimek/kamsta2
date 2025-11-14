@@ -120,20 +120,18 @@ public:
     auto begin = edges.begin();
     auto end = edges.end();
     if (!left_edge.empty()) {
-      begin =
-          std::upper_bound(edges.begin(), edges.end(), left_edge.front(), less);
+      begin = std::upper_bound(begin, end, left_edge.front(), less);
     }
     if (!right_edge.empty()) {
-      end = std::lower_bound(edges.begin(), edges.end(), right_edge.front(),
-                             less);
+      end = std::lower_bound(begin, end, right_edge.front(), less);
       if (end != edges.end()) {
-        // if [end, edges.end()) share the sources and destinations with
-        // right_edge, then keep the last such edge
-        auto const &end_edge = *end;
+        // if [end, edges.end()) share the source, destination and weight with
+        // right_edge, then keep first such edge
+        auto const &first_righteq_edge = *end;
         auto const &right_edge_ = right_edge.front();
-        KASSERT(end_edge.get_src() == right_edge_.get_src() &&
-                end_edge.get_dst() == right_edge_.get_dst() &&
-                end_edge.get_weight() <= right_edge_.get_weight());
+        KASSERT(first_righteq_edge.get_src() == right_edge_.get_src() &&
+                first_righteq_edge.get_dst() == right_edge_.get_dst() &&
+                first_righteq_edge.get_weight() == right_edge_.get_weight());
         std::advance(end, 1);
       }
     }
