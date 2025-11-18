@@ -102,10 +102,8 @@ allreduce_min(std::size_t n,
               default_init_vector<WEdgeId> &&allreduce_buffer) {
   using namespace kamping::params;
   allreduce_buffer.resize(n);
-  parallel_init(allreduce_buffer, [](std::size_t) {
-    return WEdgeId{VID_UNDEFINED, VID_UNDEFINED, WEIGHT_INF,
-                   GLOBAL_EDGEID_UNDEFINED};
-  });
+  parallel_init(allreduce_buffer,
+                [](std::size_t) { return inf_weight_edge(); });
 
   std::vector<std::pair<VId, LocalEdgeId>> min_edges_tmp;
   for (auto const &v : vertices) {
