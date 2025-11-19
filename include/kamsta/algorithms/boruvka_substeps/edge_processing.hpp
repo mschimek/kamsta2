@@ -5,6 +5,8 @@
 #include "kamsta/edge_comparators.hpp"
 #include "kamsta/utils/mpi/shift_communication_patterns.hpp"
 
+#include <spdlog/fmt/bundled/std.h>
+
 namespace kamsta {
 template <typename Graph> class EdgeProcessor {
 public:
@@ -102,45 +104,59 @@ public:
                                            Communicator const &comm) {
     SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "edges in deduplicate: {}",
                         edges);
-    auto const less = SrcDstWeightOrder<Edge>{};
-    default_init_vector<Edge> min_edge;
-    default_init_vector<Edge> max_edge;
-    if (!edges.empty()) {
-      if (comm.rank() != 0) {
-        min_edge.push_back(edges.front());
-      }
-      if (comm.rank() + 1 != comm.size()) {
-        max_edge.push_back(edges.back());
-      }
-    }
-    auto [left_edge, right_edge] =
+    std::optional<Edge> min_edge = (!edges.empty() && comm.rank() != 0)
+                                       ? std::make_optional(edges.front())
+                                       : std::nullopt;
+    std::optional<Edge> max_edge =
+        (!edges.empty() && comm.rank() + 1u != comm.size())
+            ? std::make_optional(edges.back())
+            : std::nullopt;
+    auto [left_adj_edge, right_adj_edge] =
         mpi::one_dimensional_neighbor_exchange(min_edge, max_edge, comm);
     SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "left_edges: {}, right_edge: {}",
-                        left_edge, right_edge);
+                        left_adj_edge, right_adj_edge);
+    spdlog::get("gather")->debug("left_edges: {}, right_edge: {}",
+                        left_adj_edge, right_adj_edge);
+    edges = exclude_split_duplicate_edges(left_adj_edge, right_adj_edge, edges);
+    return filter_sorted_edges(edges);
+  }
+
+private:
+  template <typename Edge>
+  static std::span<Edge const>
+  exclude_split_duplicate_edges(std::optional<Edge> left_adj_edge,
+                                std::optional<Edge> right_adj_edge,
+                                std::span<Edge const> edges) {
     auto begin = edges.begin();
     auto end = edges.end();
-    if (!left_edge.empty()) {
-      begin = std::upper_bound(begin, end, left_edge.front(), less);
+    auto const less = SrcDstWeightOrder<Edge>{};
+    if (left_adj_edge) {
+      begin = std::upper_bound(begin, end, left_adj_edge.value(), less);
     }
-    if (!right_edge.empty()) {
-      end = std::lower_bound(begin, end, right_edge.front(), less);
+    if (right_adj_edge) {
+      end = std::lower_bound(begin, end, right_adj_edge.value(), less);
       if (end != edges.end()) {
         // if [end, edges.end()) share the source, destination and weight with
         // right_edge, then keep first such edge
         auto const &first_righteq_edge = *end;
-        auto const &right_edge_ = right_edge.front();
-        KASSERT(first_righteq_edge.get_src() == right_edge_.get_src() &&
-                first_righteq_edge.get_dst() == right_edge_.get_dst() &&
-                first_righteq_edge.get_weight() == right_edge_.get_weight());
+        KASSERT(first_righteq_edge.get_src() == right_adj_edge->get_src() &&
+                first_righteq_edge.get_dst() == right_adj_edge->get_dst() &&
+                first_righteq_edge.get_weight() ==
+                    right_adj_edge->get_weight());
         std::advance(end, 1);
       }
     }
-    edges = std::span<Edge const>(begin, end);
+    return std::span<Edge const>(begin, end);
+  }
+  template <typename Edge>
+  static auto filter_sorted_edges(std::span<Edge const> edges) {
     if (edges.empty()) {
       return default_init_vector<Edge>{};
     }
     default_init_vector<std::uint8_t> is_unique(edges.size());
     is_unique.front() = 1;
+
+    auto const less = SrcDstOrder<Edge>{};
     parallel_for(1, is_unique.size(), [&](std::size_t index) {
       // since edges are sorted this !less <==> equal
       is_unique[index] = less(edges[index - 1], edges[index]);
