@@ -5,6 +5,7 @@
 #include "kamsta/algorithms/boruvka_substeps/local_preprocessing/local_reduction_boruvka.hpp"
 #include "kamsta/datastructures/distributed_graph.hpp"
 #include "kamsta/datastructures/edge_view.hpp"
+#include <kamping/measurements/counter.hpp>
 #include <kamping/measurements/timer.hpp>
 
 namespace kamsta {
@@ -98,18 +99,36 @@ local_vertex_contraction(default_init_vector<EdgeType> edges,
                      mst_edges_from_contraction.end());
     SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "mst edge ids: {}", mst_edges);
   }
-  ips4o::parallel::sort(edges.begin(), edges.end(),
-                        SrcDstWeightIdOrder<EdgeType>{});
+  timer().synchronize_and_start("sorting_before_exchange");
+  ips4o::parallel::sort(edges.begin(), edges.end(), SrcDstIdOrder<EdgeType>{});
+  timer().stop_and_append();
+  timer().synchronize_and_start("exchange_vertex_names");
   constexpr bool compact_vertices = false;
   DistributedGraph<WEdgeId, compact_vertices> graph(std::move(edges));
   auto remote_vertex_representatives =
       ExchangeVertexNames{graph, comm}.execute(parents);
+  timer().stop_and_append();
 
+  timer().synchronize_and_start("rename");
   EdgeProcessor edge_processor{graph};
   edge_processor.rename_edges(parents, remote_vertex_representatives);
-
   edge_processor.remove_self_loops();
+  timer().stop_and_append();
+  auto const agg_ops = {GlobalAggregationMode::sum, GlobalAggregationMode::max,
+                        GlobalAggregationMode::min};
+  counter().append("num_edges_after_local_mst_before_deduplication",
+                   static_cast<std::int64_t>(graph.edges().size()), agg_ops);
 
+  timer().synchronize_and_start("duplicate_removal");
+  timer().start("sorting");
+  ips4o::parallel::sort(graph.edges().begin(), graph.edges().end(),
+                        SrcDstWeightIdOrder<EdgeType>{});
+  timer().stop_and_append();
+  timer().synchronize_and_start("remove_duplicates");
+  graph.edges() =
+      DuplicateRemoval::execute(std::span<WEdgeId const>{graph.edges()}, comm);
+  timer().stop_and_append();
+  timer().stop_and_append();
   return std::move(graph.edges());
 }
 
