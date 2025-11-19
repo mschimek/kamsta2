@@ -19,7 +19,8 @@ enum class CompressionLevel { do_not_compress };
 enum class LocalReductionLevel {
   none,
   local_edge_reduction,
-  local_contraction
+  local_contraction,
+  local_contraction_then_kruskal
 };
 enum class VertexCompactificationLevel {
   do_not_compact_in_first_round,

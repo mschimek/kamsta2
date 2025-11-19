@@ -44,7 +44,8 @@ BoruvkaResult boruvka_impl(AlgoParameters const &algo_params,
   switch (algo_params.compression_level) {
   case CompressionLevel::do_not_compress: {
     timer().synchronize_and_start("input_compression");
-    UncompressedGraph<WEdge, WEdgeId> input_data(std::move(edges));
+    UncompressedGraph<WEdge, WEdgeId> input_data(edges);
+    dump(std::move(edges));
     timer().stop_and_append();
     timer().synchronize_and_start("local_graph_reduction");
     auto [reduced_edges, mst_edge_ids] =

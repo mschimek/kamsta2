@@ -20,7 +20,9 @@ NLOHMANN_JSON_SERIALIZE_ENUM(
     LocalReductionLevel,
     {{LocalReductionLevel::none, "Boruvka"},
      {LocalReductionLevel::local_edge_reduction, "local_edge_contraction"},
-     {LocalReductionLevel::local_contraction, "local_contraction"}})
+     {LocalReductionLevel::local_contraction, "local_contraction"},
+     {LocalReductionLevel::local_contraction_then_kruskal,
+      "local_contraction_then_kruskal"}})
 
 NLOHMANN_JSON_SERIALIZE_ENUM(
     VertexCompactificationLevel,
@@ -37,19 +39,19 @@ NLOHMANN_JSON_SERIALIZE_ENUM(CompressionLevel,
 
 namespace mst::benchmark {
 
-NLOHMANN_JSON_SERIALIZE_ENUM(Algorithm,
-                             {{Algorithm::boruvka, "Boruvka"},
-                              {Algorithm::boruvka_debug, "Boruvka-Debug"},
-                              {Algorithm::filter_boruvka, "Filter-Boruvka"},
-                              {Algorithm::filter_boruvka_debug, "Filter-Boruvka-Debug"},
-                              {Algorithm::boruvka_allreduce,
-                               "Boruvka-Allreduce"},
-                              {Algorithm::gather_kruskal, "Gather-Kruskal"}})
+NLOHMANN_JSON_SERIALIZE_ENUM(
+    Algorithm, {{Algorithm::boruvka, "Boruvka"},
+                {Algorithm::boruvka_debug, "Boruvka-Debug"},
+                {Algorithm::filter_boruvka, "Filter-Boruvka"},
+                {Algorithm::filter_boruvka_debug, "Filter-Boruvka-Debug"},
+                {Algorithm::boruvka_allreduce, "Boruvka-Allreduce"},
+                {Algorithm::gather_kruskal, "Gather-Kruskal"}})
 
 NLOHMANN_JSON_SERIALIZE_ENUM(CheckLevel,
                              {{CheckLevel::no_checks, "no_checks"},
                               {CheckLevel::check_result, "check_result"},
-                              {CheckLevel::check_consistency, "check_consistency"}})
+                              {CheckLevel::check_consistency,
+                               "check_consistency"}})
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     Parameters, kagen_option_string, num_iterations, num_pe, num_threads,
