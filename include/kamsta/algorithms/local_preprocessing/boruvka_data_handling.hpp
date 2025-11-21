@@ -57,6 +57,7 @@ public:
   void swap_active_vertices() {
     std::swap(active_vertices_, next_active_vertices_);
   }
+  std::size_t get_initial_n() const { return initial_n_; }
 
 private:
   std::size_t initial_n_;
@@ -93,6 +94,7 @@ public:
     return std::span(next_edge_idxs_.begin(), m_iteration);
   }
   void swap_edge_idxs() { std::swap(edge_idxs_, next_edge_idxs_); }
+  std::size_t get_initial_m() const { return edges_.size(); }
 
 private:
   std::span<EdgeType> edges_;

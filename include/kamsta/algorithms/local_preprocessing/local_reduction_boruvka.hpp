@@ -300,7 +300,7 @@ void relabel_edges_cutedges(std::span<LocalEdgeId> local_edge_index,
 template <typename EdgeType>
 std::size_t
 remove_self_loops_cutedges(std::size_t m,
-                           local_boruvka::EdgeData<EdgeType>& edge_data) {
+                           local_boruvka::EdgeData<EdgeType> &edge_data) {
   auto edge_ids = edge_data.edge_idxs(m);
   auto is_not_self_loop = [&](size_t i) {
     return !(is_bit_set(edge_ids[i], 0));
@@ -334,18 +334,15 @@ void print_debug_output(
 }
 
 template <typename EdgeType>
-default_init_vector<GlobalEdgeId> boruvka_respecting_cutedges(
-    std::span<EdgeType> local_edges_, VertexRange const &vertex_range,
-    std::span<std::atomic<EdgeIdWeight>> min_cut_weights_,
-    std::span<std::atomic<VId>> parents_) {
+default_init_vector<GlobalEdgeId>
+boruvka_respecting_cutedges(local_boruvka::LocalBoruvkaData &data,
+                            local_boruvka::EdgeData<EdgeType> edge_data,
+                            VertexRange const &vertex_range) {
 
-  size_t m = local_edges_.size();
-  size_t n = vertex_range.size();
+  size_t m = edge_data.get_initial_m();
+  size_t n = data.get_initial_n();
   [[maybe_unused]] size_t const m_initial = m;
   [[maybe_unused]] size_t const n_initial = n;
-  local_boruvka::LocalBoruvkaData data(n_initial, vertex_range, parents_,
-                                       min_cut_weights_);
-  local_boruvka::EdgeData edge_data(local_edges_);
 
   size_t num_computed_mst_edges = 0;
   auto vertex_normalizer = [&](VId v) {
@@ -391,6 +388,21 @@ default_init_vector<GlobalEdgeId> boruvka_respecting_cutedges(
 
   data.mst_edge_buffer().resize(num_computed_mst_edges);
   return std::move(data.mst_edge_buffer());
+}
+
+template <typename EdgeType>
+default_init_vector<GlobalEdgeId> boruvka_respecting_cutedges(
+    std::span<EdgeType> local_edges_, VertexRange const &vertex_range,
+    std::span<std::atomic<EdgeIdWeight>> min_cut_weights_,
+    std::span<std::atomic<VId>> parents_) {
+  size_t m = local_edges_.size();
+  size_t n = vertex_range.size();
+  [[maybe_unused]] size_t const m_initial = m;
+  [[maybe_unused]] size_t const n_initial = n;
+  local_boruvka::LocalBoruvkaData data(n_initial, vertex_range, parents_,
+                                       min_cut_weights_);
+  local_boruvka::EdgeData edge_data(local_edges_);
+  return boruvka_respecting_cutedges(data, edge_data, vertex_range);
 }
 
 } // namespace kamsta
