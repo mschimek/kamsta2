@@ -1,6 +1,7 @@
 #pragma once
 
 #include "kamsta/algorithms/boruvka_substeps/minimum_edge_computation.hpp"
+#include "kamsta/algorithms/local_preprocessing/boruvka_data_handling.hpp"
 #include "kamsta/datastructures/edge_view.hpp"
 #include "kamsta/utils/utils.hpp"
 #include <kamping/measurements/timer.hpp>
@@ -82,7 +83,7 @@ void compute_min_edges_cutedges(std::span<std::atomic<LocalEdgeId>> min_edges,
  *        perform local contractions by hooking the smaller endpoint onto the
  * greater one.
  *
- * For each vertex v in the current local Borůvka graph, this function selects 
+ * For each vertex v in the current local Borůvka graph, this function selects
  * ts minimal incident local edge and decides whether to hook v to another
  * vertex or keep it as a root. The decision also accounts for the minimal
  * cut-edge weight of both endpoints to avoid premature local contractions that
@@ -260,13 +261,13 @@ void update_parents(std::span<std::atomic<VId>> parents,
   });
 }
 
-template <typename Vertices>
-std::size_t remove_non_root_vertices_cutedges(
-    std::size_t n, Vertices &vertices, Vertices &next_vertices,
-    std::span<std::uint8_t const> is_vertex_root) {
-  n = parlay::pack_into_uninitialized(std::span{vertices.begin(), n},
-                                      is_vertex_root, std::span{next_vertices});
-  std::swap(vertices, next_vertices);
+inline std::size_t
+remove_non_root_vertices_cutedges(std::size_t n,
+                                  local_boruvka::LocalBoruvkaData &data) {
+  n = parlay::pack_into_uninitialized(data.active_vertices(n),
+                                      data.is_vertex_root(n),
+                                      data.next_active_vertices(n));
+  data.swap_active_vertices();
   return n;
 }
 
@@ -296,137 +297,100 @@ void relabel_edges_cutedges(std::span<LocalEdgeId> local_edge_index,
   });
 }
 
-template <typename EdgeIds>
-std::size_t remove_self_loops_cutedges(std::size_t m, EdgeIds &edge_ids,
-                                       EdgeIds &next_edge_ids) {
+template <typename EdgeType>
+std::size_t
+remove_self_loops_cutedges(std::size_t m,
+                           local_boruvka::EdgeData<EdgeType>& edge_data) {
+  auto edge_ids = edge_data.edge_idxs(m);
   auto is_not_self_loop = [&](size_t i) {
     return !(is_bit_set(edge_ids[i], 0));
   };
   auto self_loop_input =
       parlay::delayed_seq<bool>(edge_ids.size(), is_not_self_loop);
 
-  m = parlay::pack_into_uninitialized(std::span{edge_ids.begin(), m},
-                                      self_loop_input, next_edge_ids);
-  std::swap(edge_ids, next_edge_ids);
+  m = parlay::pack_into_uninitialized(edge_ids, self_loop_input,
+                                      edge_data.next_edge_idxs(m));
+  edge_data.swap_edge_idxs();
   return m;
 }
 
 template <typename EdgeType>
-default_init_vector<GlobalEdgeId> boruvka_respecting_cutedges(
-    std::span<EdgeType> local_edges, VertexRange const &vertex_range,
-    std::span<std::atomic<EdgeIdWeight>> min_cut_weights,
-    std::span<std::atomic<VId>> parents) {
+void print_debug_output(
+    std::size_t num_active_vertices,
+    [[maybe_unused]] local_boruvka::LocalBoruvkaData &data,
+    [[maybe_unused]] local_boruvka::EdgeData<EdgeType> &edge_data,
+    [[maybe_unused]] std::size_t num_computed_mst_edges) {
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "local edges: {}",
+                      edge_data.edges());
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "local vertices: {}",
+                      data.active_vertices(num_active_vertices));
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "parents: {}",
+                      get_standard_vector(data.parents()));
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "min incided edges: {}",
+                      get_standard_vector(data.min_incident_edges()));
+  SPDLOG_LOGGER_DEBUG(
+      spdlog::get("gather"), "mst edges: {}",
+      std::span{data.mst_edge_buffer().begin(), num_computed_mst_edges});
+}
 
-  size_t m = local_edges.size();
+template <typename EdgeType>
+default_init_vector<GlobalEdgeId> boruvka_respecting_cutedges(
+    std::span<EdgeType> local_edges_, VertexRange const &vertex_range,
+    std::span<std::atomic<EdgeIdWeight>> min_cut_weights_,
+    std::span<std::atomic<VId>> parents_) {
+
+  size_t m = local_edges_.size();
   size_t n = vertex_range.size();
   [[maybe_unused]] size_t const m_initial = m;
   [[maybe_unused]] size_t const n_initial = n;
+  local_boruvka::LocalBoruvkaData data(n_initial, vertex_range, parents_,
+                                       min_cut_weights_);
+  local_boruvka::EdgeData edge_data(local_edges_);
 
-  kamping::comm_world().barrier();
-  // edge based buffers
-  default_init_vector<LocalEdgeId> local_edge_idxs_storage(m);
-  default_init_vector<LocalEdgeId> next_local_edge_idxs_storage(m);
-  parallel_init(local_edge_idxs_storage, [](std::size_t index) {
-    return static_cast<LocalEdgeId>(index);
-  });
-
-  // vertex based buffers
-  default_init_vector<VId> local_vertices_storage(n);
-  default_init_vector<VId> next_local_vertices_storage(n);
-  default_init_vector<std::atomic<LocalEdgeId>> min_incident_edge_storage(n);
-  default_init_vector<std::uint8_t> is_local_vertex_root_storage(n);
-  default_init_vector<GlobalEdgeId> potential_mst_edge_storage(n);
-  // global vertex based buffers, i.e. buffers which are indexed by e=(u,v) u
-  // and not some local index in [0, n_i') in round i
-  default_init_vector<std::uint8_t> is_vertex_exhausted_storage(n);
-
-  parallel_init(local_vertices_storage, [&](std::size_t index) {
-    return index + vertex_range.begin();
-  });
-  parallel_init(is_local_vertex_root_storage,
-                [](std::size_t) { return false; });
-  parallel_init(potential_mst_edge_storage,
-                [](std::size_t) { return LOCAL_EDGEID_UNDEFINED; });
-  KASSERT(parents.size() >= n);
-  parallel_for(0u, n, [&](std::size_t index) {
-    parents[index].store(index + vertex_range.begin(),
-                         std::memory_order_relaxed);
-  });
-  parallel_init(is_vertex_exhausted_storage, [](std::size_t) { return false; });
-
-  // Stores edge indices that join the MinimumSpanningForest.
-  default_init_vector<GlobalEdgeId> mst_edges_storage(n);
-  std::span<GlobalEdgeId> mst_edges_buffer{mst_edges_storage};
   size_t num_computed_mst_edges = 0;
-  [[maybe_unused]] size_t round = 0;
   auto vertex_normalizer = [&](VId v) {
     return vertex_range.to_local_index(v);
   };
 
   constexpr bool debug_output = true;
   while (n > 0 && m > 0) {
-    std::span local_vertices{local_vertices_storage.begin(), n};
-    std::span local_edge_idxs{local_edge_idxs_storage.begin(), m};
-    std::span min_incident_edges{min_incident_edge_storage};
-    std::span is_local_vertex_root{is_local_vertex_root_storage};
-    std::span is_vertex_exhausted{is_vertex_exhausted_storage};
-    std::span potential_mst_edges{potential_mst_edge_storage.begin(), n};
-    std::span cur_mst_edges_buffer = mst_edges_buffer.subspan(
-        num_computed_mst_edges); // advance begin of free slots for new MST
-                                 // edges
-    auto debug_outputter = [&]() {
-      SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "local edges: {}",
-                          local_edges);
-      SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "local vertices: {}",
-                          local_vertices);
-      SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "parents: {}",
-                          get_standard_vector(parents));
-      SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "min incided edges: {}",
-                          get_standard_vector(min_incident_edges));
-      SPDLOG_LOGGER_DEBUG(
-          spdlog::get("gather"), "mst edges: {}",
-          std::span{mst_edges_storage.data(), num_computed_mst_edges});
-    };
     if constexpr (debug_output) {
-      SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "before \n");
-      debug_outputter();
+      print_debug_output(n, data, edge_data, num_computed_mst_edges);
     }
-    compute_min_edges_cutedges<EdgeType>(min_incident_edges, local_edge_idxs,
-                                         local_edges, local_vertices,
-                                         vertex_normalizer);
+    compute_min_edges_cutedges<EdgeType>(
+        data.min_incident_edges(), edge_data.edge_idxs(m), edge_data.edges(),
+        data.active_vertices(n), vertex_normalizer);
     determine_mst_edges_cutedges<EdgeType>(
-        local_vertices, local_edges, min_incident_edges, min_cut_weights,
-        parents, is_local_vertex_root, is_vertex_exhausted, potential_mst_edges,
+        data.active_vertices(n), edge_data.edges(), data.min_incident_edges(),
+        data.min_cut_weights(), data.parents(), data.is_vertex_root(n),
+        data.is_vertex_exhausted(), data.potential_mst_edges(n),
         vertex_normalizer);
 
-    num_computed_mst_edges +=
-        add_mst_edges_cutedges(potential_mst_edges, cur_mst_edges_buffer);
-    update_parents_and_cut_weights(local_vertices, parents, min_cut_weights,
-                                   vertex_normalizer);
+    num_computed_mst_edges += add_mst_edges_cutedges(
+        data.potential_mst_edges(n),
+        data.mst_edge_buffer_by_offset(num_computed_mst_edges));
+    update_parents_and_cut_weights(data.active_vertices(n), data.parents(),
+                                   data.min_cut_weights(), vertex_normalizer);
 
-    n = remove_non_root_vertices_cutedges(n, local_vertices_storage,
-                                          next_local_vertices_storage,
-                                          is_local_vertex_root);
+    n = remove_non_root_vertices_cutedges(n, data);
 
-    relabel_edges_cutedges(local_edge_idxs, local_edges, parents,
-                           vertex_normalizer);
-    m = remove_self_loops_cutedges(m, local_edge_idxs_storage,
-                                   next_local_edge_idxs_storage);
+    relabel_edges_cutedges(edge_data.edge_idxs(m), edge_data.edges(),
+                           data.parents(), vertex_normalizer);
+    m = remove_self_loops_cutedges(m, edge_data);
 
     if constexpr (debug_output) {
-      SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "after \n");
-      debug_outputter();
+      SPDLOG_LOGGER_DEBUG(spdlog::get("root"), "after \n");
+      print_debug_output(n, data, edge_data, num_computed_mst_edges);
     }
   }
-  update_parents(parents, vertex_normalizer);
+  update_parents(data.parents(), vertex_normalizer);
 
   if constexpr (debug_output) {
-    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "parents: {}",
-                        get_standard_vector(parents));
+    print_debug_output(0u, data, edge_data, num_computed_mst_edges);
   }
 
-  mst_edges_storage.resize(num_computed_mst_edges);
-  return mst_edges_storage;
+  data.mst_edge_buffer().resize(num_computed_mst_edges);
+  return std::move(data.mst_edge_buffer());
 }
 
 } // namespace kamsta

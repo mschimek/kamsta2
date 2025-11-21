@@ -1,7 +1,7 @@
 #pragma once
 
-#include "kamsta/algorithms/boruvka_substeps/local_preprocessing/local_edge_statistics.hpp"
-#include "kamsta/algorithms/boruvka_substeps/local_preprocessing/local_preprocessing.hpp"
+#include "kamsta/algorithms/local_preprocessing/local_edge_statistics.hpp"
+#include "kamsta/algorithms/local_preprocessing/local_preprocessing.hpp"
 #include "kamsta/algorithms/parameters.hpp"
 #include "kamsta/datastructures/edge_view.hpp"
 #include "kamsta/definitions.hpp"

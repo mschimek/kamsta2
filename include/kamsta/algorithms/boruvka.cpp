@@ -13,7 +13,7 @@
 #endif
 
 #include "algorithms/boruvka_substeps/compact_vertices.hpp"
-#include "algorithms/boruvka_substeps/local_preprocessing/dispatcher.hpp"
+#include "algorithms/local_preprocessing/dispatcher.hpp"
 
 #include "kamsta/algorithms/boruvka_core.hpp"
 #include "kamsta/algorithms/boruvka_substeps/misc.hpp"

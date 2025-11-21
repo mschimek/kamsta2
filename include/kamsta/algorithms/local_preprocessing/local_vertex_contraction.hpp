@@ -2,7 +2,7 @@
 
 #include "kamsta/algorithms/boruvka_substeps/edge_processing.hpp"
 #include "kamsta/algorithms/boruvka_substeps/exchange_vertex_names.hpp"
-#include "kamsta/algorithms/boruvka_substeps/local_preprocessing/local_reduction_boruvka.hpp"
+#include "kamsta/algorithms/local_preprocessing/local_reduction_boruvka.hpp"
 #include "kamsta/datastructures/distributed_graph.hpp"
 #include "kamsta/datastructures/edge_view.hpp"
 #include <kamping/measurements/counter.hpp>

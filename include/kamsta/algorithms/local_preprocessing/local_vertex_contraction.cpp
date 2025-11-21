@@ -1,4 +1,4 @@
-#include "kamsta/algorithms/boruvka_substeps/local_preprocessing/local_vertex_contraction.hpp"
+#include "kamsta/algorithms/local_preprocessing/local_vertex_contraction.hpp"
 
 namespace kamsta {
 template default_init_vector<WEdgeId>
