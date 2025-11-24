@@ -94,6 +94,10 @@ inline Parameters parse(int argc, char **argv) {
                  params.algo_params.local_reduction_edge_threshold,
                  "Ratio of local to to total number of edges to apply local "
                  "data reduction preprocessing");
+  app.add_flag("--use-filtering-in-local-reduction",
+                 params.algo_params.filtering_in_local_reduction,
+                 "Use filtering in local reduction. Currently only support for "
+                 "local boruvka");
   app.add_option("--compactification-level",
                  params.algo_params.vertex_compaction_level,
                  "Compact vertices in first round.")

@@ -20,6 +20,7 @@ enum class LocalReductionLevel {
   none,
   local_edge_reduction,
   local_contraction,
+  local_contraction_with_filtering,
   local_contraction_then_kruskal
 };
 enum class VertexCompactificationLevel {
@@ -48,6 +49,7 @@ struct AlgoParameters {
   FilterBoruvkaParamters filter_parameters;
   CompressionLevel compression_level = CompressionLevel::do_not_compress;
   LocalReductionLevel local_reduction_level = LocalReductionLevel::none;
+  bool filtering_in_local_reduction = false;
   VertexCompactificationLevel vertex_compaction_level =
       VertexCompactificationLevel::do_not_compact_in_first_round;
 };

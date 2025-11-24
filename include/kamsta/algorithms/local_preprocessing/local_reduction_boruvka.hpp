@@ -2,6 +2,7 @@
 
 #include "kamsta/algorithms/boruvka_substeps/minimum_edge_computation.hpp"
 #include "kamsta/algorithms/local_preprocessing/boruvka_data_handling.hpp"
+#include "kamsta/algorithms/local_preprocessing/local_reduction_filter_boruvka.hpp"
 #include "kamsta/datastructures/edge_view.hpp"
 #include "kamsta/utils/utils.hpp"
 #include <kamping/measurements/timer.hpp>
@@ -210,12 +211,13 @@ inline void determine_mst_edges_cutedges(
   });
 }
 
-inline std::size_t
+inline void
 add_mst_edges_cutedges(std::span<GlobalEdgeId const> potential_mst_edges,
-                       std::span<GlobalEdgeId> mst_edges) {
-  return parlay::filter_into_uninitialized(
-      potential_mst_edges, mst_edges,
+                       local_boruvka::BoruvkaResult &result) {
+  auto num_added_mst_edges = parlay::filter_into_uninitialized(
+      potential_mst_edges, result.remaining_span(),
       [](GlobalEdgeId id) { return is_defined<GlobalEdgeId>(id); });
+  result.commit(num_added_mst_edges);
 }
 
 template <typename NormalizeVertex>
@@ -316,10 +318,10 @@ remove_self_loops_cutedges(std::size_t m,
 
 template <typename EdgeType>
 void print_debug_output(
-    std::size_t num_active_vertices,
+    [[maybe_unused]] std::size_t num_active_vertices,
     [[maybe_unused]] local_boruvka::LocalBoruvkaData &data,
     [[maybe_unused]] local_boruvka::EdgeData<EdgeType> &edge_data,
-    [[maybe_unused]] std::size_t num_computed_mst_edges) {
+    [[maybe_unused]] local_boruvka::BoruvkaResult &result) {
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "local edges: {}",
                       edge_data.edges());
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "local vertices: {}",
@@ -328,23 +330,21 @@ void print_debug_output(
                       get_standard_vector(data.parents()));
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "min incided edges: {}",
                       get_standard_vector(data.min_incident_edges()));
-  SPDLOG_LOGGER_DEBUG(
-      spdlog::get("gather"), "mst edges: {}",
-      std::span{data.mst_edge_buffer().begin(), num_computed_mst_edges});
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "mst edges: {}",
+                      result.committed_span());
 }
 
 template <typename EdgeType>
-default_init_vector<GlobalEdgeId>
-boruvka_respecting_cutedges(local_boruvka::LocalBoruvkaData &data,
-                            local_boruvka::EdgeData<EdgeType> edge_data,
-                            VertexRange const &vertex_range) {
+void boruvka_respecting_cutedges(local_boruvka::LocalBoruvkaData &data,
+                                 local_boruvka::EdgeData<EdgeType> edge_data,
+                                 local_boruvka::BoruvkaResult &boruvka_result,
+                                 VertexRange const &vertex_range) {
 
   size_t m = edge_data.get_initial_m();
   size_t n = data.get_initial_n();
   [[maybe_unused]] size_t const m_initial = m;
   [[maybe_unused]] size_t const n_initial = n;
 
-  size_t num_computed_mst_edges = 0;
   auto vertex_normalizer = [&](VId v) {
     return vertex_range.to_local_index(v);
   };
@@ -352,7 +352,7 @@ boruvka_respecting_cutedges(local_boruvka::LocalBoruvkaData &data,
   constexpr bool debug_output = true;
   while (n > 0 && m > 0) {
     if constexpr (debug_output) {
-      print_debug_output(n, data, edge_data, num_computed_mst_edges);
+      print_debug_output(n, data, edge_data, boruvka_result);
     }
     compute_min_edges_cutedges<EdgeType>(
         data.min_incident_edges(), edge_data.edge_idxs(m), edge_data.edges(),
@@ -363,9 +363,7 @@ boruvka_respecting_cutedges(local_boruvka::LocalBoruvkaData &data,
         data.is_vertex_exhausted(), data.potential_mst_edges(n),
         vertex_normalizer);
 
-    num_computed_mst_edges += add_mst_edges_cutedges(
-        data.potential_mst_edges(n),
-        data.mst_edge_buffer_by_offset(num_computed_mst_edges));
+    add_mst_edges_cutedges(data.potential_mst_edges(n), boruvka_result);
     update_parents_and_cut_weights(data.active_vertices(n), data.parents(),
                                    data.min_cut_weights(), vertex_normalizer);
 
@@ -377,17 +375,14 @@ boruvka_respecting_cutedges(local_boruvka::LocalBoruvkaData &data,
 
     if constexpr (debug_output) {
       SPDLOG_LOGGER_DEBUG(spdlog::get("root"), "after \n");
-      print_debug_output(n, data, edge_data, num_computed_mst_edges);
+      print_debug_output(n, data, edge_data, boruvka_result);
     }
   }
   update_parents(data.parents(), vertex_normalizer);
 
   if constexpr (debug_output) {
-    print_debug_output(0u, data, edge_data, num_computed_mst_edges);
+    print_debug_output(0u, data, edge_data, boruvka_result);
   }
-
-  data.mst_edge_buffer().resize(num_computed_mst_edges);
-  return std::move(data.mst_edge_buffer());
 }
 
 template <typename EdgeType>
@@ -402,7 +397,11 @@ default_init_vector<GlobalEdgeId> boruvka_respecting_cutedges(
   local_boruvka::LocalBoruvkaData data(n_initial, vertex_range, parents_,
                                        min_cut_weights_);
   local_boruvka::EdgeData edge_data(local_edges_);
-  return boruvka_respecting_cutedges(data, edge_data, vertex_range);
+  local_boruvka::BoruvkaResult boruvka_result(n_initial);
+  boruvka_respecting_cutedges(data, edge_data, boruvka_result, vertex_range);
+  auto mst_edge_ids = std::move(boruvka_result.underlying_storage());
+  mst_edge_ids.resize(boruvka_result.size());
+  return mst_edge_ids;
 }
 
 } // namespace kamsta

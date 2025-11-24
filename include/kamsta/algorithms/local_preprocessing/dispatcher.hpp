@@ -18,8 +18,8 @@ preprocessing(AlgoParameters const &algo_params,
     auto const agg_ops = {GlobalAggregationMode::sum,
                           GlobalAggregationMode::max,
                           GlobalAggregationMode::min};
-    counter().append("locally_computed_mst_edges", static_cast<std::int64_t>(num),
-                     agg_ops);
+    counter().append("locally_computed_mst_edges",
+                     static_cast<std::int64_t>(num), agg_ops);
   };
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), fmt ::runtime("graph input: {}"),
                       edges);
@@ -45,15 +45,17 @@ preprocessing(AlgoParameters const &algo_params,
   }
   case kamsta::LocalReductionLevel::local_contraction: {
     auto vertex_range = edge_view.vertex_range();
-    edges = local_vertex_contraction(std::move(edges), vertex_range,
-                                     mst_edge_ids, comm);
+    edges = local_vertex_contraction(
+        std::move(edges), vertex_range, mst_edge_ids,
+        algo_params.filtering_in_local_reduction, comm);
     break;
   }
   case kamsta::LocalReductionLevel::local_contraction_then_kruskal: {
     auto vertex_range = edge_view.vertex_range();
-    edges = local_vertex_contraction(std::move(edges), vertex_range,
-                                     mst_edge_ids, comm);
-    edge_view =  EdgeView<WEdgeId>(std::span{edges}, false);
+    edges = local_vertex_contraction(
+        std::move(edges), vertex_range, mst_edge_ids,
+        algo_params.filtering_in_local_reduction, comm);
+    edge_view = EdgeView<WEdgeId>(std::span{edges}, false);
     edges = discard_local_non_mst_edges(edge_view);
     break;
   }

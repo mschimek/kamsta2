@@ -71,7 +71,7 @@ default_init_vector<EdgeType>
 local_vertex_contraction(default_init_vector<EdgeType> edges,
                          VertexRange vertex_range,
                          default_init_vector<GlobalEdgeId> &mst_edges,
-                         mpi::MultithreadComm const &comm) {
+                         bool use_filtering, mpi::MultithreadComm const &comm) {
   using namespace kamping::measurements;
 
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "edges: {}", edges);
@@ -89,10 +89,21 @@ local_vertex_contraction(default_init_vector<EdgeType> edges,
     timer().stop_and_append();
     timer().synchronize_and_start("local_vertex_contraction_boruvka");
 
-    auto mst_edges_from_contraction = boruvka_respecting_cutedges(
-        std::span<EdgeType>{relevant_local_edges.data(),
-                            relevant_local_edges.size()},
-        vertex_range, min_cut_weights, std::span{parents});
+    auto run_local_boruvka = [&]() {
+      if (use_filtering) {
+        return local_boruvka::filter_boruvka_respecting_cutedges(
+            std::span<EdgeType>{relevant_local_edges.data(),
+                                relevant_local_edges.size()},
+            vertex_range, min_cut_weights, std::span{parents});
+      } else {
+
+        return boruvka_respecting_cutedges(
+            std::span<EdgeType>{relevant_local_edges.data(),
+                                relevant_local_edges.size()},
+            vertex_range, min_cut_weights, std::span{parents});
+      }
+    };
+    auto mst_edges_from_contraction = run_local_boruvka();
     timer().stop_and_append();
     // TODO do properly
     mst_edges.insert(mst_edges.end(), mst_edges_from_contraction.begin(),
