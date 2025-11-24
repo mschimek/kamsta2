@@ -66,6 +66,43 @@ auto get_relevant_local_edges(
   return local_relevant_edges;
 }
 
+namespace internal {
+template <typename EdgeType, typename NormalizeVertex>
+void relabel_edges(std::span<EdgeType> edges,
+                   std::span<std::atomic<VId> const> parents,
+                   NormalizeVertex &&normalize_vertex) {
+  parallel_for(0, edges.size(), [&](size_t i) {
+    auto &edge = edges[i];
+    VId const u = normalize_vertex(static_cast<VId>(edge.get_src()));
+    VId const v = normalize_vertex(static_cast<VId>(edge.get_dst()));
+    KASSERT(u < parents.size());
+    KASSERT(v < parents.size());
+    VId const pu = parents[u].load(std::memory_order_relaxed);
+    VId const pv = parents[v].load(std::memory_order_relaxed);
+    if (u != pu || v != pv) {
+      edge.set_src(pu);
+      edge.set_dst(pv);
+    }
+    if (pu == pv) {
+      edge.set_src(0u);
+      edge.set_dst(0u);
+      // filtered out self loops
+    }
+  });
+}
+
+template <typename EdgeType>
+std::span<EdgeType> remove_self_loops(std::span<EdgeType> edges) {
+  auto is_self_loop = [&](auto const &edge) noexcept {
+    return edge.get_src() == edge.get_dst();
+  };
+  auto filtered_edges = parlay::filter(edges, std::not_fn(is_self_loop));
+  parallel_for(0u, filtered_edges.size(),
+               [&](std::size_t i) { edges[i] = filtered_edges[i]; });
+  return edges.first(filtered_edges.size());
+}
+} // namespace internal
+
 template <typename EdgeType>
 default_init_vector<EdgeType>
 local_vertex_contraction(default_init_vector<EdgeType> edges,
@@ -105,12 +142,25 @@ local_vertex_contraction(default_init_vector<EdgeType> edges,
     };
     auto mst_edges_from_contraction = run_local_boruvka();
     timer().stop_and_append();
+    timer().synchronize_and_start("local_vertex_contraction_relabel_local");
+    {
+      auto vertex_normalizer = [&](VId v) {
+        return vertex_range.to_local_index(v);
+      };
+      internal::relabel_edges(std::span{relevant_local_edges},
+                              std::span{parents}, vertex_normalizer);
+      auto filtered =
+          internal::remove_self_loops(std::span{relevant_local_edges});
+      relevant_local_edges.resize(filtered.size());
+    }
+    timer().stop_and_append();
     // TODO do properly
     mst_edges.insert(mst_edges.end(), mst_edges_from_contraction.begin(),
                      mst_edges_from_contraction.end());
     SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "mst edge ids: {}", mst_edges);
   }
   timer().synchronize_and_start("sorting_before_exchange");
+
   ips4o::parallel::sort(edges.begin(), edges.end(), SrcDstIdOrder<EdgeType>{});
   timer().stop_and_append();
   timer().synchronize_and_start("exchange_vertex_names");
