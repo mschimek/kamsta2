@@ -46,6 +46,9 @@ public:
     KASSERT(is_contained(v));
     return v - begin();
   }
+  VId to_global_index(LocalVId v) const {
+    return v + begin();
+  }
 
   friend std::ostream &operator<<(std::ostream &out, VertexRange const &range) {
     return out << "[" << range.begin() << ", " << range.end() << ")";

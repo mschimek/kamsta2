@@ -126,7 +126,7 @@ void compute_min_edges_cutedges(std::span<std::atomic<LocalEdgeId>> min_edges,
  * @param normalize_vertex   IN : Functor mapping vertex IDs to normalized
  * indices for array access.
  */
-template <typename EdgeType, typename NormalizeVertex>
+template <bool use_global_edge_id, typename EdgeType, typename NormalizeVertex>
 inline void determine_mst_edges_cutedges(
     std::span<VId const> vertices, std::span<EdgeType const> edges,
     std::span<std::atomic<LocalEdgeId> const> min_edge_index,
@@ -185,7 +185,11 @@ inline void determine_mst_edges_cutedges(
       // v - 4 - u (min-edge)
       parents[normalize_vertex(v)] = u;
       remains_active[i] = false;
-      mst_edges[i] = min_edge.get_global_id();
+      if constexpr (use_global_edge_id) {
+        mst_edges[i] = min_edge.get_global_id();
+      } else {
+        mst_edges[i] = min_edge_index_v;
+      }
       return;
     }
 
@@ -206,7 +210,11 @@ inline void determine_mst_edges_cutedges(
       // v is satellite: hook onto u.
       parents[normalize_vertex(v)].store(u, std::memory_order_relaxed);
       remains_active[i] = false;
-      mst_edges[i] = min_edge.get_global_id();
+      if constexpr (use_global_edge_id) {
+        mst_edges[i] = min_edge.get_global_id();
+      } else {
+        mst_edges[i] = min_edge_index_v;
+      }
     }
   });
 }
@@ -334,7 +342,7 @@ void print_debug_output(
                       result.committed_span());
 }
 
-template <typename EdgeType>
+template <bool use_global_edge_id, typename EdgeType>
 void boruvka_respecting_cutedges(local_boruvka::LocalBoruvkaData &data,
                                  local_boruvka::EdgeData<EdgeType> edge_data,
                                  local_boruvka::BoruvkaResult &boruvka_result,
@@ -357,7 +365,7 @@ void boruvka_respecting_cutedges(local_boruvka::LocalBoruvkaData &data,
     compute_min_edges_cutedges<EdgeType>(
         data.min_incident_edges(), edge_data.edge_idxs(m), edge_data.edges(),
         data.active_vertices(n), vertex_normalizer);
-    determine_mst_edges_cutedges<EdgeType>(
+    determine_mst_edges_cutedges<use_global_edge_id, EdgeType>(
         data.active_vertices(n), edge_data.edges(), data.min_incident_edges(),
         data.min_cut_weights(), data.parents(), data.is_vertex_root(n),
         data.is_vertex_exhausted(), data.potential_mst_edges(n),
@@ -385,7 +393,7 @@ void boruvka_respecting_cutedges(local_boruvka::LocalBoruvkaData &data,
   }
 }
 
-template <typename EdgeType>
+template <bool use_global_edge_id, typename EdgeType>
 default_init_vector<GlobalEdgeId> boruvka_respecting_cutedges(
     std::span<EdgeType> local_edges_, VertexRange const &vertex_range,
     std::span<std::atomic<EdgeIdWeight>> min_cut_weights_,
@@ -398,7 +406,7 @@ default_init_vector<GlobalEdgeId> boruvka_respecting_cutedges(
                                        min_cut_weights_);
   local_boruvka::EdgeData edge_data(local_edges_);
   local_boruvka::BoruvkaResult boruvka_result(n_initial);
-  boruvka_respecting_cutedges(data, edge_data, boruvka_result, vertex_range);
+  boruvka_respecting_cutedges<use_global_edge_id>(data, edge_data, boruvka_result, vertex_range);
   auto mst_edge_ids = std::move(boruvka_result.underlying_storage());
   mst_edge_ids.resize(boruvka_result.size());
   return mst_edge_ids;
