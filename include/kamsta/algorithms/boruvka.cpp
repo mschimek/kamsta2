@@ -39,22 +39,24 @@ BoruvkaResult boruvka_impl(AlgoParameters const &algo_params,
       comm, algo_params.max_ranks_per_compute_node);
 
   comm.set_thread_size(algo_params.num_threads);
+  timer().synchronize_and_start("local_converting");
   default_init_vector<WEdge> d_edges(edges.size());
   parallel_for(0u, edges.size(),
                [&](std::size_t i) { d_edges[i] = std::move(edges[i]); });
   edges.clear();
   dump(std::move(edges));
+  timer().stop_and_append();
+
+  timer().synchronize_and_start("local_graph_reduction");
   auto [reduced_edges, mst_edges] =
       preprocessing_new(algo_params, std::move(d_edges), comm);
-
+  timer().stop_and_append();
   BoruvkaResult result_object;
   switch (algo_params.compression_level) {
   case CompressionLevel::do_not_compress: {
     timer().synchronize_and_start("input_compression");
     UncompressedGraph<WEdge, WEdgeId> input_data(reduced_edges);
     dump(std::move(reduced_edges));
-    timer().stop_and_append();
-    timer().synchronize_and_start("local_graph_reduction");
     timer().stop_and_append();
     counter().add("edges_after_discard",
                   static_cast<std::int64_t>(reduced_edges.size()));
