@@ -102,6 +102,8 @@ void filter_boruvka_respecting_cutedges_rec(LocalBoruvkaData &data,
                                             EdgeData<EdgeType> &edge_data,
                                             BoruvkaResult &result,
                                             VertexRange const &vertex_range) {
+  
+  spdlog::get("root")->critical("initial_n: {} edge_data: {}", data.get_initial_n(), edge_data.edges().size());
   if (edge_data.edges().size() < 3 * data.get_initial_n()) {
     data.reset();
     return boruvka_respecting_cutedges(data, edge_data, result, vertex_range);
@@ -109,6 +111,7 @@ void filter_boruvka_respecting_cutedges_rec(LocalBoruvkaData &data,
 
   auto [light_range, heavy_range, is_balanced, pivot] =
       partition(edge_data.edges());
+  spdlog::get("root")->critical("light: {} heavy: {}", light_range.size(), heavy_range.size());
 
   // spdlog::get("gather")->debug("pivot: {}", pivot);
   // spdlog::get("gather")->debug("light edges: {}", light_range);
@@ -126,6 +129,8 @@ void filter_boruvka_respecting_cutedges_rec(LocalBoruvkaData &data,
   }
   {
     heavy_range = filter(heavy_range, data.parents(), vertex_range, pivot);
+
+    spdlog::get("root")->critical("after filter: heavy: {}", heavy_range.size());
     EdgeData<EdgeType> heavy_edges_data(heavy_range);
     data.reset();
     boruvka_respecting_cutedges(data, heavy_edges_data, result, vertex_range);
