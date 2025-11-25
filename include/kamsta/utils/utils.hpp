@@ -1,6 +1,7 @@
 #pragma once
 
 #include <numeric>
+#include <parlay/warnings_guard/primitives.hpp>
 
 #include "kamsta/definitions.hpp"
 #include "kamsta/edge_comparators.hpp"
@@ -121,6 +122,46 @@ template <typename T> T ceil_div(T numerator, T denominator) {
 template <typename Container> void dump(Container &&cont) {
   cont.clear();
   Container(std::move(cont));
+}
+
+template <typename T, typename P>
+auto partition(std::span<T> range, P &&predicate) {
+  auto true_elems = parlay::filter(range, predicate);
+  auto false_elems = parlay::filter(range, std::not_fn(predicate));
+  KASSERT(true_elems.size() + false_elems.size() == range.size());
+
+  std::span<T> tr = range.first(true_elems.size());
+  std::span<T> fr = range.subspan(true_elems.size());
+  parallel_for(0, tr.size(), [&](std::size_t i) { tr[i] = true_elems[i]; });
+  parallel_for(0, fr.size(), [&](std::size_t i) { fr[i] = false_elems[i]; });
+  return std::make_pair(tr, fr);
+}
+
+/// @brief For each element in range at most one predicate can be true.
+template <typename T, typename P1, typename P2>
+auto bucketize(std::span<T> range, P1 &&pred1, P2 &&pred2) {
+  auto elems1 = parlay::filter(range, pred1);
+  auto elems2 = parlay::filter(range, pred2);
+  KASSERT(elems1.size() + elems2.size() <= range.size());
+
+  std::span<T> r1 = range.first(elems1.size());
+  std::span<T> r2 = range.subspan(elems1.size());
+  parallel_for(0, r1.size(), [&](std::size_t i) { r1[i] = elems1[i]; });
+  parallel_for(0, r2.size(), [&](std::size_t i) { r2[i] = elems2[i]; });
+  return std::make_pair(r1, r2);
+}
+
+/// @brief For each element in range at most one predicate can be true.
+template <typename Range, typename P1, typename P2>
+auto split(Range range, P1 &&pred1, P2 &&pred2) {
+  auto num_elems1 = parlay::count_if(range, pred1);
+  auto num_elems2 = parlay::count_if(range, pred2);
+  default_init_vector<typename Range::value_type> elems1(num_elems1);
+  default_init_vector<typename Range::value_type> elems2(num_elems2);
+  parlay::filter_into_uninitialized(range, elems1, pred1);
+  parlay::filter_into_uninitialized(range, elems2, pred2);
+  KASSERT(elems1.size() + elems2.size() <= range.size());
+  return std::pair(std::move(elems1), std::move(elems2));
 }
 
 /// @brief For debugging purposes only.
