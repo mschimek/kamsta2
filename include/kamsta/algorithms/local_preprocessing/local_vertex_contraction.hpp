@@ -180,21 +180,10 @@ local_vertex_contraction(default_init_vector<EdgeType> edges,
   timer().synchronize_and_start("local_vertex_contraction_preprocessing");
   EdgeView<EdgeType> edge_view(std::span{edges}, vertex_range, false);
   auto min_cut_weights = compute_min_cut_weights(edge_view);
-  timer().start("local_vertex_contraction_get_local_edges");
+  timer().start("local_vertex_contraction_split_edges");
   auto [canonical_local_edges, nonlocal_edges] =
       split_edges(std::move(edges), vertex_range);
-  // auto relevant_local_edges =
-  //     get_relevant_local_edges(edge_view, std::span{min_cut_weights});
-  // SPDLOG_LOGGER_CRITICAL(spdlog::get("gather"), "local {} nonlocal: {}",
-  //                       canonical_local_edges.size(), nonlocal_edges.size());
   timer().stop_and_append();
-  // timer().start("local_vertex_contraction_get_local_edges");
-  // auto non_local_edges_ = get_nonlocal_edges(edge_view);
-  // timer().stop_and_append();
-  // SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "min cut weights: {}",
-  //                    get_standard_vector(std::span{min_cut_weights}));
-  // SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "relevant local edges: {}",
-  //                    relevant_local_edges);
   timer().stop_and_append();
   timer().synchronize_and_start("local_vertex_contraction_boruvka");
 
@@ -229,23 +218,10 @@ local_vertex_contraction(default_init_vector<EdgeType> edges,
   mst_edges.insert(mst_edges.end(), mst_edges_from_contraction.begin(),
                    mst_edges_from_contraction.end());
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "mst edge ids: {}", mst_edges);
-  // timer().synchronize_and_start("sorting_non_local");
-  // ips4o::parallel::sort(non_local_edges_.begin(), non_local_edges_.end(),
-  //                       SrcDstIdOrder<EdgeType>{});
-  // timer().stop_and_append();
-  // if (comm.rank() == 333) {
-  //   std::cout << non_local_edges_.front() << std::endl;
-  // }
 
   timer().synchronize_and_start("sorting_before_exchange");
-  // ips4o::parallel::sort(edges.begin(), edges.end(),
-  // SrcDstIdOrder<EdgeType>{});
   ips4o::parallel::sort(nonlocal_edges.begin(), nonlocal_edges.end(),
                         SrcDstIdOrder<EdgeType>{});
-  // SPDLOG_LOGGER_CRITICAL(spdlog::get("gather"), "nonlocal edges: {}",
-  //                        nonlocal_edges.size());
-  // SPDLOG_LOGGER_CRITICAL(spdlog::get("gather"), "nonlocal edges: {}",
-  //                        nonlocal_edges);
   timer().stop_and_append();
 
   timer().synchronize_and_start("exchange_vertex_names");
@@ -272,7 +248,6 @@ local_vertex_contraction(default_init_vector<EdgeType> edges,
 
   timer().synchronize_and_start("duplicate_removal");
   timer().start("sorting_graph_edges");
-  // TODO continue tomorrow fix
   ips4o::parallel::sort(graph.edges().begin(), graph.edges().end(),
                         SrcDstWeightIdOrder<EdgeType>{});
   timer().stop_and_append();
