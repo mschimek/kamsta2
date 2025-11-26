@@ -396,7 +396,7 @@ auto local_vertex_contraction_(default_init_vector<EdgeType> edges,
 
   timer().synchronize_and_start("sorting_before_exchange");
 
-  if (parlay::is_sorted(nonlocal_edges, SrcDstIdOrder<EdgeType>{})) {
+  if (!parlay::is_sorted(nonlocal_edges, SrcDstIdOrder<EdgeType>{})) {
     std::cout << "sort" << std::endl;
     ips4o::parallel::sort(nonlocal_edges.begin(), nonlocal_edges.end(),
                           SrcDstIdOrder<EdgeType>{});
