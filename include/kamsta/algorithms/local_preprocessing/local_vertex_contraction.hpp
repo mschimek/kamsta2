@@ -336,8 +336,7 @@ auto local_vertex_contraction_(default_init_vector<EdgeType> edges,
                 static_cast<std::int64_t>(canonical_local_edges.size()),
                 agg_ops);
   counter().add("nonlocal_edges",
-                static_cast<std::int64_t>(nonlocal_edges.size()),
-                agg_ops);
+                static_cast<std::int64_t>(nonlocal_edges.size()), agg_ops);
 
   timer().start("local_vertex_alloc");
   default_init_vector<LocalEdge> lookup_edges(canonical_local_edges.size());
@@ -396,8 +395,12 @@ auto local_vertex_contraction_(default_init_vector<EdgeType> edges,
   timer().stop_and_append();
 
   timer().synchronize_and_start("sorting_before_exchange");
-  ips4o::parallel::sort(nonlocal_edges.begin(), nonlocal_edges.end(),
-                        SrcDstIdOrder<EdgeType>{});
+
+  if (parlay::is_sorted(nonlocal_edges, SrcDstIdOrder<EdgeType>{})) {
+    std::cout << "sort" << std::endl;
+    ips4o::parallel::sort(nonlocal_edges.begin(), nonlocal_edges.end(),
+                          SrcDstIdOrder<EdgeType>{});
+  }
   timer().stop_and_append();
 
   timer().synchronize_and_start("exchange_vertex_names");
