@@ -45,7 +45,7 @@ preprocessing_new(AlgoParameters const &algo_params,
   }
   case kamsta::LocalReductionLevel::local_contraction: {
     auto vertex_range = edge_view.vertex_range();
-    std::tie(edges, mst_edges) = local_vertex_contraction_(
+    std::tie(edges, mst_edges) = local_vertex_contraction__(
         std::move(edges), vertex_range,
         algo_params.filtering_in_local_reduction, comm);
     break;

@@ -137,19 +137,22 @@ struct LocalWEdgeId {
   LocalVId dst_;
   Weight weight_;
   LocalEdgeId local_id_;
-  Weight get_weight() const { return weight_; }
-  VId get_src() const { return static_cast<VId>(src_); }
+  LocalVId get_src() const { return src_; }
   void set_src(LocalVId src) { src_ = src; }
   void set_src(VId src) { set_src(static_cast<LocalVId>(src)); }
-  VId get_dst() const { return static_cast<VId>(dst_); }
+  LocalVId get_dst() const { return dst_; }
   void set_dst(LocalVId dst) { dst_ = dst; }
   void set_dst(VId dst) { set_dst(static_cast<LocalVId>(dst)); }
+  Weight get_weight() const { return weight_; }
+  void set_weight(Weight weight) { weight_ = weight; }
+  LocalVId get_edge_id() const { return local_id_; }
+  GlobalEdgeId get_global_id() const { return local_id_; }
+  void set_edge_id(LocalEdgeId id) { local_id_ = id; }
 
   void set_weight_and_edge_id(uint64_t weight, uint64_t id) {
     weight_ = static_cast<Weight>(weight);
     local_id_ = static_cast<LocalEdgeId>(id);
   }
-  std::uint64_t get_edge_id() const { return local_id_; }
 
   LocalWEdgeId() noexcept = default;
   LocalWEdgeId(LocalVId src, LocalVId dst, Weight weight,
@@ -356,6 +359,26 @@ struct LocalEdge {
     return out << "(" << edge.get_src() << ", " << edge.get_dst() << ")";
   }
 };
+
+// struct WLocalExtendedEdge {
+//   LocalVId src_;
+//   LocalVId dst_;
+//   LocalVId org_src_;
+//   LocalVId org_dst_;
+//   Weight weight_;
+//   LocalVId get_src() const { return src_; }
+//   void set_src(LocalVId src) { src_ = src; }
+//   LocalVId get_dst() const { return dst_; }
+//   void set_dst(LocalVId dst) { dst_ = dst; }
+//   WLocalExtendedEdge() noexcept = default;
+//   WLocalExtendedEdge(LocalVId src, LocalVId dst) : src_{src}, dst_{dst} {}
+//   friend std::ostream &operator<<(std::ostream &out,
+//                                   WLocalExtendedEdge const &edge) {
+//     return out << "(" << edge.get_src() << ", " << edge.get_dst() << ", "
+//                << edge.weight_ << ", org-src: " << edge.org_src_
+//                << " org-dst: " << edge.org_dst_ << ")";
+//   }
+// };
 
 inline bool operator<(Edge const &lhs, Edge const &rhs) {
   return std::tie(lhs.src_, lhs.dst_) < std::tie(rhs.src_, rhs.dst_);
