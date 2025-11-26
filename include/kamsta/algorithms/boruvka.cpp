@@ -55,11 +55,11 @@ BoruvkaResult boruvka_impl(AlgoParameters const &algo_params,
   switch (algo_params.compression_level) {
   case CompressionLevel::do_not_compress: {
     timer().synchronize_and_start("input_compression");
+    counter().add("edges_after_discard",
+                  static_cast<std::int64_t>(reduced_edges.size()));
     UncompressedGraph<WEdge, WEdgeId> input_data(reduced_edges);
     dump(std::move(reduced_edges));
     timer().stop_and_append();
-    counter().add("edges_after_discard",
-                  static_cast<std::int64_t>(reduced_edges.size()));
     timer().synchronize_and_start("boruvka_core");
     default_init_vector<GlobalEdgeId> mst_edge_ids;
     mst_edge_ids = boruvka_core(algo_params, input_data.get_wedges_with_id(),

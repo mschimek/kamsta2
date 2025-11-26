@@ -321,6 +321,8 @@ auto local_vertex_contraction_(default_init_vector<EdgeType> edges,
                                VertexRange vertex_range, bool /*use_filtering*/,
                                mpi::MultithreadComm const &comm) {
   using namespace kamping::measurements;
+  auto const agg_ops = {GlobalAggregationMode::sum, GlobalAggregationMode::max,
+                        GlobalAggregationMode::min};
 
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "edges: {}", edges);
   default_init_vector<std::atomic<VId>> parents(vertex_range.size());
@@ -330,6 +332,12 @@ auto local_vertex_contraction_(default_init_vector<EdgeType> edges,
   timer().start("local_vertex_contraction_split_edges");
   auto [canonical_local_edges, nonlocal_edges] =
       split_edges(std::move(edges), vertex_range);
+  counter().add("local_edges",
+                static_cast<std::int64_t>(canonical_local_edges.size()),
+                agg_ops);
+  counter().add("nonlocal_edges",
+                static_cast<std::int64_t>(nonlocal_edges.size()),
+                agg_ops);
 
   timer().start("local_vertex_alloc");
   default_init_vector<LocalEdge> lookup_edges(canonical_local_edges.size());
@@ -382,6 +390,9 @@ auto local_vertex_contraction_(default_init_vector<EdgeType> edges,
     canonical_local_edges =
         internal::deduplicate_add_back_edge(std::move(canonical_local_edges));
   }
+  counter().add("local_edges_after_dedup",
+                static_cast<std::int64_t>(canonical_local_edges.size()),
+                agg_ops);
   timer().stop_and_append();
 
   timer().synchronize_and_start("sorting_before_exchange");
@@ -404,8 +415,6 @@ auto local_vertex_contraction_(default_init_vector<EdgeType> edges,
 
   timer().stop_and_append();
 
-  auto const agg_ops = {GlobalAggregationMode::sum, GlobalAggregationMode::max,
-                        GlobalAggregationMode::min};
   counter().append("num_edges_after_local_mst_before_deduplication",
                    static_cast<std::int64_t>(graph.edges().size() +
                                              canonical_local_edges.size()),
