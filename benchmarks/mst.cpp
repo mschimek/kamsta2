@@ -1,3 +1,4 @@
+#include "utils/memory_monitoring.hpp"
 #include <map>
 #include <string>
 
@@ -152,6 +153,8 @@ void run_experiments(Parameters const &params,
 }
 void run_experiments(Parameters params) {
   auto edgelist = generate_graph(params);
+  spdlog::get("gather")->critical("memory after graph generation {}",
+                                  kamsta::get_max_memory_mb());
   run_experiments(params, edgelist);
 }
 
@@ -161,10 +164,10 @@ void run_experiments(Parameters params) {
 //
 
 int main(int argc, char **argv) {
+  const auto entry_memory_consumption = kamsta::get_max_memory_mb();
   using namespace mst::benchmark;
   kamping::Environment env;
   kamping::logging::setup_logging();
-
   // enable the custom MPI error handler
   // the handler will be freed upon destruction of this object
   backward::MPIErrorHandler mpi_error_handler(MPI_COMM_WORLD);
@@ -182,5 +185,9 @@ int main(int argc, char **argv) {
   params.algo_params.max_ranks_per_compute_node =
       params.max_ranks_per_compute_node;
   omp_set_num_threads(static_cast<int>(params.num_threads));
+  spdlog::get("gather")->critical(
+      "memory at entry {} and after initialization {}", entry_memory_consumption,
+      kamsta::get_max_memory_mb());
+
   run_experiments(params);
 }
