@@ -67,6 +67,8 @@ public:
     });
   }
 
+  void clear() { representatives_.clear(); }
+
   void clear_marks() {
     parallel_for(0, representatives_.size(),
                  [&](std::size_t i) { representatives_[i].clear_marks(); });

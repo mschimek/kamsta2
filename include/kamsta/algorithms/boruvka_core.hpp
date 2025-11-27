@@ -44,7 +44,8 @@ auto boruvka_step(Graph &graph, default_init_vector<GlobalEdgeId> mst_edge_ids,
   using namespace kamping::params;
   using namespace kamping::measurements;
 
-  spdlog::get("gather")->critical("memory at step start: {}", get_max_memory_mb());
+  spdlog::get("gather")->critical("memory at step start: {}",
+                                  get_max_memory_mb());
   auto gather_root_logger = spdlog::get("gather");
   SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("after graph init: {}"),
                       graph.edges());
@@ -73,7 +74,8 @@ auto boruvka_step(Graph &graph, default_init_vector<GlobalEdgeId> mst_edge_ids,
                 std::span<WEdgeId const>{graph.edges()});
   timer().stop_and_append();
 
-  spdlog::get("gather")->critical("memory after mst write: {}", get_max_memory_mb());
+  spdlog::get("gather")->critical("memory after mst write: {}",
+                                  get_max_memory_mb());
   timer().synchronize_and_start("contract_components");
   SPDLOG_DEBUG("contract components");
   ComponentContraction{graph, vertex_representatives, grid_comm.global_comm(),
@@ -109,34 +111,40 @@ auto boruvka_step(Graph &graph, default_init_vector<GlobalEdgeId> mst_edge_ids,
   vertex_representatives.clear_marks();
   timer().stop_and_append();
 
-  spdlog::get("gather")->critical("memory before component exchange: {}", get_max_memory_mb());
+  spdlog::get("gather")->critical("memory before component exchange: {}",
+                                  get_max_memory_mb());
   timer().synchronize_and_start("exchange_component_roots");
   SPDLOG_DEBUG("before exchange component roots");
-  auto remote_vertex_representatives =
-      ExchangeVertexNames{graph, grid_comm.global_comm()}.execute(
-          vertex_representatives);
-  timer().stop_and_append();
+  {
+    auto remote_vertex_representatives =
+        ExchangeVertexNames{graph, grid_comm.global_comm()}.execute(
+            vertex_representatives);
+    timer().stop_and_append();
 
-  timer().synchronize_and_start("rename_edges");
-  EdgeProcessor edge_processor{graph};
-  edge_processor.rename_edges(vertex_representatives,
-                              remote_vertex_representatives);
-  timer().stop_and_append();
+    timer().synchronize_and_start("rename_edges");
+    EdgeProcessor edge_processor{graph};
+    edge_processor.rename_edges(vertex_representatives,
+                                remote_vertex_representatives);
+    timer().stop_and_append();
 
-  timer().synchronize_and_start("remove_self_loops");
-  SPDLOG_DEBUG("before remove self loops");
-  edge_processor.remove_self_loops();
-  SPDLOG_DEBUG("after remove_self_loops");
-  timer().stop_and_append();
+    timer().synchronize_and_start("remove_self_loops");
+    SPDLOG_DEBUG("before remove self loops");
+    edge_processor.remove_self_loops();
+    SPDLOG_DEBUG("after remove_self_loops");
+    timer().stop_and_append();
+    dump(std::move(vertex_representatives));
+  }
 
-  spdlog::get("gather")->critical("memory before global sorting: {}", get_max_memory_mb());
+  spdlog::get("gather")->critical("memory before global sorting: {}",
+                                  get_max_memory_mb());
   timer().synchronize_and_start("global_sort_edges");
   SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("before sort: {}"),
                       graph.edges());
-  auto recv_edges = sort(std::move(graph.edges()), grid_comm,
-                         SrcDstWeightIdOrder<WEdgeId>{});
+  auto recv_edges =
+      sort(std::move(graph.edges()), grid_comm, SrcDstWeightIdOrder<WEdgeId>{});
 
-  spdlog::get("gather")->critical("memory after global sorting: {}", get_max_memory_mb());
+  spdlog::get("gather")->critical("memory after global sorting: {}",
+                                  get_max_memory_mb());
   SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("after sort: {}"),
                       recv_edges);
   KASSERT(is_sorted(std::span<WEdgeId const>{recv_edges},
