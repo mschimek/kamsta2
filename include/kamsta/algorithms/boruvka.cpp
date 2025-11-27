@@ -62,6 +62,7 @@ BoruvkaResult boruvka_impl(AlgoParameters const &algo_params,
                   static_cast<std::int64_t>(reduced_edges.size()));
     UncompressedGraph<WEdge, WEdgeId> input_data(reduced_edges);
     dump(std::move(reduced_edges));
+    spdlog::get("gather")->critical("memory after graph init: {}", get_max_memory_mb());
     timer().stop_and_append();
     timer().synchronize_and_start("boruvka_core");
     default_init_vector<GlobalEdgeId> mst_edge_ids;

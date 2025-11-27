@@ -178,10 +178,11 @@ default_init_vector<T> intra_node_proxy_exchange(
       send_buf(sbuf), send_counts(scounts), send_displs(sdispls));
 }
 
-template <typename T, typename Communicator>
-default_init_vector<T> exchange_level_one(
+template <typename T, typename Communicator, typename ReleaseCb>
+default_init_vector<T> exchange_level_one_impl(
     std::span<T const> elements, default_init_vector<int> &&destinations,
-    mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm) {
+    mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm,
+    ReleaseCb &&release_cb) {
   using namespace kamping::params;
   auto rerouted_elements = intra_node_proxy_exchange(
       elements, destinations,
@@ -216,9 +217,32 @@ default_init_vector<T> exchange_level_one(
       elements.size() + rerouted_elements.size(), generate, destination,
       grid_comm.global_comm().thread_size(), grid_comm.inter_node_comm());
   dump(std::move(destinations));
+  dump(std::move(rerouted_elements));
+  release_cb();
   auto res = grid_comm.inter_node_comm().alltoallv(
       send_buf(sbuf), send_counts(scounts), send_displs(sdispls));
   return res;
+}
+
+template <typename T, typename Communicator>
+default_init_vector<T> exchange_level_one(
+    std::span<T const> elements, default_init_vector<int> &&destinations,
+    mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm) {
+  auto no_op = []() {};
+  return exchange_level_one_impl(elements, std::move(destinations), grid_comm,
+                                 no_op);
+}
+
+template <typename T, typename Communicator>
+default_init_vector<T> exchange_level_one(
+    default_init_vector<T> &&elements, default_init_vector<int> &&destinations,
+    mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm) {
+  auto release_elements = [&]() {
+    elements.clear();
+    dump(std::move(elements));
+  };
+  return exchange_level_one_impl(std::span<T const>(elements), std::move(destinations),
+                                 grid_comm, release_elements);
 }
 
 template <typename T, typename Communicator>
@@ -317,6 +341,40 @@ sort(std::span<T const> elements,
   // auto tmp           = recv_elements;
   // std::sort(tmp.begin(), tmp.end(), comp);
   // spdlog::get("gather-root")->debug("recv_elements {}", tmp);
+  kamping::comm_world().barrier();
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "exchange level one");
+
+  kamping::measurements::timer().synchronize_and_start("partition-level-two");
+  partitions =
+      partition_level_two(std::span<T const>(recv_elements), grid_comm, comp);
+  kamping::measurements::timer().stop_and_append();
+  kamping::measurements::timer().synchronize_and_start("exchange-level-two");
+  recv_elements = exchange_level_two(std::move(recv_elements),
+                                     std::move(partitions), grid_comm);
+  kamping::measurements::timer().stop_and_append();
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
+                      "exchange level two num recv elems {}",
+                      recv_elements.size());
+  kamping::measurements::timer().synchronize_and_start("local-sorting");
+  ips4o::parallel::sort(recv_elements.begin(), recv_elements.end(), comp);
+  kamping::measurements::timer().stop_and_append();
+  return recv_elements;
+}
+
+template <typename T, typename Communicator, typename Comp>
+default_init_vector<T>
+sort(default_init_vector<T>&& elements,
+               mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm,
+               Comp &&comp) {
+
+  kamping::measurements::timer().synchronize_and_start("partition-level-one");
+  auto partitions =
+      partition_first_level(std::span<T const>(elements), grid_comm, comp);
+  kamping::measurements::timer().stop_and_append();
+  kamping::measurements::timer().synchronize_and_start("exchange-level-one");
+  auto recv_elements =
+      exchange_level_one(std::move(elements), std::move(partitions), grid_comm);
+  kamping::measurements::timer().stop_and_append();
   kamping::comm_world().barrier();
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "exchange level one");
 
