@@ -43,12 +43,11 @@ public:
            is_strictly_contained(e.get_dst());
   }
   VId to_local_index(VId v) const {
-    KASSERT(is_contained(v));
+    KASSERT(is_contained(v), "vertex " << v << " is not contained in range ["
+                                      << begin() << ", " << end() << "]");
     return v - begin();
   }
-  VId to_global_index(LocalVId v) const {
-    return v + begin();
-  }
+  VId to_global_index(LocalVId v) const { return v + begin(); }
 
   friend std::ostream &operator<<(std::ostream &out, VertexRange const &range) {
     return out << "[" << range.begin() << ", " << range.end() << ")";
