@@ -92,17 +92,11 @@ namespace internal {
 template <typename EdgeType>
 auto write_mst_edges(std::span<GlobalEdgeId> mst_ids, std::span<EdgeType> edges,
                      VertexRange vertex_range) {
-  default_init_vector<WEdge> mst(mst_ids.size());
+  default_init_vector<EdgeType> mst(mst_ids.size());
   parallel_for(0u, mst_ids.size(), [&](std::size_t i) {
-    const auto index = mst_ids[i] % edges.size();
-    const auto weight = edges[index].get_weight();
-    const auto src = edges[index].get_src();
-    const auto dst = edges[index].get_dst();
-    const auto org_src = vertex_range.to_global_index(src);
-    const auto org_dst = vertex_range.to_global_index(dst);
-    mst[i].set_src(org_src);
-    mst[i].set_dst(org_dst);
-    mst[i].set_weight(weight);
+    const auto index = mst_ids[i];
+    KASSERT(index < edges.size());
+    mst[i] = edges[index];
   });
   return mst;
 }
