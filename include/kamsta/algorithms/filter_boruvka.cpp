@@ -234,22 +234,31 @@ BoruvkaResult filter_boruvka_setup(AlgoParameters const &algo_params,
   using namespace kamping;
   using namespace kamping::measurements;
   comm.set_thread_size(algo_params.num_threads);
+  timer().synchronize_and_start("local_converting");
+  default_init_vector<WEdge> d_edges(edges.size());
+  parallel_for(0u, edges.size(),
+               [&](std::size_t i) { d_edges[i] = std::move(edges[i]); });
+  edges.clear();
+  dump(std::move(edges));
+  timer().stop_and_append();
+
+  timer().synchronize_and_start("local_graph_reduction");
+  auto [reduced_edges, mst_edges] =
+      preprocessing_new(algo_params, std::move(d_edges), comm);
+  timer().stop_and_append();
 
   BoruvkaResult result_object;
   switch (algo_params.compression_level) {
   case CompressionLevel::do_not_compress: {
     timer().synchronize_and_start("input_compression");
-    UncompressedGraph<WEdge, WEdgeId> input_data(std::move(edges));
-    timer().stop_and_append();
-    timer().synchronize_and_start("local_graph_reduction");
-    auto [reduced_edges, mst_edge_ids] =
-        preprocessing(algo_params, input_data.get_wedges_with_id(), comm);
-
-    timer().stop_and_append();
     counter().add("edges_after_discard",
                   static_cast<std::int64_t>(reduced_edges.size()));
+    UncompressedGraph<WEdge, WEdgeId> input_data(reduced_edges);
+    dump(std::move(reduced_edges));
+    timer().stop_and_append();
     timer().synchronize_and_start("filter_boruvka_core");
-    mst_edge_ids = filter_boruvka_impl(algo_params, std::move(reduced_edges),
+    default_init_vector<GlobalEdgeId> mst_edge_ids;
+    mst_edge_ids = filter_boruvka_impl(algo_params, input_data.get_wedges_with_id(),
                                        std::move(mst_edge_ids), comm);
     timer().stop_and_append();
     auto input_edges = input_data.extract_wedges();
