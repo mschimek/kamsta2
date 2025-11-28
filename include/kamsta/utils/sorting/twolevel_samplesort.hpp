@@ -25,6 +25,7 @@
 #include "kamsta/definitions.hpp"
 #include "kamsta/utils/mpi/grid_communicators.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
+#include "kamsta/utils/memory_monitoring.hpp"
 
 namespace kamsta {
 
@@ -370,10 +371,15 @@ sort(default_init_vector<T>&& elements,
   kamping::measurements::timer().synchronize_and_start("partition-level-one");
   auto partitions =
       partition_first_level(std::span<T const>(elements), grid_comm, comp);
+  spdlog::get("gather")->critical("memory after partition level 1: {}",
+		                                    get_max_memory_mb());
   kamping::measurements::timer().stop_and_append();
   kamping::measurements::timer().synchronize_and_start("exchange-level-one");
   auto recv_elements =
       exchange_level_one(std::move(elements), std::move(partitions), grid_comm);
+
+  spdlog::get("gather")->critical("memory after exchange level 1: {}",
+		                                    get_max_memory_mb());
   kamping::measurements::timer().stop_and_append();
   kamping::comm_world().barrier();
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "exchange level one");
@@ -381,10 +387,15 @@ sort(default_init_vector<T>&& elements,
   kamping::measurements::timer().synchronize_and_start("partition-level-two");
   partitions =
       partition_level_two(std::span<T const>(recv_elements), grid_comm, comp);
+
+  spdlog::get("gather")->critical("memory after partition level 2: {}",
+		                                    get_max_memory_mb());
   kamping::measurements::timer().stop_and_append();
   kamping::measurements::timer().synchronize_and_start("exchange-level-two");
   recv_elements = exchange_level_two(std::move(recv_elements),
                                      std::move(partitions), grid_comm);
+  spdlog::get("gather")->critical("memory after exchange level 2: {}",
+		                                    get_max_memory_mb());
   kamping::measurements::timer().stop_and_append();
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
                       "exchange level two num recv elems {}",
