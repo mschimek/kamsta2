@@ -112,6 +112,7 @@ compute_splitters(std::vector<T> &local_samples, Communicator const &comm,
                                             next_level_group_size);
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "splitter dist: {}", dist);
 
+  spdlog::get("gather")->critical("splitter dist: {}", dist);
   // no splitters are needed if there is only one communication group of size
   // MPI_COMM_WORLD at the second level
   if (dist.next_level_num_groups <= 1) {
@@ -131,22 +132,38 @@ compute_splitters(std::vector<T> &local_samples, Communicator const &comm,
            index < dist.global_sample_prefix + local_samples.size();
   };
 
+  // std::size_t global_sample_index = 0;
+  // for (std::size_t i = 1; i < reaming_level_two_comm_groups; ++i) {
+  //   global_sample_index += chunk_size;
+  //   if (i < chunk_remainder + 1) {
+  //     global_sample_index += 1;
+  //   }
+  //   if (is_local_sample(global_sample_index)) {
+  //     std::size_t local_index = global_sample_index -
+  //     dist.global_sample_prefix;
+  //     splitters.push_back(local_samples[local_index]);
+  //   }
+  // }
   std::size_t global_sample_index = 0;
-  for (std::size_t i = 1; i < reaming_level_two_comm_groups; ++i) {
-    global_sample_index += chunk_size;
-    if (i < chunk_remainder + 1) {
-      global_sample_index += 1;
-    }
+  std::vector<std::size_t> split;
+  for (std::size_t i = 1; i < dist.next_level_num_groups; ++i) {
+    global_sample_index =
+        std::ceil(i * dist.next_level_group_size * dist.global_sample_size /
+                  static_cast<double>(comm.size())) -
+        1;
+    split.push_back(global_sample_index);
     if (is_local_sample(global_sample_index)) {
       std::size_t local_index = global_sample_index - dist.global_sample_prefix;
       splitters.push_back(local_samples[local_index]);
     }
   }
+  spdlog::get("root")->critical("size {}, {}", dist.global_sample_size, split);
 
-  if (is_local_sample(remaining_sample_size)) {
-    std::size_t local_index = remaining_sample_size - dist.global_sample_prefix;
-    splitters.push_back(local_samples[local_index]);
-  }
+  // if (is_local_sample(remaining_sample_size)) {
+  //   std::size_t local_index = remaining_sample_size -
+  //   dist.global_sample_prefix;
+  //   splitters.push_back(local_samples[local_index]);
+  // }
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "local splitters: {}", splitters);
 
   return comm.allgatherv(send_buf(splitters));
@@ -272,8 +289,14 @@ default_init_vector<int> partition_first_level(
     std::span<T const> elements,
     mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm,
     Comp &&comp) {
-  std::size_t const sample_size = static_cast<std::size_t>(
-      static_cast<double>(32 * 16) * std::log2(grid_comm.global_comm().size()));
+  auto num_elems_in_group = grid_comm.global_comm().allreduce_single(
+      kamping::send_buf(elements.size()), kamping::op(std::plus<>{}));
+
+  std::size_t total_sample_size =
+      64 * grid_comm.global_comm().size() *
+      static_cast<size_t>(std::log2(num_elems_in_group) + 1.0);
+  double ratio = double(elements.size()) / double(num_elems_in_group);
+  std::size_t sample_size = static_cast<std::size_t>(ratio * total_sample_size);
   auto local_samples =
       sample(elements, sample_size, grid_comm.global_comm().rank() + 100);
   auto splitters = compute_splitters(local_samples, grid_comm.global_comm(),
@@ -297,9 +320,15 @@ default_init_vector<int> partition_level_two(
     std::span<T const> elements,
     mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm,
     Comp &&comp) {
-  std::size_t const sample_size =
-      static_cast<std::size_t>(static_cast<double>(32 * 16) *
-                               std::log2(grid_comm.intra_node_comm().size()));
+
+  auto num_elems_in_group = grid_comm.intra_node_comm().allreduce_single(
+      kamping::send_buf(elements.size()), kamping::op(std::plus<>{}));
+
+  std::size_t total_sample_size =
+      64 * grid_comm.intra_node_comm().size() *
+      static_cast<size_t>(std::log2(num_elems_in_group) + 1.0);
+  double ratio = double(elements.size()) / double(num_elems_in_group);
+  std::size_t sample_size = static_cast<std::size_t>(ratio * total_sample_size);
 
   // spdlog::get("gather-root")
   //     ->info("intra node size {}, elems: {}",
