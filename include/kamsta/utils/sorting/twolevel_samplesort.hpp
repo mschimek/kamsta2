@@ -85,6 +85,8 @@ compute_splitter_distribution(std::size_t local_sample_size,
   res.global_index_last_splitter = static_cast<std::size_t>(
       std::ceil((1. - splitter_ratio_last_group) *
                 static_cast<double>(res.global_sample_size)));
+  res.global_index_last_splitter =
+      std::min(res.global_index_last_splitter, res.global_sample_size - 1);
   return res;
 }
 
@@ -241,8 +243,9 @@ default_init_vector<T> exchange_level_one(
     elements.clear();
     dump(std::move(elements));
   };
-  return exchange_level_one_impl(std::span<T const>(elements), std::move(destinations),
-                                 grid_comm, release_elements);
+  return exchange_level_one_impl(std::span<T const>(elements),
+                                 std::move(destinations), grid_comm,
+                                 release_elements);
 }
 
 template <typename T, typename Communicator>
@@ -363,9 +366,9 @@ sort(std::span<T const> elements,
 
 template <typename T, typename Communicator, typename Comp>
 default_init_vector<T>
-sort(default_init_vector<T>&& elements,
-               mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm,
-               Comp &&comp) {
+sort(default_init_vector<T> &&elements,
+     mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm,
+     Comp &&comp) {
 
   kamping::measurements::timer().synchronize_and_start("partition-level-one");
   auto partitions =
