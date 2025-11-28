@@ -177,10 +177,14 @@ default_init_vector<T> exchange_level_one_impl(
     mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm,
     ReleaseCb &&release_cb) {
   using namespace kamping::params;
+
+  kamping::measurements::timer().synchronize_and_start("prox-exchange");
   auto rerouted_elements = intra_node_proxy_exchange(
       elements, destinations,
       grid_comm); // also sets destinations to -1 for elements rerouted in proxy
                   // exchange
+	//
+  kamping::measurements::timer().stop_and_append();
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "additional elements: {}",
                       rerouted_elements);
 
@@ -206,14 +210,20 @@ default_init_vector<T> exchange_level_one_impl(
     }
   };
 
+  kamping::measurements::timer().synchronize_and_start("prepare-send");
   auto [sbuf, scounts, sdispls] = mpi::prepare_send_buf(
       elements.size() + rerouted_elements.size(), generate, destination,
       grid_comm.global_comm().thread_size(), grid_comm.inter_node_comm());
+  kamping::measurements::timer().stop_and_append();
+  kamping::measurements::timer().synchronize_and_start("dump");
   dump(std::move(destinations));
   dump(std::move(rerouted_elements));
   release_cb();
+  kamping::measurements::timer().stop_and_append();
+  kamping::measurements::timer().synchronize_and_start("do-alltoallv");
   auto res = grid_comm.inter_node_comm().alltoallv(
       send_buf(sbuf), send_counts(scounts), send_displs(sdispls));
+  kamping::measurements::timer().stop_and_append();
   return res;
 }
 
