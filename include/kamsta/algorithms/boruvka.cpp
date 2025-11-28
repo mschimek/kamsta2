@@ -46,14 +46,14 @@ BoruvkaResult boruvka_impl(AlgoParameters const &algo_params,
                [&](std::size_t i) { d_edges[i] = std::move(edges[i]); });
   edges.clear();
   dump(std::move(edges));
-  spdlog::get("gather")->critical("memory after copy: {}", get_max_memory_mb());
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "memory after copy: {}", get_max_memory_mb());
   timer().stop_and_append();
 
   timer().synchronize_and_start("local_graph_reduction");
   auto [reduced_edges, mst_edges] =
       preprocessing_new(algo_params, std::move(d_edges), comm);
   timer().stop_and_append();
-  spdlog::get("gather")->critical("memory after reduction: {}", get_max_memory_mb());
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "memory after reduction: {}", get_max_memory_mb());
   BoruvkaResult result_object;
   switch (algo_params.compression_level) {
   case CompressionLevel::do_not_compress: {
@@ -62,7 +62,7 @@ BoruvkaResult boruvka_impl(AlgoParameters const &algo_params,
                   static_cast<std::int64_t>(reduced_edges.size()));
     UncompressedGraph<WEdge, WEdgeId> input_data(reduced_edges);
     dump(std::move(reduced_edges));
-    spdlog::get("gather")->critical("memory after graph init: {}", get_max_memory_mb());
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "memory after graph init: {}", get_max_memory_mb());
     timer().stop_and_append();
     timer().synchronize_and_start("boruvka_core");
     default_init_vector<GlobalEdgeId> mst_edge_ids;

@@ -112,58 +112,31 @@ compute_splitters(std::vector<T> &local_samples, Communicator const &comm,
                                             next_level_group_size);
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "splitter dist: {}", dist);
 
-  spdlog::get("gather")->critical("splitter dist: {}", dist);
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "splitter dist: {}", dist);
   // no splitters are needed if there is only one communication group of size
   // MPI_COMM_WORLD at the second level
   if (dist.next_level_num_groups <= 1) {
     return {};
   }
 
-  std::size_t remaining_sample_size = dist.global_index_last_splitter;
-  std::size_t reaming_level_two_comm_groups = dist.next_level_num_groups - 1;
-  std::size_t chunk_size =
-      remaining_sample_size / (reaming_level_two_comm_groups);
-  std::size_t chunk_remainder =
-      remaining_sample_size % (reaming_level_two_comm_groups);
-
   std::vector<T> splitters;
   auto is_local_sample = [&](std::size_t index) {
     return dist.global_sample_prefix <= index &&
            index < dist.global_sample_prefix + local_samples.size();
   };
-
-  // std::size_t global_sample_index = 0;
-  // for (std::size_t i = 1; i < reaming_level_two_comm_groups; ++i) {
-  //   global_sample_index += chunk_size;
-  //   if (i < chunk_remainder + 1) {
-  //     global_sample_index += 1;
-  //   }
-  //   if (is_local_sample(global_sample_index)) {
-  //     std::size_t local_index = global_sample_index -
-  //     dist.global_sample_prefix;
-  //     splitters.push_back(local_samples[local_index]);
-  //   }
-  // }
   std::size_t global_sample_index = 0;
-  std::vector<std::size_t> split;
   for (std::size_t i = 1; i < dist.next_level_num_groups; ++i) {
     global_sample_index =
-        std::ceil(i * dist.next_level_group_size * dist.global_sample_size /
-                  static_cast<double>(comm.size())) -
+        static_cast<std::size_t>(
+            std::ceil(static_cast<double>(i * dist.next_level_group_size *
+                                          dist.global_sample_size) /
+                      static_cast<double>(comm.size()))) -
         1;
-    split.push_back(global_sample_index);
     if (is_local_sample(global_sample_index)) {
       std::size_t local_index = global_sample_index - dist.global_sample_prefix;
       splitters.push_back(local_samples[local_index]);
     }
   }
-  spdlog::get("root")->critical("size {}, {}", dist.global_sample_size, split);
-
-  // if (is_local_sample(remaining_sample_size)) {
-  //   std::size_t local_index = remaining_sample_size -
-  //   dist.global_sample_prefix;
-  //   splitters.push_back(local_samples[local_index]);
-  // }
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "local splitters: {}", splitters);
 
   return comm.allgatherv(send_buf(splitters));
@@ -296,7 +269,7 @@ default_init_vector<int> partition_first_level(
       64 * grid_comm.global_comm().size() *
       static_cast<size_t>(std::log2(num_elems_in_group) + 1.0);
   double ratio = double(elements.size()) / double(num_elems_in_group);
-  std::size_t sample_size = static_cast<std::size_t>(ratio * total_sample_size);
+  std::size_t sample_size = static_cast<std::size_t>(ratio * static_cast<double>(total_sample_size));
   auto local_samples =
       sample(elements, sample_size, grid_comm.global_comm().rank() + 100);
   auto splitters = compute_splitters(local_samples, grid_comm.global_comm(),
@@ -328,7 +301,8 @@ default_init_vector<int> partition_level_two(
       64 * grid_comm.intra_node_comm().size() *
       static_cast<size_t>(std::log2(num_elems_in_group) + 1.0);
   double ratio = double(elements.size()) / double(num_elems_in_group);
-  std::size_t sample_size = static_cast<std::size_t>(ratio * total_sample_size);
+  std::size_t sample_size =
+      static_cast<std::size_t>(ratio * static_cast<double>(total_sample_size));
 
   // spdlog::get("gather-root")
   //     ->info("intra node size {}, elems: {}",
@@ -403,17 +377,18 @@ sort(default_init_vector<T> &&elements,
   kamping::measurements::timer().synchronize_and_start("partition-level-one");
   auto partitions =
       partition_first_level(std::span<T const>(elements), grid_comm, comp);
-  spdlog::get("gather")->critical("memory after partition level 1: {}",
-                                  get_max_memory_mb());
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
+                      "memory after partition level 1: {}",
+                      get_max_memory_mb());
   kamping::measurements::timer().stop_and_append();
   kamping::measurements::timer().synchronize_and_start("exchange-level-one");
   auto recv_elements =
       exchange_level_one(std::move(elements), std::move(partitions), grid_comm);
-  spdlog::get("gather")->critical("recv_elements level 1 {}",
-                                  recv_elements.size());
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "recv_elements level 1 {}",
+                      recv_elements.size());
 
-  spdlog::get("gather")->critical("memory after exchange level 1: {}",
-                                  get_max_memory_mb());
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
+                      "memory after exchange level 1: {}", get_max_memory_mb());
   kamping::measurements::timer().stop_and_append();
   kamping::comm_world().barrier();
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "exchange level one");
@@ -422,21 +397,22 @@ sort(default_init_vector<T> &&elements,
   partitions =
       partition_level_two(std::span<T const>(recv_elements), grid_comm, comp);
 
-  spdlog::get("gather")->critical("memory after partition level 2: {}",
-                                  get_max_memory_mb());
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
+                      "memory after partition level 2: {}",
+                      get_max_memory_mb());
   kamping::measurements::timer().stop_and_append();
   kamping::measurements::timer().synchronize_and_start("exchange-level-two");
   recv_elements = exchange_level_two(std::move(recv_elements),
                                      std::move(partitions), grid_comm);
-  spdlog::get("gather")->critical("memory after exchange level 2: {}",
-                                  get_max_memory_mb());
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
+                      "memory after exchange level 2: {}", get_max_memory_mb());
   kamping::measurements::timer().stop_and_append();
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
                       "exchange level two num recv elems {}",
                       recv_elements.size());
 
-  spdlog::get("gather")->critical("recv_elements level 2 {}",
-                                  recv_elements.size());
+  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "recv_elements level 2 {}",
+                      recv_elements.size());
   kamping::measurements::timer().synchronize_and_start("local-sorting");
   ips4o::parallel::sort(recv_elements.begin(), recv_elements.end(), comp);
   kamping::measurements::timer().stop_and_append();
