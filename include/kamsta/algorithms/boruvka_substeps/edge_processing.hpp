@@ -54,9 +54,12 @@ public:
   void remove_self_loops() {
     auto &edges = graph_.edges();
     // keep regular edges, i.e. non self loops
-    auto regular_edges = parlay::filter(edges, [&](auto const &edge) {
+    auto predicate = [](auto const &edge) {
       return edge.get_src() != edge.get_dst();
-    });
+    };
+    auto num = parlay::count_if(edges, predicate);
+    default_init_vector<typename Graph::EdgeType> regular_edges(num);
+    parlay::filter_into_uninitialized(edges, regular_edges, predicate);
     KASSERT(regular_edges.size() <= edges.size());
     parallel_for(0, regular_edges.size(),
                  [&](auto const &i) { edges[i] = regular_edges[i]; });
