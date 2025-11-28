@@ -58,6 +58,7 @@ auto boruvka_step(Graph &graph, default_init_vector<GlobalEdgeId> mst_edge_ids,
   auto const &min_edge_idxs = FindMinimumEdgeInParallel::execute(graph);
   timer().stop_and_append();
 
+  {
   timer().synchronize_and_start("compute_component_roots");
   auto vertex_representatives =
       ComputeComponentRoots{min_edge_idxs, graph, grid_comm.global_comm(),
@@ -121,10 +122,15 @@ auto boruvka_step(Graph &graph, default_init_vector<GlobalEdgeId> mst_edge_ids,
             vertex_representatives);
     timer().stop_and_append();
 
+    spdlog::get("gather")->critical("memory before rename: {}",
+                                  get_max_memory_mb());
     timer().synchronize_and_start("rename_edges");
     EdgeProcessor edge_processor{graph};
     edge_processor.rename_edges(vertex_representatives,
                                 remote_vertex_representatives);
+
+    spdlog::get("gather")->critical("memory before remove self loops: {}",
+                                  get_max_memory_mb());
     timer().stop_and_append();
 
     timer().synchronize_and_start("remove_self_loops");
@@ -134,10 +140,11 @@ auto boruvka_step(Graph &graph, default_init_vector<GlobalEdgeId> mst_edge_ids,
     timer().stop_and_append();
     dump(std::move(vertex_representatives));
   }
+  }
 
-  spdlog::get("gather")->critical("memory before global sorting: {}",
-                                  get_max_memory_mb());
   timer().synchronize_and_start("global_sort_edges");
+  spdlog::get("gather")->critical("memory before global sorting: {} edges size {} edge capactiy {}",
+                                  get_max_memory_mb(), graph.edges().size(), graph.edges().capacity());
   SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("before sort: {}"),
                       graph.edges());
   auto recv_edges =
