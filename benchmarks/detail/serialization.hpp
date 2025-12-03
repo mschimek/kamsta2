@@ -14,11 +14,11 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     AlgoParameters, distributed_boruvka_vertex_threshold, compression_level,
     local_reduction_level, local_reduction_edge_threshold,
-    vertex_compaction_level, filter_parameters)
+    vertex_compaction_level, twolevel_sorting_threshold, filter_parameters)
 
 NLOHMANN_JSON_SERIALIZE_ENUM(
     LocalReductionLevel,
-    {{LocalReductionLevel::none, "Boruvka"},
+    {{LocalReductionLevel::none, "none"},
      {LocalReductionLevel::local_edge_reduction, "local_edge_contraction"},
      {LocalReductionLevel::local_contraction, "local_contraction"},
      {LocalReductionLevel::local_contraction_then_kruskal,

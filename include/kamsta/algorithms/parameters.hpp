@@ -45,6 +45,7 @@ struct AlgoParameters {
   std::size_t num_threads = 1;
   std::size_t max_ranks_per_compute_node = 1;
   std::size_t distributed_boruvka_vertex_threshold = 35'000;
+  std::size_t twolevel_sorting_threshold = 1'000'000;
   double local_reduction_edge_threshold = 0.5;
   FilterBoruvkaParamters filter_parameters;
   CompressionLevel compression_level = CompressionLevel::do_not_compress;

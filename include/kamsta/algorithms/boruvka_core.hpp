@@ -27,7 +27,7 @@
 #include "kamsta/definitions.hpp"
 #include "kamsta/utils/is_sorted.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
-#include "kamsta/utils/sorting/twolevel_samplesort.hpp"
+#include "kamsta/utils/sorting/sorting.hpp"
 #include "kamsta/utils/statistics.hpp"
 #include "kamsta/utils/utils.hpp"
 
@@ -145,7 +145,7 @@ auto boruvka_step(Graph &graph, default_init_vector<GlobalEdgeId> mst_edge_ids,
   SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("before sort: {}"),
                       graph.edges());
   auto recv_edges =
-      sort(std::move(graph.edges()), grid_comm, SrcDstWeightIdOrder<WEdgeId>{});
+      sorting::sort_dispatch(std::move(graph.edges()), grid_comm, SrcDstWeightIdOrder<WEdgeId>{}, algo_params.twolevel_sorting_threshold);
 
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "memory after global sorting: {}",
                       get_max_memory_mb());

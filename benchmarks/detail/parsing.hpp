@@ -95,9 +95,9 @@ inline Parameters parse(int argc, char **argv) {
                  "Ratio of local to to total number of edges to apply local "
                  "data reduction preprocessing");
   app.add_flag("--use-filtering-in-local-reduction",
-                 params.algo_params.filtering_in_local_reduction,
-                 "Use filtering in local reduction. Currently only support for "
-                 "local boruvka");
+               params.algo_params.filtering_in_local_reduction,
+               "Use filtering in local reduction. Currently only support for "
+               "local boruvka");
   app.add_option("--compactification-level",
                  params.algo_params.vertex_compaction_level,
                  "Compact vertices in first round.")
@@ -113,6 +113,10 @@ inline Parameters parse(int argc, char **argv) {
           .stop_right_recursion_threshold_per_pe,
       "Num edges per pe when to actually not do right recursion but return "
       "directly.");
+  app.add_option(
+      "--sorting-threshold", params.algo_params.twolevel_sorting_threshold,
+      "Avg elemens per MPI process below which two level sorting is used.");
+
   app.add_option("--output-file", params.output_file, "path to output file");
   app.add_option("--json-output-path", params.json_output_path,
                  "path to json output");

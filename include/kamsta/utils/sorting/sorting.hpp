@@ -1,0 +1,27 @@
+#pragma once
+
+#include "kamsta/utils/sorting/onelevel_samplesort.hpp"
+#include "kamsta/utils/sorting/twolevel_samplesort.hpp"
+
+namespace kamsta {
+namespace sorting {
+
+template <typename T, typename Communicator, typename Comp>
+default_init_vector<T>
+sort_dispatch(default_init_vector<T> &&elements,
+              mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm,
+              Comp &&comp, std::size_t avg_elemes_threshold) {
+
+  std::size_t const total_num_elems = grid_comm.global_comm().allreduce_single(
+      kamping::send_buf(elements.size()), kamping::op(std::plus<>{}));
+  std::size_t const avg_num_elems =
+      total_num_elems / grid_comm.global_comm().size();
+  if (avg_num_elems >= avg_elemes_threshold) {
+    return sorting::onelevel::sort(std::move(elements), grid_comm,
+                                   std::forward<Comp>(comp));
+  }
+  return sorting::twolevel::sort(std::move(elements), grid_comm,
+                                 std::forward<Comp>(comp));
+}
+} // namespace sorting
+} // namespace kamsta
