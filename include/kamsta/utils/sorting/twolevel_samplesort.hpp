@@ -210,21 +210,6 @@ sort(default_init_vector<T> &&elements,
   return sort_impl(std::move(elements), grid_comm, std::forward<Comp>(comp));
 }
 } // namespace sorting::twolevel
-template <typename T, typename Communicator, typename Comp>
-default_init_vector<T>
-sort(std::span<T const> elements,
-     mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm,
-     Comp &&comp) {
-  return sorting::twolevel::sort_impl(elements, grid_comm, std::forward<Comp>(comp));
-}
-
-template <typename T, typename Communicator, typename Comp>
-default_init_vector<T>
-sort(default_init_vector<T> &&elements,
-     mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm,
-     Comp &&comp) {
-  return sorting::twolevel::sort_impl(std::move(elements), grid_comm, std::forward<Comp>(comp));
-}
 
 } // namespace kamsta
 //

@@ -5,9 +5,9 @@
 #include "algorithms/boruvka_substeps/misc.hpp"
 #include "datastructures/edge_view.hpp"
 #include "kamsta/algorithms/boruvka_core.hpp"
-#include "kamsta/algorithms/local_preprocessing/dispatcher.hpp"
 #include "kamsta/algorithms/filter_substeps/edge_partitioning.hpp"
 #include "kamsta/algorithms/filter_substeps/filtering.hpp"
+#include "kamsta/algorithms/local_preprocessing/dispatcher.hpp"
 #include "kamsta/algorithms/mst_algorithms.hpp"
 #include "kamsta/datastructures/distributed_parent_array.hpp"
 
@@ -167,8 +167,9 @@ Result recursive_call(
     timer().synchronize_and_start("filter-boruvka-right");
     {
       timer().synchronize_and_start("redistribute-edges-before-recursion");
-      heavy_edges = sort(std::span<WEdgeId const>{heavy_edges}, grid_comm,
-                         SrcDstWeightIdOrder<WEdgeId>{});
+      heavy_edges = sorting::sort_dispatch(
+          std::move(heavy_edges), grid_comm, SrcDstWeightIdOrder<WEdgeId>{},
+          algo_params.twolevel_sorting_threshold);
       timer().stop_and_append();
     }
     recursion_tracker.descend_right();
@@ -217,8 +218,9 @@ auto filter_boruvka_impl(AlgoParameters const &algo_params,
   if (global_num_leftover_edges > 0u) {
     timer().synchronize_and_start("leftover-mst-call");
     timer().synchronize_and_start("redistribute-edges");
-    r.leftover_edges = sort(std::span<WEdgeId const>{r.leftover_edges},
-                            grid_comm, SrcDstWeightIdOrder<WEdgeId>{});
+    r.leftover_edges = sorting::sort_dispatch(std::move(r.leftover_edges), grid_comm,
+                            SrcDstWeightIdOrder<WEdgeId>{},
+                            algo_params.twolevel_sorting_threshold);
     timer().stop_and_append();
 
     r.mst_edge_ids = boruvka_core(algo_params, std::move(r.leftover_edges),
@@ -258,8 +260,9 @@ BoruvkaResult filter_boruvka_setup(AlgoParameters const &algo_params,
     timer().stop_and_append();
     timer().synchronize_and_start("filter_boruvka_core");
     default_init_vector<GlobalEdgeId> mst_edge_ids;
-    mst_edge_ids = filter_boruvka_impl(algo_params, input_data.get_wedges_with_id(),
-                                       std::move(mst_edge_ids), comm);
+    mst_edge_ids =
+        filter_boruvka_impl(algo_params, input_data.get_wedges_with_id(),
+                            std::move(mst_edge_ids), comm);
     timer().stop_and_append();
     auto input_edges = input_data.extract_wedges();
     result_object.mst_edges = RedistributeMstEdges{comm}.execute(
