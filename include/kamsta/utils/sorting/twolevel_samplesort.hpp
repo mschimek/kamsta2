@@ -183,7 +183,7 @@ default_init_vector<T> exchange_level_one_impl(
       elements, destinations,
       grid_comm); // also sets destinations to -1 for elements rerouted in proxy
                   // exchange
-	//
+                  //
   kamping::measurements::timer().stop_and_append();
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "additional elements: {}",
                       rerouted_elements);
@@ -279,7 +279,8 @@ default_init_vector<int> partition_first_level(
       64 * grid_comm.global_comm().size() *
       static_cast<size_t>(std::log2(num_elems_in_group) + 1.0);
   double ratio = double(elements.size()) / double(num_elems_in_group);
-  std::size_t sample_size = static_cast<std::size_t>(ratio * static_cast<double>(total_sample_size));
+  std::size_t sample_size =
+      static_cast<std::size_t>(ratio * static_cast<double>(total_sample_size));
   auto local_samples =
       sample(elements, sample_size, grid_comm.global_comm().rank() + 100);
   auto splitters = compute_splitters(local_samples, grid_comm.global_comm(),
@@ -355,19 +356,21 @@ sort(std::span<T const> elements,
   auto recv_elements =
       exchange_level_one(elements, std::move(partitions), grid_comm);
   kamping::measurements::timer().stop_and_append();
-  // auto tmp           = recv_elements;
-  // std::sort(tmp.begin(), tmp.end(), comp);
-  // spdlog::get("gather-root")->debug("recv_elements {}", tmp);
   kamping::comm_world().barrier();
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "exchange level one");
 
+  bool const nontrivial_second_level = grid_comm.intra_node_comm().size() > 1u;
   kamping::measurements::timer().synchronize_and_start("partition-level-two");
-  partitions =
-      partition_level_two(std::span<T const>(recv_elements), grid_comm, comp);
+  if (nontrivial_second_level) {
+    partitions =
+        partition_level_two(std::span<T const>(recv_elements), grid_comm, comp);
+  }
   kamping::measurements::timer().stop_and_append();
   kamping::measurements::timer().synchronize_and_start("exchange-level-two");
-  recv_elements = exchange_level_two(std::move(recv_elements),
-                                     std::move(partitions), grid_comm);
+  if (nontrivial_second_level) {
+    recv_elements = exchange_level_two(std::move(recv_elements),
+                                       std::move(partitions), grid_comm);
+  }
   kamping::measurements::timer().stop_and_append();
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
                       "exchange level two num recv elems {}",
@@ -403,17 +406,21 @@ sort(default_init_vector<T> &&elements,
   kamping::comm_world().barrier();
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "exchange level one");
 
+  bool const nontrivial_second_level = grid_comm.intra_node_comm().size() > 1u;
   kamping::measurements::timer().synchronize_and_start("partition-level-two");
-  partitions =
-      partition_level_two(std::span<T const>(recv_elements), grid_comm, comp);
-
+  if (nontrivial_second_level) {
+    partitions =
+        partition_level_two(std::span<T const>(recv_elements), grid_comm, comp);
+  }
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
                       "memory after partition level 2: {}",
                       get_max_memory_mb());
   kamping::measurements::timer().stop_and_append();
   kamping::measurements::timer().synchronize_and_start("exchange-level-two");
-  recv_elements = exchange_level_two(std::move(recv_elements),
-                                     std::move(partitions), grid_comm);
+  if (nontrivial_second_level) {
+    recv_elements = exchange_level_two(std::move(recv_elements),
+                                       std::move(partitions), grid_comm);
+  }
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
                       "memory after exchange level 2: {}", get_max_memory_mb());
   kamping::measurements::timer().stop_and_append();
