@@ -53,6 +53,11 @@ BoruvkaResult boruvka_impl(AlgoParameters const &algo_params,
   auto [reduced_edges, mst_edges] =
       preprocessing_new(algo_params, std::move(d_edges), comm);
   timer().stop_and_append();
+
+  timer().synchronize_and_start("redistribute-edges");
+  reduced_edges =
+      sorting::sort_dispatch(std::move(reduced_edges), grid_comm, SrcDstIdOrder<WEdge>{}, algo_params.twolevel_sorting_threshold);
+  timer().stop_and_append();
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "memory after reduction: {}", get_max_memory_mb());
   BoruvkaResult result_object;
   switch (algo_params.compression_level) {

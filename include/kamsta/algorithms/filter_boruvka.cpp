@@ -116,11 +116,10 @@ Result recursive_call(
   using namespace kamping;
   using namespace kamping::measurements;
   auto &recursion_tracker = get_recursion_tracker();
-  auto const agg_ops = {GlobalAggregationMode::sum, GlobalAggregationMode::max,
-                        GlobalAggregationMode::min};
+  auto const agg_ops = measurements::min_max_sum_agg_ops();
 
-  measurements::counter().add("edges--" + recursion_tracker.get_path(),
-                              static_cast<std::int64_t>(edges.size()), agg_ops);
+  counter().add("edges--" + recursion_tracker.get_path(),
+                static_cast<std::int64_t>(edges.size()), agg_ops);
 
   if (stop_recursion(algo_params, graph_params, edges.size(),
                      grid_comm.global_comm())) {
@@ -137,12 +136,10 @@ Result recursive_call(
   auto [light_edges, heavy_edges] =
       partition_edges(std::move(edges), grid_comm.global_comm());
 
-  measurements::counter().add("light_edges--" + recursion_tracker.get_path(),
-                              static_cast<std::int64_t>(light_edges.size()),
-                              agg_ops);
-  measurements::counter().add("heavy_edges--" + recursion_tracker.get_path(),
-                              static_cast<std::int64_t>(heavy_edges.size()),
-                              agg_ops);
+  counter().add("light_edges--" + recursion_tracker.get_path(),
+                static_cast<std::int64_t>(light_edges.size()), agg_ops);
+  counter().add("heavy_edges--" + recursion_tracker.get_path(),
+                static_cast<std::int64_t>(heavy_edges.size()), agg_ops);
 
   timer().synchronize_and_start("filter-boruvka-left");
   recursion_tracker.descend_left();
@@ -153,9 +150,9 @@ Result recursive_call(
   timer().stop_and_append();
 
   timer().synchronize_and_start("filter-edges");
-  measurements::counter().add(
-      "leftover_edges--" + recursion_tracker.get_path(),
-      static_cast<std::int64_t>(result.leftover_edges.size()), agg_ops);
+  counter().add("leftover_edges--" + recursion_tracker.get_path(),
+                static_cast<std::int64_t>(result.leftover_edges.size()),
+                agg_ops);
   heavy_edges =
       do_global_edge_filtering(parent_array, grid_comm, std::move(heavy_edges),
                                std::move(result.leftover_edges));
@@ -218,9 +215,9 @@ auto filter_boruvka_impl(AlgoParameters const &algo_params,
   if (global_num_leftover_edges > 0u) {
     timer().synchronize_and_start("leftover-mst-call");
     timer().synchronize_and_start("redistribute-edges");
-    r.leftover_edges = sorting::sort_dispatch(std::move(r.leftover_edges), grid_comm,
-                            SrcDstWeightIdOrder<WEdgeId>{},
-                            algo_params.twolevel_sorting_threshold);
+    r.leftover_edges = sorting::sort_dispatch(
+        std::move(r.leftover_edges), grid_comm, SrcDstWeightIdOrder<WEdgeId>{},
+        algo_params.twolevel_sorting_threshold);
     timer().stop_and_append();
 
     r.mst_edge_ids = boruvka_core(algo_params, std::move(r.leftover_edges),

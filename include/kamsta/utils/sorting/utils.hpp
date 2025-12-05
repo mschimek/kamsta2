@@ -156,7 +156,7 @@ default_init_vector<T> intra_node_proxy_exchange(
 template <typename T, typename Communicator, typename Comp>
 default_init_vector<int>
 partition(std::span<T const> elements, Communicator const &comm,
-               std::size_t next_level_group_size, Comp &&comp) {
+          std::size_t next_level_group_size, Comp &&comp) {
   auto num_elems_in_group = comm.allreduce_single(
       kamping::send_buf(elements.size()), kamping::op(std::plus<>{}));
 

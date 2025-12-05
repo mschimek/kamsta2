@@ -1,10 +1,12 @@
 #pragma once
 
+#include <kamping/measurements/counter.hpp>
 #include <kamping/measurements/timer.hpp>
 #include <span>
 
 #include "kamsta/algorithms/boruvka_substeps/component_root_computation.hpp"
 #include "kamsta/definitions.hpp"
+#include "kamsta/utils/measurements.hpp"
 
 namespace kamsta {
 
@@ -64,6 +66,7 @@ public:
 	    kamping::measurements::timer().stop_and_append();
 	    kamping::measurements::timer().synchronize_and_start("send_replies");
             auto recv_replies  = send_replies(recv_requests);
+	    kamping::measurements::counter().add("recv_replies", static_cast<std::int64_t>(recv_replies.size()), measurements::min_max_sum_agg_ops());
 	    kamping::measurements::timer().stop_and_append();
 	    kamping::measurements::timer().synchronize_and_start("process_replies");
             process_replies(recv_replies);
