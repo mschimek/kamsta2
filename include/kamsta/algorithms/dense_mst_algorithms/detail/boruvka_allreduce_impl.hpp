@@ -8,8 +8,8 @@
 #include <kamping/communicator.hpp>
 #include <kassert/kassert.hpp>
 
-#include "parlay/warnings_guard/primitives.hpp"
-#include "parlay/warnings_guard/sequence.hpp"
+#include "kamsta/parlay/warnings_guard/primitives.hpp"
+#include "kamsta/parlay/warnings_guard/sequence.hpp"
 
 #include <spdlog/spdlog.h>
 

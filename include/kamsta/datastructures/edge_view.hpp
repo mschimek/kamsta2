@@ -1,6 +1,6 @@
 #pragma once
 
-#include "parlay/warnings_guard/primitives.hpp"
+#include "kamsta/parlay/warnings_guard/primitives.hpp"
 
 #include "kamsta/datastructures/vertex_range.hpp"
 #include "kamsta/definitions.hpp"

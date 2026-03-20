@@ -5,7 +5,8 @@
 #include "kamsta/edge_comparators.hpp"
 #include "kamsta/utils/mpi/shift_communication_patterns.hpp"
 
-#include <spdlog/fmt/bundled/std.h>
+#include <fmt/ranges.h>
+#include <fmt/std.h>
 
 namespace kamsta {
 template <typename Graph> class EdgeProcessor {
@@ -119,7 +120,7 @@ public:
     SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "left_edges: {}, right_edge: {}",
                         left_adj_edge, right_adj_edge);
     spdlog::get("gather")->debug("left_edges: {}, right_edge: {}",
-                        left_adj_edge, right_adj_edge);
+                                 left_adj_edge, right_adj_edge);
     edges = exclude_split_duplicate_edges(left_adj_edge, right_adj_edge, edges);
     return filter_sorted_edges(edges);
   }

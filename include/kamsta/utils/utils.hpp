@@ -1,11 +1,11 @@
 #pragma once
 
+#include "kamsta/parlay/warnings_guard/primitives.hpp"
 #include <numeric>
-#include <parlay/warnings_guard/primitives.hpp>
 
 #include "kamsta/definitions.hpp"
 #include "kamsta/edge_comparators.hpp"
-#include "parallelism.hpp"
+#include "kamsta/utils/parallelism.hpp"
 
 namespace kamsta {
 

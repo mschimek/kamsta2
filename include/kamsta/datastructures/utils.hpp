@@ -2,7 +2,7 @@
 
 #include "kamsta/edge_comparators.hpp"
 
-#include "parlay/warnings_guard/primitives.hpp"
+#include "kamsta/parlay/warnings_guard/primitives.hpp"
 
 #include <span>
 

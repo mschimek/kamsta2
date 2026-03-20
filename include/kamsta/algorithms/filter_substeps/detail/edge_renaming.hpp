@@ -1,14 +1,14 @@
 #pragma once
 
-#include "algorithms/boruvka_substeps/edge_processing.hpp"
+#include "kamsta/algorithms/boruvka_substeps/edge_processing.hpp"
 #include "kamsta/algorithms/boruvka_substeps/exchange_vertex_names.hpp"
 #include "kamsta/datastructures/distributed_graph.hpp"
 #include "kamsta/datastructures/distributed_parent_array.hpp"
 #include "kamsta/definitions.hpp"
 #include "kamsta/edge_comparators.hpp"
 
-#include "parlay/warnings_guard/primitives.hpp"
-#include "parlay/warnings_guard/hash_table.hpp"
+#include "kamsta/parlay/warnings_guard/primitives.hpp"
+#include "kamsta/parlay/warnings_guard/hash_table.hpp"
 
 namespace kamsta::internal {
 template <typename T> auto get_max_num_local_vertices(std::span<T> edges) {

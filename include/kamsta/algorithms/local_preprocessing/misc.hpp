@@ -2,11 +2,11 @@
 
 #include <span>
 
-#include "parlay/warnings_guard/hash_table.hpp"
 #include <spdlog/spdlog.h>
 
 #include "kamsta/datastructures/growt.hpp"
 #include "kamsta/datastructures/vertex_compactification.hpp"
+#include "kamsta/parlay/warnings_guard/hash_table.hpp"
 
 namespace kamsta {
 

@@ -1,4 +1,4 @@
-#include "parlay/warnings_guard/primitives.hpp"
+#include "kamsta/parlay/warnings_guard/primitives.hpp"
 
 #include "kamsta/datastructures/distributed_array.hpp"
 #include "kamsta/datastructures/distributed_parent_array.hpp"

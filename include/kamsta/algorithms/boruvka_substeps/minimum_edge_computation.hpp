@@ -3,7 +3,7 @@
 #include <atomic>
 #include <span>
 
-#include "edge_comparators.hpp"
+#include "kamsta/edge_comparators.hpp"
 #include "kamsta/definitions.hpp"
 #include "kamsta/utils/parallelism.hpp"
 

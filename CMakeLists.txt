@@ -8,6 +8,20 @@ set(KAMSTA_WARNINGS
     CACHE STRING "Semicolon-separated warning flags for the kamsta target")
 
 FetchContent_Declare(
+  fmt
+  GIT_REPOSITORY https://github.com/fmtlib/fmt
+  GIT_TAG 11.0.2
+  GIT_SHALLOW ON
+  SYSTEM FIND_PACKAGE_ARGS 11.0)
+set(SPDLOG_FMT_EXTERNAL ON)
+FetchContent_Declare(
+  spdlog
+  GIT_REPOSITORY https://github.com/gabime/spdlog
+  GIT_TAG v1.16.0
+  GIT_SHALLOW ON
+  SYSTEM)
+FetchContent_MakeAvailable(fmt spdlog)
+FetchContent_Declare(
   kaval
   GIT_REPOSITORY https://github.com/niklas-uhl/kaval.git
   GIT_TAG 7bcc45d

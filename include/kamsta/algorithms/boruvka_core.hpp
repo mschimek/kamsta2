@@ -1,6 +1,5 @@
 #pragma once
 
-#include "utils/memory_monitoring.hpp"
 #include <kamping/collectives/alltoall.hpp>
 #include <kamping/communicator.hpp>
 #include <kamping/measurements/timer.hpp>
@@ -9,7 +8,6 @@
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wsign-conversion"
 #endif
-#include <kamping/spdlog_adapter/logging.hpp>
 #include <spdlog/spdlog.h>
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop
@@ -26,6 +24,7 @@
 #include "kamsta/datastructures/distributed_parent_array.hpp"
 #include "kamsta/definitions.hpp"
 #include "kamsta/utils/is_sorted.hpp"
+#include "kamsta/utils/memory_monitoring.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
 #include "kamsta/utils/sorting/sorting.hpp"
 #include "kamsta/utils/statistics.hpp"
@@ -144,8 +143,9 @@ auto boruvka_step(Graph &graph, default_init_vector<GlobalEdgeId> mst_edge_ids,
       get_max_memory_mb(), graph.edges().size(), graph.edges().capacity());
   SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("before sort: {}"),
                       graph.edges());
-  auto recv_edges =
-      sorting::sort_dispatch(std::move(graph.edges()), grid_comm, SrcDstWeightIdOrder<WEdgeId>{}, algo_params.twolevel_sorting_threshold);
+  auto recv_edges = sorting::sort_dispatch(
+      std::move(graph.edges()), grid_comm, SrcDstWeightIdOrder<WEdgeId>{},
+      algo_params.twolevel_sorting_threshold);
 
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "memory after global sorting: {}",
                       get_max_memory_mb());

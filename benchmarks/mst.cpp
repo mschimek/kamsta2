@@ -1,4 +1,4 @@
-#include "utils/memory_monitoring.hpp"
+#include "kamsta/utils/memory_monitoring.hpp"
 #include <map>
 #include <string>
 
@@ -186,7 +186,7 @@ int main(int argc, char **argv) {
       params.max_ranks_per_compute_node;
   omp_set_num_threads(static_cast<int>(params.num_threads));
   spdlog::get("gather")->critical(
-      "memory at entry {} and after initialization {}", entry_memory_consumption,
+      "memory at entry {} and after initialization{}", entry_memory_consumption,
       kamsta::get_max_memory_mb());
 
   run_experiments(params);

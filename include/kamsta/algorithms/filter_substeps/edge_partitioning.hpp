@@ -1,7 +1,7 @@
 #pragma once
 
-#include "definitions.hpp"
-#include "utils/mpi_utils.hpp"
+#include "kamsta/definitions.hpp"
+#include "kamsta/utils/mpi_utils.hpp"
 namespace kamsta {
 template <typename EdgeType, typename Comm>
 std::pair<default_init_vector<EdgeType>, default_init_vector<EdgeType>>

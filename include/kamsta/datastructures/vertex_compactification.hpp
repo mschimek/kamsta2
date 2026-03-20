@@ -4,7 +4,7 @@
 
 #include <kassert/kassert.hpp>
 
-#include "parlay/warnings_guard/primitives.hpp"
+#include "kamsta/parlay/warnings_guard/primitives.hpp"
 
 #include "kamsta/datastructures/growt.hpp"
 #include "kamsta/definitions.hpp"

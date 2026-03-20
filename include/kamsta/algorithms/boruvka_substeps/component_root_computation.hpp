@@ -3,7 +3,7 @@
 #include <kamping/collectives/alltoall.hpp>
 #include <kamping/communicator.hpp>
 
-#include "parlay/warnings_guard/primitives.hpp"
+#include "kamsta/parlay/warnings_guard/primitives.hpp"
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push

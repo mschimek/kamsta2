@@ -20,7 +20,6 @@
 #include "kamping/collectives/allreduce.hpp"
 #include "kamping/collectives/exscan.hpp"
 #include "kamping/mpi_datatype.hpp"
-#include "kamping/spdlog_adapter/logging.hpp"
 
 #include "kamsta/definitions.hpp"
 #include "kamsta/utils/memory_monitoring.hpp"

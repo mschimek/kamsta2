@@ -1,8 +1,8 @@
 #pragma once
 
-#include "datastructures/edge_view.hpp"
+#include "kamsta/datastructures/edge_view.hpp"
 #include "kamsta/definitions.hpp"
-#include "utils/mpi_utils.hpp"
+#include "kamsta/utils/mpi_utils.hpp"
 
 namespace kamsta {
 template <typename EdgeType>

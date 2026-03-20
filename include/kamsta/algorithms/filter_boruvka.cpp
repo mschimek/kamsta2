@@ -2,8 +2,8 @@
 #include <kamping/measurements/counter.hpp>
 #include <kamping/measurements/timer.hpp>
 
-#include "algorithms/boruvka_substeps/misc.hpp"
-#include "datastructures/edge_view.hpp"
+#include "kamsta/algorithms/boruvka_substeps/misc.hpp"
+#include "kamsta/datastructures/edge_view.hpp"
 #include "kamsta/algorithms/boruvka_core.hpp"
 #include "kamsta/algorithms/filter_substeps/edge_partitioning.hpp"
 #include "kamsta/algorithms/filter_substeps/filtering.hpp"
