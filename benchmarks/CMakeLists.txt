@@ -24,7 +24,7 @@ FetchContent_Declare(
 FetchContent_Declare(
   kamping-nlohmann-json-adapter
   GIT_REPOSITORY https://github.com/kamping-site/kamping-nlohmann-json-adaptor
-  GIT_TAG 9685077
+  GIT_TAG 678a15d
   GIT_SHALLOW ON)
 FetchContent_Declare(
   magic-enum
