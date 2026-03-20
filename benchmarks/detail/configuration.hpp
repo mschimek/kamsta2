@@ -2,6 +2,8 @@
 
 #include "kamsta/algorithms/parameters.hpp"
 #include <string>
+#include <git.h>
+
 
 namespace mst::benchmark {
 enum class Graphtype { gnm, rgg2d, rgg3d, rhg, rmat, grid2d };
@@ -15,6 +17,8 @@ enum class Algorithm {
   gather_kruskal
 };
 struct Parameters {
+  std::string git_tag = std::string(git::CommitSHA1().substr(0, 8)) +
+                        (git::AnyUncommittedChanges() ? "-dirty" : "");
   std::string kagen_option_string = "";
   Graphtype graphtype = Graphtype::gnm;
   std::size_t num_vertices = 1'000;

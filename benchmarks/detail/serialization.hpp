@@ -54,7 +54,7 @@ NLOHMANN_JSON_SERIALIZE_ENUM(CheckLevel,
                                "check_consistency"}})
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
-    Parameters, kagen_option_string, num_iterations, num_pe, num_threads,
-    max_ranks_per_compute_node, check_level, spdlog_level, algorithm,
-    algo_params)
+    Parameters, git_tag, kagen_option_string, num_iterations, num_pe,
+    num_threads, max_ranks_per_compute_node, check_level, spdlog_level,
+    algorithm, algo_params)
 } // namespace mst::benchmark

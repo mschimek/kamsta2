@@ -61,6 +61,7 @@ target_sources(
 target_link_libraries(
   ${CMAKE_PROJECT_NAME}_benchmark
   PRIVATE ${CMAKE_PROJECT_NAME}_mst_algorithms
+          cmake_git_version_tracking
           kamping::kamping
           parlay
           kadis
@@ -76,4 +77,4 @@ target_compile_features(${CMAKE_PROJECT_NAME}_benchmark PRIVATE cxx_std_23)
 target_compile_options(${CMAKE_PROJECT_NAME}_benchmark
                        PRIVATE ${KAMSTA_WARNINGS})
 target_compile_definitions(${CMAKE_PROJECT_NAME}_benchmark
-    PRIVATE SPDLOG_ACTIVE_LEVEL=${SPDLOG_ACTIVE_LEVEL})
+                           PRIVATE SPDLOG_ACTIVE_LEVEL=${SPDLOG_ACTIVE_LEVEL})
