@@ -80,7 +80,8 @@ FetchContent_MakeAvailable(tlx)
 set(CMAKE_CXX_FLAGS ${_ORIGINAL_CXX_FLAGS})
 
 message(STATUS "CMAKE_CXX_FLAGS before ips4o:  ${CMAKE_CXX_FLAGS}")
-message(STATUS "CMAKE_CXX_FLAGS_RELEASE before ips4o: ${CMAKE_CXX_FLAGS_RELEASE}")
+message(
+  STATUS "CMAKE_CXX_FLAGS_RELEASE before ips4o: ${CMAKE_CXX_FLAGS_RELEASE}")
 
 FetchContent_Declare(
   ips4o
@@ -89,7 +90,8 @@ FetchContent_Declare(
   SYSTEM)
 FetchContent_MakeAvailable(ips4o)
 message(STATUS "CMAKE_CXX_FLAGS before kadis: ${CMAKE_CXX_FLAGS}")
-message(STATUS "CMAKE_CXX_FLAGS_RELEASE before kadis: ${CMAKE_CXX_FLAGS_RELEASE}")
+message(
+  STATUS "CMAKE_CXX_FLAGS_RELEASE before kadis: ${CMAKE_CXX_FLAGS_RELEASE}")
 
 FetchContent_Declare(
   kadis
@@ -99,7 +101,10 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(kadis)
 
 message(STATUS "CMAKE_CXX_FLAGS after configuring deps:  ${CMAKE_CXX_FLAGS}")
-message(STATUS "CMAKE_CXX_FLAGS_RELEASE after configuring deps: ${CMAKE_CXX_FLAGS_RELEASE}")
+message(
+  STATUS
+    "CMAKE_CXX_FLAGS_RELEASE after configuring deps: ${CMAKE_CXX_FLAGS_RELEASE}"
+)
 
 add_library(base_target INTERFACE)
 target_link_libraries(base_target INTERFACE tlx)
@@ -118,7 +123,7 @@ set(RQUICK_WITHOUT_OPENMP ON)
 
 set(MPI_DETERMINE_LIBRARY_VERSION TRUE)
 find_package(MPI REQUIRED)
-message("MPI_CXX_LIBRARY 1.10:", ${MPI_CXX_LIBRARY_VERSION_STRING})
+message("MPI_CXX_LIBRARY 1.10:"  ${MPI_CXX_LIBRARY_VERSION_STRING})
 find_package(TBB REQUIRED)
 find_package(OpenMP REQUIRED)
 find_package(Threads REQUIRED)
@@ -154,7 +159,7 @@ endif()
 # -fsanitize=address -g -fno-omit-frame-pointer) target_link_options(base_target
 # INTERFACE -fsanitize=address) endif()
 
-add_subdirectory(include)
+add_subdirectory(lib)
 
 if(KAMSTA_BUILD_BENCHMARKS)
   add_subdirectory(benchmarks)

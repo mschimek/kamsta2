@@ -176,7 +176,8 @@ int main(int argc, char **argv) {
 
   kamping::Communicator comm;
 
-  mst::benchmark::Parameters params = parse(argc, argv);
+  mst::benchmark::Parameters params =
+      parse(std::span{argv, static_cast<std::size_t>(argc)});
   // setup some parameters which cannot be inferred previously
   spdlog::set_level(params.spdlog_level);
   params.num_pe = comm.size();

@@ -1,9 +1,8 @@
 #pragma once
 
-#include "CLI_mpi.hpp"
 #include "detail/configuration.hpp"
 #include "kamsta/algorithms/parameters.hpp"
-#include <CLI/App.hpp>
+#include <CLI/CLI.hpp>
 #include <context.h>
 #include <kamping/spdlog_adapter/logging.hpp>
 #include <magic_enum/magic_enum.hpp>
@@ -59,7 +58,7 @@ inline std::size_t read_omp_num_threads() {
   return static_cast<std::size_t>(num_threads);
 }
 
-inline Parameters parse(int argc, char **argv) {
+inline Parameters parse(std::span<char*> args) {
   mst::benchmark::Parameters params;
   CLI::App app{"MST Benchmark"};
   app.add_option("--kagen-option-string", params.kagen_option_string,
@@ -137,7 +136,12 @@ inline Parameters parse(int argc, char **argv) {
                  "algorithm to a base case");
 
   // parse arguments
-  CLI11_PARSE_MPI(app, argc, argv);
+  try {
+    app.parse(static_cast<int>(args.size()), args.data());
+  } catch (const CLI ::ParseError &e) {
+    int errcode = app.exit(e);
+    std::exit(errcode);
+  };
   params.num_threads = read_omp_num_threads();
   return params;
 }
