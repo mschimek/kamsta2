@@ -35,9 +35,10 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
 		"SPDLOG_ACTIVE_LEVEL": "SPDLOG_LEVEL_CRITICAL",
-                "CMAKE_CXX_FLAGS_RELEASE": "-DNDEBUG -O3 -march=native -DKASSERT_ASSERTION_LEVEL=0 -Wno-alloc-size-larger-than",
+                "CMAKE_CXX_FLAGS_RELEASE": "-DNDEBUG -O3 -march=native -DKASSERT_ASSERTION_LEVEL=0  -Wno-alloc-size-larger-than",
                 "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON",
-		"KAMSTA_WARNINGS": "$env{WARNINGS}"
+		"KAMSTA_WARNINGS": "$env{WARNINGS}",
+		"KAMSTA_BUILD_BENCHMARKS": "ON"
             }
         }, {
             "name": "release-with-kassert",
@@ -78,7 +79,7 @@
             "name": "default",
             "displayName": "Default Development",
             "configurePreset": "default",
-	    "targets": "mst_benchmark"
+	    "targets": "kamsta_benchmark"
         }, {
             "name": "release",
             "displayName": "Release Build",

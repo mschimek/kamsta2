@@ -26,12 +26,18 @@ FetchContent_Declare(
   GIT_REPOSITORY https://github.com/kamping-site/kamping-nlohmann-json-adaptor
   GIT_TAG 9685077
   GIT_SHALLOW ON)
-FetchContent_MakeAvailable(nlohmann_json cli11 kamping-spdlog-adapter
-                           kamping-nlohmann-json-adapter)
+FetchContent_Declare(
+  magic-enum
+  GIT_REPOSITORY https://github.com/Neargye/magic_enum.git
+  GIT_TAG v0.9.7
+  SYSTEM)
 
-add_executable(mst_benchmark)
+FetchContent_MakeAvailable(nlohmann_json cli11 kamping-spdlog-adapter
+                           kamping-nlohmann-json-adapter magic-enum)
+
+add_executable(${CMAKE_PROJECT_NAME}_benchmark)
 target_sources(
-  mst_benchmark
+  ${CMAKE_PROJECT_NAME}_benchmark
   PRIVATE mst.cpp
           detail/algorithm.cpp
           detail/algorithm_boruvka.cpp
@@ -53,27 +59,21 @@ target_sources(
           detail/result_verification.hpp)
 
 target_link_libraries(
-  mst_benchmark
-  PRIVATE base_target
+  ${CMAKE_PROJECT_NAME}_benchmark
+  PRIVATE ${CMAKE_PROJECT_NAME}_mst_algorithms
+          kamping::kamping
+          parlay
           kadis
           Backward::Interface
           KaGen::KaGen
-          boruvka_algorithms
           CLI11::CLI11
           nlohmann_json::nlohmann_json
           kamping::spdlog-adapter
           kamping::nlohmann-json-adapter
+          magic_enum::magic_enum
           kassert::kassert)
-target_compile_features(mst_benchmark PRIVATE cxx_std_23)
-
-target_compile_options(
-  mst_benchmark
-  PRIVATE "-Wall"
-          "-Wextra"
-          "-Wpedantic"
-          "-Wnon-virtual-dtor"
-          "-Woverloaded-virtual"
-          "-Wshadow"
-          "-Wundef"
-          "-Wunreachable-code"
-          "-Wunused")
+target_compile_features(${CMAKE_PROJECT_NAME}_benchmark PRIVATE cxx_std_23)
+target_compile_options(${CMAKE_PROJECT_NAME}_benchmark
+                       PRIVATE ${KAMSTA_WARNINGS})
+target_compile_definitions(${CMAKE_PROJECT_NAME}_benchmark
+    PRIVATE SPDLOG_ACTIVE_LEVEL=${SPDLOG_ACTIVE_LEVEL})

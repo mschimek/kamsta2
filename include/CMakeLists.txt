@@ -1,7 +1,7 @@
-add_library(boruvka_algorithms)
+add_library(${CMAKE_PROJECT_NAME}_mst_algorithms)
 
 target_sources(
-  boruvka_algorithms
+  ${CMAKE_PROJECT_NAME}_mst_algorithms
   PRIVATE kamsta/algorithms/boruvka.cpp
           kamsta/algorithms/filter_boruvka.cpp
           kamsta/datastructures/distributed_parent_array.cpp
@@ -13,6 +13,17 @@ target_sources(
   PUBLIC FILE_SET HEADERS BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR} FILES)
 
 target_link_libraries(
-  boruvka_algorithms PUBLIC MPI::MPI_CXX kamping::kamping kassert::kassert
-                            fmt::fmt spdlog::spdlog kadis parlay magic_enum::magic_enum growt)
-target_compile_features(boruvka_algorithms PRIVATE cxx_std_23)
+  ${CMAKE_PROJECT_NAME}_mst_algorithms
+  PUBLIC MPI::MPI_CXX
+         kamping::kamping
+         kassert::kassert
+         fmt::fmt
+         spdlog::spdlog
+         kadis
+         parlay
+         magic_enum::magic_enum
+         growt)
+target_compile_features(${CMAKE_PROJECT_NAME}_mst_algorithms PRIVATE cxx_std_23)
+target_compile_options(${CMAKE_PROJECT_NAME}_mst_algorithms PRIVATE ${KAMSTA_WARNINGS})
+target_compile_definitions(${CMAKE_PROJECT_NAME}_mst_algorithms
+    PRIVATE SPDLOG_ACTIVE_LEVEL=${SPDLOG_ACTIVE_LEVEL})
