@@ -36,6 +36,8 @@
 #include "detail/serialization.hpp"
 #include "kamsta/utils/utils.hpp"
 
+#include "spdlog/stopwatch.h"
+
 namespace mst {
 
 namespace benchmark {
@@ -43,6 +45,7 @@ namespace benchmark {
 auto run_algorithm(Parameters const &params,
                    std::vector<kamsta::WEdge> &&edgelist) {
   using namespace kamping::measurements;
+  spdlog::stopwatch stopwatch;
   auto algo = get_algorithm(params);
   timer().synchronize_and_start("process_input");
   algo->process_input(std::move(edgelist));
@@ -50,41 +53,43 @@ auto run_algorithm(Parameters const &params,
   timer().synchronize_and_start("overall_algorithm");
   algo->run();
   timer().stop_and_append();
+  SPDLOG_LOGGER_INFO(spdlog::get("root"), "Finished run in {} secs.",
+                     stopwatch);
   return algo;
 }
 
-void run_experiments(Parameters const &params,
-                     std::vector<kamsta::WEdge> const &edgelist) {
+void run_experiments(Parameters const &params) {
   using namespace kamping;
   using namespace kamping::measurements;
+  auto aggregators = std::vector<GlobalAggregationMode>{
+      GlobalAggregationMode::min, GlobalAggregationMode::max,
+      GlobalAggregationMode::sum};
   auto const &comm = kamping::comm_world();
+  auto const edgelist = generate_graph(params);
+  spdlog::get("gather")->critical("memory after graph generation {}",
+                                  kamsta::get_max_memory_mb());
 
   Report report;
   std::vector<std::optional<kamsta::default_init_vector<kamsta::GlobalEdgeId>>>
       mst_edge_ids_per_iteration;
   for (std::size_t i = 0; i < params.num_iterations; ++i) {
     auto edgelist_copy = edgelist;
-    timer().clear();
-    counter().clear();
     auto algo = run_algorithm(params, std::move(edgelist_copy));
     auto const mst_edges = algo->get_mst_edges();
     mst_edge_ids_per_iteration.push_back(algo->get_mst_edge_ids());
     auto const mst_weight = kamsta::accumulate_edge_weights(mst_edges);
-    auto const total_weight =
+    [[maybe_unused]] auto const total_weight =
         comm.allreduce_single(send_buf(mst_weight), op(ops::plus<>{}));
-    auto const total_num_edges =
+    [[maybe_unused]] auto const total_num_edges =
         comm.allreduce_single(send_buf(mst_edges.size()), op(ops::plus<>{}));
-    if (comm.is_root()) {
-      std::cout << "mst-weight=" << total_weight
-                << " num-mst-edges=" << total_num_edges << " instance='"
-                << params.kagen_option_string << "'" << std::endl;
-    }
+    SPDLOG_LOGGER_INFO(spdlog::get("root"),
+                       "MST-weight={}, #MST-edges={} instance={}", total_weight,
+                       total_num_edges, params.kagen_option_string);
+
     counter().add("mst_weight", static_cast<std::int64_t>(mst_weight),
-                  {GlobalAggregationMode::min, GlobalAggregationMode::max,
-                   GlobalAggregationMode::sum});
+                  aggregators);
     counter().add("mst_edges", static_cast<std::int64_t>(mst_edges.size()),
-                  {GlobalAggregationMode::min, GlobalAggregationMode::max,
-                   GlobalAggregationMode::sum});
+                  aggregators);
 
     //  evaluate time measurements and other statistics
     if (params.check_level == benchmark::CheckLevel::check_result) {
@@ -113,17 +118,10 @@ void run_experiments(Parameters const &params,
     report.print(*out);
   }
 }
-void run_experiments(Parameters params) {
-  auto edgelist = generate_graph(params);
-  spdlog::get("gather")->critical("memory after graph generation {}",
-                                  kamsta::get_max_memory_mb());
-  run_experiments(params, edgelist);
-}
 
 } // namespace benchmark
 
 } // namespace mst
-//
 
 int main(int argc, char **argv) {
   const auto entry_memory_consumption = kamsta::get_max_memory_mb();
@@ -148,9 +146,9 @@ int main(int argc, char **argv) {
   params.algo_params.max_ranks_per_compute_node =
       params.max_ranks_per_compute_node;
   omp_set_num_threads(static_cast<int>(params.num_threads));
-  spdlog::get("gather")->critical(
-      "memory at entry {} and after initialization{}", entry_memory_consumption,
-      kamsta::get_max_memory_mb());
+  SPDLOG_LOGGER_CRITICAL(spdlog::get("gather"),
+                         "memory at entry {} and after initialization{}",
+                         entry_memory_consumption, kamsta::get_max_memory_mb());
 
   run_experiments(params);
 }

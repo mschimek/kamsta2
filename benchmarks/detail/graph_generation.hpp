@@ -2,5 +2,5 @@
 #include "kamsta/definitions.hpp"
 
 namespace mst::benchmark {
-std::vector<kamsta::WEdge> generate_graph(Parameters &params);
+std::vector<kamsta::WEdge> generate_graph(Parameters const &params);
 } // namespace mst::benchmark

@@ -37,7 +37,6 @@ bool mst::benchmark::check_result(
     spdlog::get("root")->critical("actual #edges: {}, expected #edges {}",
                                   total_num_mst_edges,
                                   expected_mst_edges.size());
-    // spdlog::get("root")->critical("actual mst edges {}", mst_edges);
   }
   comm_world().barrier();
   return expected_mst_weight_sum == mst_weight_sum;
