@@ -21,8 +21,6 @@ struct Parameters {
                         (git::AnyUncommittedChanges() ? "-dirty" : "");
   std::string kagen_option_string = "";
   Graphtype graphtype = Graphtype::gnm;
-  std::size_t num_vertices = 1'000;
-  std::size_t num_edges = 10'000;
   std::size_t num_iterations = 1;
   std::size_t maximum_weight = 1u << 15;
   std::size_t num_pe = 1;

@@ -45,6 +45,7 @@ target_sources(
           detail/algorithm_boruvka_allreduce.cpp
           detail/algorithm_gather_kruskal.cpp
           detail/algorithm_factory.cpp
+          detail/parsing.cpp
           detail/graph_generation.cpp
           detail/reporting.cpp
           detail/result_verification.cpp
@@ -58,6 +59,7 @@ target_sources(
           detail/algorithm_factory.hpp
           detail/graph_generation.hpp
           detail/reporting.hpp
+          detail/parsing.hpp
           detail/result_verification.hpp)
 
 target_link_libraries(
