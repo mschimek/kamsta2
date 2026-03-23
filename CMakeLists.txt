@@ -29,7 +29,7 @@ FetchContent_Declare(
 FetchContent_Declare(
   kaval
   GIT_REPOSITORY https://github.com/niklas-uhl/kaval.git
-  GIT_TAG 7bcc45d
+  GIT_TAG 646a884
   SOURCE_DIR ${CMAKE_CURRENT_LIST_DIR}/kaval)
 
 FetchContent_Declare(
