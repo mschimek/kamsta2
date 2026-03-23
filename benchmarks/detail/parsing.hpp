@@ -58,7 +58,7 @@ inline std::size_t read_omp_num_threads() {
   return static_cast<std::size_t>(num_threads);
 }
 
-inline Parameters parse(std::span<char*> args) {
+inline Parameters parse(std::span<char *> args) {
   mst::benchmark::Parameters params;
   CLI::App app{"MST Benchmark"};
   app.add_option("--kagen-option-string", params.kagen_option_string,
@@ -116,10 +116,7 @@ inline Parameters parse(std::span<char*> args) {
       "--sorting-threshold", params.algo_params.twolevel_sorting_threshold,
       "Avg elemens per MPI process below which two level sorting is used.");
 
-  app.add_option("--output-file", params.output_file, "path to output file");
   app.add_option("--json-output-path", params.json_output_path,
-                 "path to json output");
-  app.add_option("--json_output_path", params.json_output_path,
                  "path to json output");
   app.add_option("--max-weight", params.maximum_weight,
                  "maximum weight of an edge");

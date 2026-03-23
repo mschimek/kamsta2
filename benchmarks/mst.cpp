@@ -32,6 +32,7 @@
 #include "detail/result_verification.hpp"
 
 #include "detail/parsing.hpp"
+#include "detail/reporting.hpp"
 #include "detail/serialization.hpp"
 #include "kamsta/utils/utils.hpp"
 
@@ -52,36 +53,13 @@ auto run_algorithm(Parameters const &params,
   return algo;
 }
 
-struct Stats {
-  template <typename T> void set_config(T const &config) { config_ = config; }
-  void add_timer_output(nlohmann::ordered_json const &output) {
-    timer_output_.push_back(output);
-  }
-  void add_counter_output(nlohmann::ordered_json const &output) {
-    counter_output_.push_back(output);
-  }
-  void print(std::ostream &out) {
-    if (kamping::comm_world().is_root()) {
-      nlohmann::ordered_json json;
-      json["config"] = config_;
-      json["timer"] = timer_output_;
-      json["counter"] = counter_output_;
-      out << json.dump(2) << '\n';
-    }
-  }
-  nlohmann::ordered_json config_;
-  std::vector<nlohmann::ordered_json> timer_output_;
-  std::vector<nlohmann::ordered_json> counter_output_;
-};
-
 void run_experiments(Parameters const &params,
                      std::vector<kamsta::WEdge> const &edgelist) {
   using namespace kamping;
   using namespace kamping::measurements;
   auto const &comm = kamping::comm_world();
 
-  Stats stats;
-  stats.set_config(params);
+  Report report;
   std::vector<std::optional<kamsta::default_init_vector<kamsta::GlobalEdgeId>>>
       mst_edge_ids_per_iteration;
   for (std::size_t i = 0; i < params.num_iterations; ++i) {
@@ -109,19 +87,6 @@ void run_experiments(Parameters const &params,
                    GlobalAggregationMode::sum});
 
     //  evaluate time measurements and other statistics
-    {
-      {
-        kamping::measurements::NLohmannJsonPrinter<double> printer;
-        kamping::measurements::timer().aggregate_and_print(printer);
-        stats.add_timer_output(printer.json());
-      }
-      {
-        kamping::measurements::NLohmannJsonPrinter<std::int64_t> printer;
-        kamping::measurements::counter().aggregate_and_print(printer);
-        stats.add_counter_output(printer.json());
-      }
-    }
-
     if (params.check_level == benchmark::CheckLevel::check_result) {
       bool const is_ok = check_result(mst_edges, edgelist);
       if (!is_ok) {
@@ -129,6 +94,7 @@ void run_experiments(Parameters const &params,
                   1); // TODO lookup error code
       }
     }
+    report.step_iteration();
   }
 
   if (params.check_level == benchmark::CheckLevel::check_result ||
@@ -140,15 +106,11 @@ void run_experiments(Parameters const &params,
     }
   }
 
+  // Print our results
   if (kamping::comm_world().is_root()) {
-    auto remove_extension_if_present = [](std::string const &path) {
-      auto pos = path.find(".json");
-      return path.substr(0, pos);
-    };
-    std::string const output_path =
-        remove_extension_if_present(params.json_output_path);
-    std::ofstream outstream(output_path + "_stats.json");
-    stats.print(outstream);
+    auto out = make_output_stream(params.json_output_path);
+    report.push_config(params);
+    report.print(*out);
   }
 }
 void run_experiments(Parameters params) {

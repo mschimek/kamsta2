@@ -46,6 +46,7 @@ target_sources(
           detail/algorithm_gather_kruskal.cpp
           detail/algorithm_factory.cpp
           detail/graph_generation.cpp
+          detail/reporting.cpp
           detail/result_verification.cpp
   PRIVATE FILE_SET
           HEADERS
@@ -56,6 +57,7 @@ target_sources(
           detail/algorithm.hpp
           detail/algorithm_factory.hpp
           detail/graph_generation.hpp
+          detail/reporting.hpp
           detail/result_verification.hpp)
 
 target_link_libraries(

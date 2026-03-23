@@ -21,7 +21,6 @@ target_link_libraries(
          spdlog::spdlog
          kadis
          parlay
-         magic_enum::magic_enum
          growt)
 target_compile_features(${CMAKE_PROJECT_NAME}_mst_algorithms PRIVATE cxx_std_23)
 target_compile_options(${CMAKE_PROJECT_NAME}_mst_algorithms PRIVATE ${KAMSTA_WARNINGS})
