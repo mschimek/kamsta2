@@ -1,5 +1,5 @@
 {
-    "version": 3,
+    "version": 9,
     "configurePresets": [
         {
             "name": "default",
@@ -28,7 +28,7 @@
                 "uninitialized": true
             }
         }, {
-            "name": "release",
+            "name": "experiments",
             "displayName": "Release Build",
             "binaryDir": "build-release",
             "inherits": "default",
@@ -81,9 +81,9 @@
             "configurePreset": "default",
 	    "targets": "kamsta_benchmark"
         }, {
-            "name": "release",
+            "name": "experiments",
             "displayName": "Release Build",
-            "configurePreset": "release",
+            "configurePreset": "experiments",
             "inherits": "default"
         }, {
             "name": "debug",
@@ -103,9 +103,9 @@
             "displayName": "Default Development",
             "configurePreset": "default"
         }, {
-            "name": "release",
+            "name": "experiments",
             "displayName": "Release Build",
-            "configurePreset": "release",
+            "configurePreset": "experiments",
             "inherits": "default"
         }, {
             "name": "debug",
