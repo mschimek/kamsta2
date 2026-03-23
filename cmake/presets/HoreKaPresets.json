@@ -6,7 +6,10 @@
     {
       "name": "experiments-horeka",
       "inherits": ["experiments"],
-      "binaryDir": "build"
+      "binaryDir": "build",
+      "cacheVariables": {
+     	"CMAKE_POLICY_DEFAULT_CMP0074": "NEW" 
+      }
     }
   ],
   "buildPresets": [
