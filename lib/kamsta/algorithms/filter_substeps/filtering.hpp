@@ -11,7 +11,7 @@
 namespace kamsta {
 auto inline do_global_edge_filtering(
     ParentArray &parent_array,
-    mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm> const &grid_comm,
+    mpi::GridCommunicator<mpi::MultithreadComm> const &grid_comm,
     default_init_vector<WEdgeId> heavy_edges,
     default_init_vector<WEdgeId> leftover_edges) {
   using namespace kamping::measurements;

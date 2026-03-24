@@ -48,7 +48,7 @@ default_init_vector<T> exchange(default_init_vector<T> &&elements,
 }
 template <typename Container, typename Communicator, typename Comp>
 auto sort_impl(Container &&elements,
-               mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm,
+               mpi::GridCommunicator<Communicator> const &grid_comm,
                Comp &&comp) {
 
   using T = typename std::remove_cvref_t<Container>::value_type;
@@ -82,7 +82,7 @@ auto sort_impl(Container &&elements,
 template <typename T, typename Communicator, typename Comp>
 default_init_vector<T>
 sort(std::span<T const> elements,
-     mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm,
+     mpi::GridCommunicator<Communicator> const &grid_comm,
      Comp &&comp) {
   return sort_impl(elements, grid_comm, std::forward<Comp>(comp));
 }
@@ -90,7 +90,7 @@ sort(std::span<T const> elements,
 template <typename T, typename Communicator, typename Comp>
 default_init_vector<T>
 sort(default_init_vector<T> &&elements,
-     mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm,
+     mpi::GridCommunicator<Communicator> const &grid_comm,
      Comp &&comp) {
   return sort_impl(std::move(elements), grid_comm, std::forward<Comp>(comp));
 }

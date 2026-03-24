@@ -11,7 +11,7 @@ namespace kamsta {
 template <typename T, typename Communicator> class DistributedArray;
 
 class ParentArray {
-  using Communicator = mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm>;
+  using Communicator = mpi::GridCommunicator<mpi::MultithreadComm>;
 
 public:
   using IndexedVId = IndexValue<VId>;

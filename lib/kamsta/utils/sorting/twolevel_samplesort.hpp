@@ -27,7 +27,7 @@ namespace sorting::twolevel {
 template <typename T, typename Communicator, typename ReleaseCb>
 default_init_vector<T> exchange_level_one_impl(
     std::span<T const> elements, default_init_vector<int> &&destinations,
-    mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm,
+    mpi::GridCommunicator<Communicator> const &grid_comm,
     ReleaseCb &&release_cb) {
   using namespace kamping::params;
 
@@ -83,7 +83,7 @@ default_init_vector<T> exchange_level_one_impl(
 template <typename T, typename Communicator>
 default_init_vector<T> exchange_level_one(
     std::span<T const> elements, default_init_vector<int> &&destinations,
-    mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm) {
+    mpi::GridCommunicator<Communicator> const &grid_comm) {
   auto no_op = []() {};
   return exchange_level_one_impl(elements, std::move(destinations), grid_comm,
                                  no_op);
@@ -92,7 +92,7 @@ default_init_vector<T> exchange_level_one(
 template <typename T, typename Communicator>
 default_init_vector<T> exchange_level_one(
     default_init_vector<T> &&elements, default_init_vector<int> &&destinations,
-    mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm) {
+    mpi::GridCommunicator<Communicator> const &grid_comm) {
   auto release_elements = [&]() {
     elements.clear();
     dump(std::move(elements));
@@ -105,7 +105,7 @@ default_init_vector<T> exchange_level_one(
 template <typename T, typename Communicator>
 default_init_vector<T> exchange_level_two(
     default_init_vector<T> &&elements, default_init_vector<int> &&destinations,
-    mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm) {
+    mpi::GridCommunicator<Communicator> const &grid_comm) {
   using namespace kamping::params;
   auto generate = [&](std::size_t index) { return elements[index]; };
 
@@ -123,7 +123,7 @@ default_init_vector<T> exchange_level_two(
 template <typename T, typename Communicator, typename Comp>
 default_init_vector<int> partition_level_one(
     std::span<T const> elements,
-    mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm,
+    mpi::GridCommunicator<Communicator> const &grid_comm,
     Comp &&comp) {
   return sorting::partition(elements, grid_comm.global_comm(),
                             grid_comm.ranks_per_compute_node(),
@@ -133,7 +133,7 @@ default_init_vector<int> partition_level_one(
 template <typename T, typename Communicator, typename Comp>
 default_init_vector<int> partition_level_two(
     std::span<T const> elements,
-    mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm,
+    mpi::GridCommunicator<Communicator> const &grid_comm,
     Comp &&comp) {
   return sorting::partition(elements, grid_comm.intra_node_comm(), 1u,
                             std::forward<Comp>(comp));
@@ -141,7 +141,7 @@ default_init_vector<int> partition_level_two(
 
 template <typename Container, typename Communicator, typename Comp>
 auto sort_impl(Container &&elements,
-               mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm,
+               mpi::GridCommunicator<Communicator> const &grid_comm,
                Comp &&comp) {
 
   using T = typename std::remove_cvref_t<Container>::value_type;
@@ -197,7 +197,7 @@ auto sort_impl(Container &&elements,
 template <typename T, typename Communicator, typename Comp>
 default_init_vector<T>
 sort(std::span<T const> elements,
-     mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm,
+     mpi::GridCommunicator<Communicator> const &grid_comm,
      Comp &&comp) {
   return sort_impl(elements, grid_comm, std::forward<Comp>(comp));
 }
@@ -205,7 +205,7 @@ sort(std::span<T const> elements,
 template <typename T, typename Communicator, typename Comp>
 default_init_vector<T>
 sort(default_init_vector<T> &&elements,
-     mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm,
+     mpi::GridCommunicator<Communicator> const &grid_comm,
      Comp &&comp) {
   return sort_impl(std::move(elements), grid_comm, std::forward<Comp>(comp));
 }

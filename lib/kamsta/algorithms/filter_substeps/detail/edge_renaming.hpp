@@ -56,7 +56,7 @@ namespace kamsta {
 template <typename EdgeType>
 default_init_vector<EdgeType> rename_edges(
     default_init_vector<EdgeType> edges, ParentArray const &parent_array,
-    mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm> const &grid_comm) {
+    mpi::GridCommunicator<mpi::MultithreadComm> const &grid_comm) {
 
   constexpr bool compactify_vertices = false;
   DistributedGraph<WEdgeId, compactify_vertices> graph(std::move(edges));

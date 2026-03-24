@@ -235,7 +235,7 @@ inline auto boruvka_core(
     default_init_vector<WEdgeId>                                   augmented_edges,
     default_init_vector<GlobalEdgeId>                              mst_edge_ids,
     ParentArray*                                                   parent_array,
-    mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm> const& grid_comm,
+    mpi::GridCommunicator<mpi::MultithreadComm> const& grid_comm,
     std::string                                                    recursion_level = ""
 ) -> default_init_vector<GlobalEdgeId> {
     using namespace kamping;
@@ -289,7 +289,7 @@ inline auto boruvka_core(
     AlgoParameters const&                                          algo_params,
     default_init_vector<WEdgeId>                                   augmented_edges,
     default_init_vector<GlobalEdgeId>                              mst_edge_ids,
-    mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm> const& grid_comm,
+    mpi::GridCommunicator<mpi::MultithreadComm> const& grid_comm,
     std::string                                                    recursion_level = ""
 ) -> default_init_vector<GlobalEdgeId> {
     return internal::boruvka_core(
@@ -307,7 +307,7 @@ inline auto boruvka_core(
     default_init_vector<WEdgeId>                                   augmented_edges,
     default_init_vector<GlobalEdgeId>                              mst_edge_ids,
     ParentArray&                                                   parent_array,
-    mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm> const& grid_comm,
+    mpi::GridCommunicator<mpi::MultithreadComm> const& grid_comm,
     std::string                                                    recursion_level = ""
 ) -> default_init_vector<GlobalEdgeId> {
     return internal::boruvka_core(

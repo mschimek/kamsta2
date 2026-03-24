@@ -12,7 +12,7 @@
 namespace kamsta::mpi {
 
 template <typename Communicator>
-MemoryAwareGridCommmunicator<Communicator>::MemoryAwareGridCommmunicator(
+GridCommunicator<Communicator>::GridCommunicator(
     Communicator const& global_comm
 )
     : global_comm_{&global_comm},
@@ -30,7 +30,7 @@ MemoryAwareGridCommmunicator<Communicator>::MemoryAwareGridCommmunicator(
 }
 
 template <typename Communicator>
-MemoryAwareGridCommmunicator<Communicator>::MemoryAwareGridCommmunicator(
+GridCommunicator<Communicator>::GridCommunicator(
     Communicator const& global_comm, std::size_t ranks_per_compute_node
 )
     : global_comm_{&global_comm},
@@ -61,85 +61,85 @@ MemoryAwareGridCommmunicator<Communicator>::MemoryAwareGridCommmunicator(
 }
 
 template <typename Communicator>
-auto MemoryAwareGridCommmunicator<Communicator>::global_comm() const -> Communicator const& {
+auto GridCommunicator<Communicator>::global_comm() const -> Communicator const& {
     return *global_comm_;
 }
 
 template <typename Communicator>
-auto MemoryAwareGridCommmunicator<Communicator>::inter_node_comm() const -> Communicator const& {
+auto GridCommunicator<Communicator>::inter_node_comm() const -> Communicator const& {
     return inter_node_comm_;
 }
 
 template <typename Communicator>
-auto MemoryAwareGridCommmunicator<Communicator>::intra_node_comm() const -> Communicator const& {
+auto GridCommunicator<Communicator>::intra_node_comm() const -> Communicator const& {
     return intra_node_comm_;
 }
 
 template <typename Communicator>
-auto MemoryAwareGridCommmunicator<Communicator>::global_rank(
+auto GridCommunicator<Communicator>::global_rank(
     std::size_t intra_node_rank, std::size_t inter_node_rank
 ) const -> std::size_t {
     return intra_node_rank + (inter_node_rank * ranks_per_compute_node_);
 }
 
 template <typename Communicator>
-auto MemoryAwareGridCommmunicator<Communicator>::global_rank_signed(
+auto GridCommunicator<Communicator>::global_rank_signed(
     std::size_t intra_node_rank, std::size_t inter_node_rank
 ) const -> int {
     return static_cast<int>(global_rank(intra_node_rank, inter_node_rank));
 }
 
 template <typename Communicator>
-auto MemoryAwareGridCommmunicator<Communicator>::inter_node_rank(std::size_t global_rank) const
+auto GridCommunicator<Communicator>::inter_node_rank(std::size_t global_rank) const
     -> std::size_t {
     return global_rank / ranks_per_compute_node_;
 }
 
 template <typename Communicator>
-auto MemoryAwareGridCommmunicator<Communicator>::intra_node_rank(std::size_t global_rank) const
+auto GridCommunicator<Communicator>::intra_node_rank(std::size_t global_rank) const
     -> std::size_t {
     return global_rank % ranks_per_compute_node_;
 }
 
 template <typename Communicator>
-auto MemoryAwareGridCommmunicator<Communicator>::inter_node_rank_signed(std::size_t global_rank
+auto GridCommunicator<Communicator>::inter_node_rank_signed(std::size_t global_rank
 ) const -> int {
     return static_cast<int>(inter_node_rank(global_rank));
 }
 
 template <typename Communicator>
-auto MemoryAwareGridCommmunicator<Communicator>::intra_node_rank_signed(std::size_t global_rank
+auto GridCommunicator<Communicator>::intra_node_rank_signed(std::size_t global_rank
 ) const -> int {
     return static_cast<int>(intra_node_rank(global_rank));
 }
 
 template <typename Communicator>
-auto MemoryAwareGridCommmunicator<Communicator>::inter_node_rank() const -> std::size_t {
+auto GridCommunicator<Communicator>::inter_node_rank() const -> std::size_t {
     return inter_node_comm_.rank();
 }
 
 template <typename Communicator>
-auto MemoryAwareGridCommmunicator<Communicator>::intra_node_rank() const -> std::size_t {
+auto GridCommunicator<Communicator>::intra_node_rank() const -> std::size_t {
     return intra_node_comm_.rank();
 }
 
 template <typename Communicator>
-auto MemoryAwareGridCommmunicator<Communicator>::last_intra_node_comm_size() const -> std::size_t {
+auto GridCommunicator<Communicator>::last_intra_node_comm_size() const -> std::size_t {
     return global_comm_->size() % ranks_per_compute_node_;
 }
 
 template <typename Communicator>
-auto MemoryAwareGridCommmunicator<Communicator>::is_complete() const -> bool {
+auto GridCommunicator<Communicator>::is_complete() const -> bool {
     return global_comm_->size() % ranks_per_compute_node_ == 0;
 }
 
 template <typename Communicator>
-auto MemoryAwareGridCommmunicator<Communicator>::ranks_per_compute_node() const -> std::size_t {
+auto GridCommunicator<Communicator>::ranks_per_compute_node() const -> std::size_t {
     return ranks_per_compute_node_;
 }
 
 template <typename Communicator>
-auto MemoryAwareGridCommmunicator<Communicator>::in_last_intra_node_communicator(
+auto GridCommunicator<Communicator>::in_last_intra_node_communicator(
     std::size_t global_rank
 ) const -> bool {
     return inter_node_rank(global_rank) + 1 == num_inter_node_comm_;
@@ -149,7 +149,7 @@ auto MemoryAwareGridCommmunicator<Communicator>::in_last_intra_node_communicator
 
 template <typename Communicator>
 MemoryAwareGridRouting<Communicator>::MemoryAwareGridRouting(
-    MemoryAwareGridCommmunicator<Communicator> const& grid_comm
+    GridCommunicator<Communicator> const& grid_comm
 )
     : grid_comm_{&grid_comm} {}
 
@@ -170,7 +170,7 @@ auto MemoryAwareGridRouting<Communicator>::is_next_hop_direct(
 }
 
 // Explicit instantiations
-template class MemoryAwareGridCommmunicator<MultithreadComm>;
+template class GridCommunicator<MultithreadComm>;
 template class MemoryAwareGridRouting<MultithreadComm>;
 
 } // namespace kamsta::mpi

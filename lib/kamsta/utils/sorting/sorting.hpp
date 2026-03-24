@@ -9,7 +9,7 @@ namespace sorting {
 template <typename T, typename Communicator, typename Comp>
 default_init_vector<T>
 sort_dispatch(default_init_vector<T> &&elements,
-              mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm,
+              mpi::GridCommunicator<Communicator> const &grid_comm,
               Comp &&comp, std::size_t avg_elemes_threshold) {
 
   std::size_t const total_num_elems = grid_comm.global_comm().allreduce_single(

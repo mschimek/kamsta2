@@ -112,7 +112,7 @@ Result recursive_call(
     AlgoParameters const &algo_params, GraphParams const &graph_params,
     default_init_vector<WEdgeId> edges,
     default_init_vector<GlobalEdgeId> mst_edge_ids, ParentArray &parent_array,
-    mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm> const &grid_comm) {
+    mpi::GridCommunicator<mpi::MultithreadComm> const &grid_comm) {
   using namespace kamping;
   using namespace kamping::measurements;
   auto &recursion_tracker = get_recursion_tracker();
@@ -195,7 +195,7 @@ auto filter_boruvka_impl(AlgoParameters const &algo_params,
                          mpi::MultithreadComm const &comm) {
   using namespace kamping;
   using namespace kamping::measurements;
-  mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm> grid_comm(
+  mpi::GridCommunicator<mpi::MultithreadComm> grid_comm(
       comm, algo_params.max_ranks_per_compute_node);
 
   GraphParams const graph_params{get_num_local_vertices(augmented_edges),

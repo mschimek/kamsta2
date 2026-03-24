@@ -128,7 +128,7 @@ compute_splitters(std::vector<T> &local_samples, Communicator const &comm,
 template <typename T, typename Communicator>
 default_init_vector<T> intra_node_proxy_exchange(
     std::span<T const> elements, std::span<int> destinations,
-    mpi::MemoryAwareGridCommmunicator<Communicator> const &grid_comm) {
+    mpi::GridCommunicator<Communicator> const &grid_comm) {
   using namespace kamping;
   auto generate = [&](std::size_t index) { return elements[index]; };
   auto destination = [&,

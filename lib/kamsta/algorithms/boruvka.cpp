@@ -34,7 +34,7 @@ auto boruvka_impl(AlgoParameters const& algo_params, std::vector<WEdge>&& edges,
     auto gather_root_logger = spdlog::get("gather");
     using namespace kamping;
     using namespace kamping::measurements;
-    mpi::MemoryAwareGridCommmunicator<mpi::MultithreadComm> grid_comm(comm, algo_params.max_ranks_per_compute_node);
+    mpi::GridCommunicator<mpi::MultithreadComm> grid_comm(comm, algo_params.max_ranks_per_compute_node);
 
     comm.set_thread_size(algo_params.num_threads);
     timer().synchronize_and_start("local_converting");
@@ -89,7 +89,7 @@ auto boruvka_impl(AlgoParameters const& algo_params, std::vector<WEdge>&& edges,
 }
 } // namespace
 
-BoruvkaResult boruvka_debug(AlgoParameters const& algo_params, std::vector<WEdge>&& edges) {
+auto boruvka_debug(AlgoParameters const& algo_params, std::vector<WEdge>&& edges) -> BoruvkaResult {
     mpi::MultithreadComm comm;
     return boruvka_impl(algo_params, std::move(edges), comm);
 }
