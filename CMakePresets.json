@@ -2,9 +2,9 @@
     "version": 9,
     "configurePresets": [
         {
-            "name": "default",
-            "displayName": "Default Development",
-            "binaryDir": "build-$env{SLURMD_NODENAME}/default",
+            "name": "base",
+            "hidden": true,
+            "binaryDir": "build-$env{SLURMD_NODENAME}/${presetName}",
             "environment": {
                 "COMMON_WARNINGS": "-Wall;-Wextra;-Wpedantic;-Wconversion;-Wsign-conversion;-Wshadow;-Wnon-virtual-dtor",
                 "DEV_ERROR_WARNINGS": "-Wduplicated-branches;-Wduplicated-cond;-Wlogical-op;-Wold-style-cast;-Wuseless-cast;-Wcast-align;-Wnull-dereference;-Wunreachable-code;-Wundef;-Wformat=2",
@@ -16,10 +16,8 @@
                 "CMAKE_EXPORT_COMPILE_COMMANDS": true,
                 "PARLAY_OPENMP": "ON",
                 "PARLAY_OPENMP_NO_TASKLOOP": "ON",
-		"IPS4O_USE_OPENMP": true,
-		"IPS4O_USE_MCX16": true,
-		"SPDLOG_ACTIVE_LEVEL": "SPDLOG_LEVEL_DEBUG",
-                "CMAKE_BUILD_TYPE": "Debug",
+                "IPS4O_USE_OPENMP": true,
+                "IPS4O_USE_MCX16": true,
                 "CMAKE_CXX_STANDARD": "23"
             },
             "warnings": {
@@ -28,23 +26,31 @@
                 "uninitialized": true
             }
         }, {
+            "name": "dev",
+            "displayName": "Dev Build",
+            "inherits": "base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_CXX_FLAGS": "-g -Og -march=native -DKASSERT_ASSERTION_LEVEL=30",
+                "SPDLOG_ACTIVE_LEVEL": "SPDLOG_LEVEL_DEBUG",
+                "KAMSTA_WARNINGS": "$env{WARNINGS}"
+            }
+        }, {
             "name": "experiments",
             "displayName": "Release Build",
-            "binaryDir": "build-$env{SLURMD_NODENAME}/experiments",
-            "inherits": "default",
+            "inherits": "base",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
-		"SPDLOG_ACTIVE_LEVEL": "SPDLOG_LEVEL_CRITICAL",
-                "CMAKE_CXX_FLAGS_RELEASE": "-DNDEBUG -O3 -march=native -DKASSERT_ASSERTION_LEVEL=0  -Wno-alloc-size-larger-than",
+                "SPDLOG_ACTIVE_LEVEL": "SPDLOG_LEVEL_CRITICAL",
+                "CMAKE_CXX_FLAGS_RELEASE": "-DNDEBUG -O3 -march=native -DKASSERT_ASSERTION_LEVEL=0 -Wno-alloc-size-larger-than",
                 "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON",
-		"KAMSTA_WARNINGS": "$env{WARNINGS}",
-		"KAMSTA_BUILD_BENCHMARKS": "ON"
+                "KAMSTA_WARNINGS": "$env{WARNINGS}",
+                "KAMSTA_BUILD_BENCHMARKS": "ON"
             }
         }, {
             "name": "release-with-kassert",
             "displayName": "Release Build with KAssertions",
-            "binaryDir": "build-$env{SLURMD_NODENAME}/release-with-kassert",
-            "inherits": "default",
+            "inherits": "base",
             "cacheVariables": {
                 "KAMPING_ASSERTION_LEVEL": "heavy",
                 "CMAKE_BUILD_TYPE": "Release",
@@ -54,20 +60,9 @@
                 "KAMSTA_WARNINGS": "$env{WARNINGS}"
             }
         }, {
-            "name": "debug",
-            "displayName": "Debug Build",
-            "binaryDir": "build-$env{SLURMD_NODENAME}/debug",
-            "inherits": "default",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug",
-                "CMAKE_CXX_FLAGS": "-g -Og -march=native -DKASSERT_ASSERTION_LEVEL=30",
-		"KAMSTA_WARNINGS": "$env{WARNINGS}"
-            }
-        }, {
             "name": "asan",
             "displayName": "Address Sanitizer",
-            "binaryDir": "build-$env{SLURMD_NODENAME}/asan",
-            "inherits": "default",
+            "inherits": "base",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
                 "CMAKE_CXX_FLAGS": "-fsanitize=address,pointer-compare,pointer-subtract -fsanitize-address-use-after-scope -fstack-protector-strong -DKASSERT_ASSERTION_LEVEL=30"
@@ -76,47 +71,51 @@
     ],
     "buildPresets": [
         {
-            "name": "default",
-            "displayName": "Default Development",
-            "configurePreset": "default",
-	    "targets": "kamsta_benchmark"
+            "name": "base",
+            "hidden": true,
+            "targets": "kamsta_benchmark"
+        }, {
+            "name": "dev",
+            "displayName": "Dev Build",
+            "configurePreset": "dev",
+            "inherits": "base"
         }, {
             "name": "experiments",
             "displayName": "Release Build",
             "configurePreset": "experiments",
-            "inherits": "default"
+            "inherits": "base"
         }, {
-            "name": "debug",
-            "displayName": "Debug Build",
-            "configurePreset": "debug",
-            "inherits": "default"
+            "name": "release-with-kassert",
+            "displayName": "Release Build with KAssertions",
+            "configurePreset": "release-with-kassert",
+            "inherits": "base"
         }, {
             "name": "asan",
             "displayName": "Address Sanitizer",
             "configurePreset": "asan",
-            "inherits": "default"
+            "inherits": "base"
         }
     ],
     "testPresets": [
         {
-            "name": "default",
-            "displayName": "Default Development",
-            "configurePreset": "default"
+            "name": "base",
+            "hidden": true
+        }, {
+            "name": "dev",
+            "displayName": "Dev Build",
+            "configurePreset": "dev"
         }, {
             "name": "experiments",
             "displayName": "Release Build",
-            "configurePreset": "experiments",
-            "inherits": "default"
+            "configurePreset": "experiments"
         }, {
-            "name": "debug",
-            "displayName": "Debug Build",
-            "configurePreset": "debug",
-            "inherits": "default"
+            "name": "release-with-kassert",
+            "displayName": "Release Build with KAssertions",
+            "configurePreset": "release-with-kassert"
         }, {
             "name": "asan",
             "displayName": "Address Sanitizer",
             "configurePreset": "asan",
-            "inherits": "default",
             "environment": {
                 "ASAN_OPTIONS": "detect_invalid_pointer_pairs=2:detect_leaks=1:detect_stack_use_after_return=1:strict_string_checks=1:strict_init_order=1:check_initialization_order=1"
             }
