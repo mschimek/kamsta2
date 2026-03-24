@@ -4,7 +4,7 @@
         {
             "name": "default",
             "displayName": "Default Development",
-            "binaryDir": "build",
+            "binaryDir": "build-$env{SLURMD_NODENAME}/default",
             "environment": {
                 "COMMON_WARNINGS": "-Wall;-Wextra;-Wpedantic;-Wconversion;-Wsign-conversion;-Wshadow;-Wnon-virtual-dtor",
                 "DEV_ERROR_WARNINGS": "-Wduplicated-branches;-Wduplicated-cond;-Wlogical-op;-Wold-style-cast;-Wuseless-cast;-Wcast-align;-Wnull-dereference;-Wunreachable-code;-Wundef;-Wformat=2",
@@ -30,7 +30,7 @@
         }, {
             "name": "experiments",
             "displayName": "Release Build",
-            "binaryDir": "build-release",
+            "binaryDir": "build-$env{SLURMD_NODENAME}/experiments",
             "inherits": "default",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
@@ -43,7 +43,7 @@
         }, {
             "name": "release-with-kassert",
             "displayName": "Release Build with KAssertions",
-            "binaryDir": "build-release-with-kassert",
+            "binaryDir": "build-$env{SLURMD_NODENAME}/release-with-kassert",
             "inherits": "default",
             "cacheVariables": {
                 "KAMPING_ASSERTION_LEVEL": "heavy",
@@ -56,7 +56,7 @@
         }, {
             "name": "debug",
             "displayName": "Debug Build",
-            "binaryDir": "build-debug",
+            "binaryDir": "build-$env{SLURMD_NODENAME}/debug",
             "inherits": "default",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug",
@@ -66,7 +66,7 @@
         }, {
             "name": "asan",
             "displayName": "Address Sanitizer",
-            "binaryDir": "build-asan",
+            "binaryDir": "build-$env{SLURMD_NODENAME}/asan",
             "inherits": "default",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
