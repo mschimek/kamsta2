@@ -10,6 +10,7 @@ target_sources(
           kamsta/algorithms/local_preprocessing/local_vertex_contraction.cpp
           kamsta/algorithms/filter_substeps/edge_partitioning.cpp
           kamsta/algorithms/filter_substeps/rename_edges.cpp
+          kamsta/utils/mpi/grid_communicators.cpp
   PUBLIC FILE_SET HEADERS BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR} FILES)
 
 target_link_libraries(

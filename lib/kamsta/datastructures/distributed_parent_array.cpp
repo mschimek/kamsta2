@@ -3,6 +3,7 @@
 #include "kamsta/datastructures/distributed_array.hpp"
 #include "kamsta/datastructures/distributed_parent_array.hpp"
 #include "kamsta/utils/parallelism.hpp"
+#include "kamsta/utils/utils.hpp"
 
 #include <kamping/collectives/allreduce.hpp>
 #include <kassert/kassert.hpp>
