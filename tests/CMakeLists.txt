@@ -30,3 +30,10 @@ kamping_register_mpi_test(
     CORES 1 4
 )
 
+kamping_register_mpi_test(
+    test_grid_communicators
+    FILES test_grid_communicators.cpp
+    CORES 1 2 4 5
+)
+target_link_libraries(test_grid_communicators PRIVATE ${CMAKE_PROJECT_NAME}_mst_algorithms)
+
