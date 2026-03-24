@@ -14,7 +14,7 @@ protected:
 
 TEST_F(GridCommunicatorTest, explicit_size_full_node) {
     // every rank is its own "node"
-    kamsta::mpi::MemoryAwareGridCommmunicator<Comm> grid(comm, comm.size());
+    kamsta::mpi::GridCommunicator<Comm> grid(comm, comm.size());
 
     EXPECT_EQ(grid.ranks_per_compute_node(), comm.size());
     EXPECT_EQ(grid.intra_node_comm().size(), comm.size());
@@ -25,7 +25,7 @@ TEST_F(GridCommunicatorTest, explicit_size_full_node) {
 }
 
 TEST_F(GridCommunicatorTest, explicit_size_one) {
-    kamsta::mpi::MemoryAwareGridCommmunicator<Comm> grid(comm, 1);
+    kamsta::mpi::GridCommunicator<Comm> grid(comm, 1);
 
     EXPECT_EQ(grid.ranks_per_compute_node(), 1U);
     EXPECT_EQ(grid.intra_node_comm().size(), 1U);
@@ -36,8 +36,8 @@ TEST_F(GridCommunicatorTest, explicit_size_one) {
 }
 
 TEST_F(GridCommunicatorTest, rank_conversion_round_trip) {
-    auto const                                      rpn = std::max(std::size_t{1}, comm.size() / 2);
-    kamsta::mpi::MemoryAwareGridCommmunicator<Comm> grid(comm, rpn);
+    auto const                          rpn = std::max(std::size_t{1}, comm.size() / 2);
+    kamsta::mpi::GridCommunicator<Comm> grid(comm, rpn);
 
     for (std::size_t rank = 0; rank < comm.size(); ++rank) {
         auto const intra = grid.intra_node_rank(rank);
@@ -48,8 +48,8 @@ TEST_F(GridCommunicatorTest, rank_conversion_round_trip) {
 }
 
 TEST_F(GridCommunicatorTest, signed_rank_accessors) {
-    auto const                                      rpn = std::max(std::size_t{1}, comm.size() / 2);
-    kamsta::mpi::MemoryAwareGridCommmunicator<Comm> grid(comm, rpn);
+    auto const                          rpn = std::max(std::size_t{1}, comm.size() / 2);
+    kamsta::mpi::GridCommunicator<Comm> grid(comm, rpn);
 
     for (std::size_t rank = 0; rank < comm.size(); ++rank) {
         EXPECT_EQ(grid.inter_node_rank_signed(rank), static_cast<int>(grid.inter_node_rank(rank)));
@@ -61,8 +61,8 @@ TEST_F(GridCommunicatorTest, communicator_sizes_consistent) {
     if (comm.size() < 2) {
         GTEST_SKIP() << "Need at least 2 ranks";
     }
-    std::size_t const                               rpn = 2;
-    kamsta::mpi::MemoryAwareGridCommmunicator<Comm> grid(comm, rpn);
+    std::size_t const                   rpn = 2;
+    kamsta::mpi::GridCommunicator<Comm> grid(comm, rpn);
 
     // intra-node comm size depends on whether this is the last (possibly incomplete) group
     bool const in_last_group = grid.in_last_intra_node_communicator(comm.rank());
@@ -84,19 +84,19 @@ TEST_F(GridCommunicatorTest, communicator_sizes_consistent) {
 TEST_F(GridCommunicatorTest, is_complete) {
     // rpn=1 always complete
     {
-        kamsta::mpi::MemoryAwareGridCommmunicator<Comm> grid(comm, 1);
+        kamsta::mpi::GridCommunicator<Comm> grid(comm, 1);
         EXPECT_TRUE(grid.is_complete());
     }
     // rpn=comm.size() always complete
     {
-        kamsta::mpi::MemoryAwareGridCommmunicator<Comm> grid(comm, comm.size());
+        kamsta::mpi::GridCommunicator<Comm> grid(comm, comm.size());
         EXPECT_TRUE(grid.is_complete());
     }
 }
 
 TEST_F(GridCommunicatorTest, in_last_intra_node_communicator) {
-    std::size_t const                               rpn = std::max(std::size_t{1}, comm.size() / 2);
-    kamsta::mpi::MemoryAwareGridCommmunicator<Comm> grid(comm, rpn);
+    std::size_t const                   rpn = std::max(std::size_t{1}, comm.size() / 2);
+    kamsta::mpi::GridCommunicator<Comm> grid(comm, rpn);
 
     std::size_t const num_inter = (comm.size() + rpn - 1) / rpn;
     for (std::size_t rank = 0; rank < comm.size(); ++rank) {
@@ -110,15 +110,15 @@ TEST_F(GridCommunicatorTest, last_intra_node_comm_size) {
         GTEST_SKIP() << "Need at least 3 ranks for incomplete last group";
     }
     // pick rpn that doesn't divide comm.size() evenly
-    std::size_t                                     rpn = 2;
-    kamsta::mpi::MemoryAwareGridCommmunicator<Comm> grid(comm, rpn);
+    std::size_t                         rpn = 2;
+    kamsta::mpi::GridCommunicator<Comm> grid(comm, rpn);
 
     auto expected = comm.size() % rpn;
     EXPECT_EQ(grid.last_intra_node_comm_size(), expected);
 }
 
 TEST_F(GridCommunicatorTest, auto_detect_constructor) {
-    kamsta::mpi::MemoryAwareGridCommmunicator<Comm> grid(comm);
+    kamsta::mpi::GridCommunicator<Comm> grid(comm);
 
     // all ranks running locally should be on the same node
     EXPECT_GE(grid.ranks_per_compute_node(), 1U);
