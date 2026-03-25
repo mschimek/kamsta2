@@ -159,6 +159,10 @@ partition(std::span<T const> elements, Communicator const &comm,
   auto num_elems_in_group = comm.allreduce_single(
       kamping::send_buf(elements.size()), kamping::op(std::plus<>{}));
 
+  if (num_elems_in_group == 0) {
+    return default_init_vector<int>(elements.size(), 0);
+  }
+
   std::size_t total_sample_size =
       64 * comm.size() *
       static_cast<size_t>(std::log2(num_elems_in_group) + 1.0);
