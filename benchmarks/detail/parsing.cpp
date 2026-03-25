@@ -128,7 +128,19 @@ Parameters parse(std::span<char *> args) {
   app.add_option("--distributed-boruvka-vertex-threshold",
                  params.algo_params.distributed_boruvka_vertex_threshold,
                  "Threshold when to switch from distributed 'sparse' boruvka "
-                 "algorithm to a base case");
+                 "algorithm to a base case")
+      ->transform([](std::string const &value) -> std::string {
+        auto threshold = std::stoull(value);
+        auto min_threshold = 2 * kamping::world_size();
+        if (threshold < min_threshold) {
+          std::cerr << "Warning: --distributed-boruvka-vertex-threshold ("
+                    << threshold << ") is less than 2 * comm.size() ("
+                    << min_threshold << "). Setting it to " << min_threshold
+                    << "." << std::endl;
+          return std::to_string(min_threshold);
+        }
+        return value;
+      });
 
   // parse arguments
   try {

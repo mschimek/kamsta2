@@ -1,8 +1,8 @@
 #pragma once
 
 #include <ips4o/ips4o.hpp>
-#include <kamping/collectives/allreduce.hpp>
 #include <kamping/collectives/allgather.hpp>
+#include <kamping/collectives/allreduce.hpp>
 #include <kamping/collectives/exscan.hpp>
 
 #include "kamsta/algorithms/boruvka_substeps/component_root_computation.hpp"
@@ -71,11 +71,13 @@ public:
         });
         global_distribution_.erase(it, global_distribution_.end());
 
-        KASSERT(std::is_sorted(
-            global_distribution_.begin(),
-            global_distribution_.end(),
-            [](auto const& lhs, auto const& rhs) { return lhs.global_id < rhs.global_id; }
-        ));
+        KASSERT(
+            std::is_sorted(
+                global_distribution_.begin(),
+                global_distribution_.end(),
+                [](auto const& lhs, auto const& rhs) { return lhs.global_id < rhs.global_id; }
+            )
+        );
     }
 
     PEID get_rank(GlobalEdgeId id) {
