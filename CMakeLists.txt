@@ -52,6 +52,11 @@ FetchContent_Declare(
 
 FetchContent_MakeAvailable(kaval kamping kassert fmt spdlog bakward-mpi)
 
+if(TARGET backward_interface)
+  target_link_libraries(backward_interface INTERFACE MPI::MPI_CXX)
+endif()
+
+
 FetchContent_Declare(
   parlaylib
   GIT_REPOSITORY https://github.com/mschimek/parlaylib.git
