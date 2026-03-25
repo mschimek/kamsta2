@@ -47,7 +47,7 @@ FetchContent_Declare(
 FetchContent_Declare(
   bakward-mpi
   GIT_REPOSITORY https://github.com/kamping-site/bakward-mpi.git
-  GIT_TAG d53ecf1
+  GIT_TAG d53ecf123137f9f
   SYSTEM)
 
 FetchContent_MakeAvailable(kaval kamping kassert fmt spdlog bakward-mpi)
