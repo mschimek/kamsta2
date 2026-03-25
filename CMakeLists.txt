@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.26)
 project(kamsta LANGUAGES CXX)
 
 option(KAMSTA_BUILD_BENCHMARKS "Build benchmarks" ${PROJECT_IS_TOP_LEVEL})
-option(KASCADE_BUILD_TESTS "Build tests" OFF)
+option(KAMSTA_BUILD_TESTS "Build tests" ON)
 
 include(FetchContent)
 
@@ -18,14 +18,18 @@ FetchContent_Declare(
   GIT_REPOSITORY https://github.com/fmtlib/fmt
   GIT_TAG 11.0.2
   GIT_SHALLOW ON
-  SYSTEM FIND_PACKAGE_ARGS 11.0)
+  SYSTEM
+  EXCLUDE_FROM_ALL
+  FIND_PACKAGE_ARGS 11.0
+  )
+
 set(SPDLOG_FMT_EXTERNAL ON)
 FetchContent_Declare(
   spdlog
   GIT_REPOSITORY https://github.com/gabime/spdlog
   GIT_TAG v1.16.0
   GIT_SHALLOW ON
-  SYSTEM)
+  SYSTEM EXCLUDE_FROM_ALL)
 FetchContent_Declare(
   kaval
   GIT_REPOSITORY https://github.com/niklas-uhl/kaval.git
@@ -36,32 +40,27 @@ FetchContent_Declare(
   kamping
   GIT_REPOSITORY https://github.com/kamping-site/kamping.git
   GIT_TAG 97387a6
-  SYSTEM)
+  SYSTEM EXCLUDE_FROM_ALL)
 
 FetchContent_Declare(
   kassert
   GIT_REPOSITORY https://github.com/kamping-site/kassert.git
   GIT_TAG a01c484
-  SYSTEM)
+  SYSTEM EXCLUDE_FROM_ALL)
 
 FetchContent_Declare(
   bakward-mpi
   GIT_REPOSITORY https://github.com/kamping-site/bakward-mpi.git
   GIT_TAG c891653
-  SYSTEM)
+  SYSTEM EXCLUDE_FROM_ALL)
 
 FetchContent_MakeAvailable(kaval kamping kassert fmt spdlog bakward-mpi)
-
-#if(TARGET backward_interface)
-#  target_link_libraries(backward_interface INTERFACE MPI::MPI_CXX)
-#endif()
-
 
 FetchContent_Declare(
   parlaylib
   GIT_REPOSITORY https://github.com/mschimek/parlaylib.git
   GIT_TAG fa366f4
-  SYSTEM)
+  SYSTEM EXCLUDE_FROM_ALL)
 
 set(KAGEN_USE_SPARSEHASH OFF)
 set(KAGEN_ENABLE_BRAIN_GRAPH OFF)
@@ -69,7 +68,7 @@ FetchContent_Declare(
   kagen
   GIT_REPOSITORY https://github.com/KarlsruheGraphGeneration/KaGen.git
   GIT_TAG 6827225
-  SYSTEM)
+  SYSTEM EXCLUDE_FROM_ALL)
 
 FetchContent_MakeAvailable(kagen parlaylib)
 
@@ -80,7 +79,7 @@ FetchContent_Declare(
   tlx
   GIT_REPOSITORY https://github.com/tlx/tlx.git
   GIT_TAG cf83363
-  SYSTEM)
+  SYSTEM EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(tlx)
 set(CMAKE_CXX_FLAGS ${_ORIGINAL_CXX_FLAGS})
 
@@ -92,7 +91,7 @@ FetchContent_Declare(
   ips4o
   GIT_REPOSITORY https://github.com/mschimek/ips4o.git
   GIT_TAG eb30352
-  SYSTEM)
+  SYSTEM EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(ips4o)
 message(STATUS "CMAKE_CXX_FLAGS before kadis: ${CMAKE_CXX_FLAGS}")
 message(
@@ -102,7 +101,7 @@ FetchContent_Declare(
   kadis
   GIT_REPOSITORY https://github.com/mschimek/KaDiS.git
   GIT_TAG 868a0e7
-  SYSTEM)
+  SYSTEM EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(kadis)
 
 message(STATUS "CMAKE_CXX_FLAGS after configuring deps:  ${CMAKE_CXX_FLAGS}")
@@ -170,7 +169,9 @@ if(KAMSTA_BUILD_BENCHMARKS)
   add_subdirectory(benchmarks)
 endif()
 
-enable_testing()
-include(CTest)
-add_subdirectory(extern)
-add_subdirectory(tests)
+if(KAMSTA_BUILD_TESTS)
+  enable_testing()
+  include(CTest)
+  add_subdirectory(extern)
+  add_subdirectory(tests)
+endif()

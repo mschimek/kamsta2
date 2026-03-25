@@ -3,37 +3,49 @@ include(KaTestrophe)
 include(KampingTestHelper)
 include(GoogleTest)
 
-set(KAMPING_TEST_TIMEOUT
+set(KAMSTA_TEST_TIMEOUT
     "20"
     CACHE STRING "Test timeout in seconds"
 )
-message(STATUS "Test timeout set to ${KAMPING_TEST_TIMEOUT} seconds.")
+message(STATUS "Test timeout set to ${KAMSTA_TEST_TIMEOUT} seconds.")
 
 include(ProcessorCount)
 ProcessorCount(N)
 if (NOT N EQUAL 0)
     add_custom_target(
-        check COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure --timeout ${KAMPING_TEST_TIMEOUT} -j ${N}
+        check COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure --timeout ${KAMSTA_TEST_TIMEOUT} -j ${N}
     )
 endif ()
 
 option(KAMPING_TEST_ENABLE_SANITIZERS "Enable undefined behavior sanitizer and address sanitizer." OFF)
 
-# Registering tests without MPI:
-#kamping_register_test(test_checking_casts FILES checking_casts_test.cpp)
-
 # Registering tests with MPI:
+function (kamsta_add_mpi_test KAMSTA_TARGET_NAME)
+    cmake_parse_arguments("KAMSTA" "" "OMP_NUM_THREADS" "FILES;CORES" ${ARGN})
+    if (NOT DEFINED KAMSTA_OMP_NUM_THREADS)
+        set(KAMSTA_OMP_NUM_THREADS 1)
+    endif ()
+    katestrophe_add_test_executable(${KAMSTA_TARGET_NAME} FILES ${KAMSTA_FILES})
+    target_link_libraries(${KAMSTA_TARGET_NAME} PRIVATE
+        mpi-gtest-main
+        ${CMAKE_PROJECT_NAME}_mst_algorithms
+        KaGen::KaGen)
+    katestrophe_add_mpi_test(${KAMSTA_TARGET_NAME} CORES ${KAMSTA_CORES})
+    foreach (p ${KAMSTA_CORES})
+        set_property(TEST "${KAMSTA_TARGET_NAME}.${p}cores" APPEND PROPERTY
+            ENVIRONMENT "OMP_NUM_THREADS=${KAMSTA_OMP_NUM_THREADS}")
+    endforeach ()
+endfunction ()
 
-kamping_register_mpi_test(
-    test_mpi_utils
-    FILES test_mpi_utils.cpp
-    CORES 1 4
-)
-
-kamping_register_mpi_test(
+kamsta_add_mpi_test(
     test_grid_communicators
     FILES test_grid_communicators.cpp
     CORES 1 2 4 5
 )
-target_link_libraries(test_grid_communicators PRIVATE ${CMAKE_PROJECT_NAME}_mst_algorithms)
+
+kamsta_add_mpi_test(
+    test_boruvka_integration
+    FILES test_boruvka_integration.cpp
+    CORES 1 2 4 8
+)
 

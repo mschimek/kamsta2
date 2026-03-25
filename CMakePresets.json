@@ -72,8 +72,7 @@
     "buildPresets": [
         {
             "name": "base",
-            "hidden": true,
-            "targets": "kamsta_benchmark"
+            "hidden": true
         }, {
             "name": "dev",
             "displayName": "Dev Build",
