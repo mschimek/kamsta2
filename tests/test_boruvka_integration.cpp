@@ -97,7 +97,7 @@ TEST_P(BoruvkaGraphTest, low_boruvka_threshold) {
     auto params = make_params(
         kamsta::LocalReductionLevel::local_contraction,
         kamsta::VertexCompactificationLevel::do_not_compact_in_first_round,
-        std::max(static_cast<std::size_t>(1), kamping::world_size() + 1)
+        std::max(static_cast<std::size_t>(1), 2*kamping::world_size())
     );
     run_and_compare(params);
 }
