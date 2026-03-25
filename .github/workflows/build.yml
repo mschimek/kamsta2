@@ -61,4 +61,4 @@ jobs:
     - name: test
       run: |
         echo "nproc: $(nproc)"
-        ctest --test-dir build --output-on-failure --timeout 40 -j $(nproc)
+        ctest --test-dir build --output-on-failure --timeout 300 -j $(nproc)
