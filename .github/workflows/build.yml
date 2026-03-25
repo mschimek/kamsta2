@@ -56,7 +56,8 @@ jobs:
           -DSPDLOG_ACTIVE_LEVEL=SPDLOG_LEVEL_DEBUG
 
     - name: build
-      run: cmake --build build/ --parallel $(nproc)
+      run: cmake --build build/ --parallel
 
     - name: test
+      echo "nproc: " $(nproc)
       run: ctest --test-dir build --output-on-failure --timeout 40 -j $(nproc)
