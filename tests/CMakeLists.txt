@@ -30,6 +30,7 @@ function (kamsta_add_mpi_test KAMSTA_TARGET_NAME)
         mpi-gtest-main
         ${CMAKE_PROJECT_NAME}_mst_algorithms
         KaGen::KaGen)
+    target_compile_features(${KAMSTA_TARGET_NAME} PRIVATE cxx_std_23)
     katestrophe_add_mpi_test(${KAMSTA_TARGET_NAME} CORES ${KAMSTA_CORES})
     foreach (p ${KAMSTA_CORES})
         set_property(TEST "${KAMSTA_TARGET_NAME}.${p}cores" APPEND PROPERTY
