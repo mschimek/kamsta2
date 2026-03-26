@@ -42,7 +42,7 @@ auto boruvka_impl(AlgoParameters const& algo_params, std::vector<WEdge>&& edges,
     parallel_for(0u, edges.size(), [&](std::size_t i) { d_edges[i] = std::move(edges[i]); });
     edges.clear();
     dump(std::move(edges));
-    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "memory after copy: {}", get_max_memory_mb());
+    log_memory(algo_params.memory_log_level, "memory after copy: {}", get_max_memory_mb());
     timer().stop_and_append();
 
     timer().synchronize_and_start("local_graph_reduction");
@@ -54,10 +54,11 @@ auto boruvka_impl(AlgoParameters const& algo_params, std::vector<WEdge>&& edges,
         std::move(reduced_edges),
         grid_comm,
         SrcDstIdOrder<WEdge>{},
-        algo_params.twolevel_sorting_threshold
+        algo_params.twolevel_sorting_threshold,
+        algo_params.memory_log_level
     );
     timer().stop_and_append();
-    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "memory after reduction: {}", get_max_memory_mb());
+    log_memory(algo_params.memory_log_level, "memory after reduction: {}", get_max_memory_mb());
     BoruvkaResult result_object;
     switch (algo_params.compression_level) {
         case CompressionLevel::do_not_compress: {
@@ -65,7 +66,7 @@ auto boruvka_impl(AlgoParameters const& algo_params, std::vector<WEdge>&& edges,
             counter().add("edges_after_discard", static_cast<std::int64_t>(reduced_edges.size()));
             UncompressedGraph<WEdge, WEdgeId> input_data(reduced_edges);
             dump(std::move(reduced_edges));
-            SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "memory after graph init: {}", get_max_memory_mb());
+            log_memory(algo_params.memory_log_level, "memory after graph init: {}", get_max_memory_mb());
             timer().stop_and_append();
             timer().synchronize_and_start("boruvka_core");
             default_init_vector<GlobalEdgeId> mst_edge_ids;
@@ -94,7 +95,7 @@ auto boruvka_debug(AlgoParameters const& algo_params, std::vector<WEdge>&& edges
     return boruvka_impl(algo_params, std::move(edges), comm);
 }
 auto boruvka(AlgoParameters const& algo_params, std::vector<WEdge>&& edges) -> std::vector<WEdge> {
-    spdlog::get("gather")->critical("memory: {}", get_max_memory_mb());
+    log_memory(algo_params.memory_log_level, "memory: {}", get_max_memory_mb());
     mpi::MultithreadComm comm;
     return boruvka_impl(algo_params, std::move(edges), comm).mst_edges;
 }

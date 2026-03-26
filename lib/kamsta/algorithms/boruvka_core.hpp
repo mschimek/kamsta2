@@ -47,7 +47,7 @@ auto boruvka_step(
     using namespace kamping::params;
     using namespace kamping::measurements;
 
-    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "memory at step start: {}", get_max_memory_mb());
+    log_memory(algo_params.memory_log_level, "memory at step start: {}", get_max_memory_mb());
     auto gather_root_logger = spdlog::get("gather");
     SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("after graph init: {}"), graph.edges());
 
@@ -124,7 +124,7 @@ auto boruvka_step(
             EdgeProcessor edge_processor{graph};
             edge_processor.rename_edges(vertex_representatives, remote_vertex_representatives);
 
-            SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "memory before remove self loops: {}", get_max_memory_mb());
+            log_memory(algo_params.memory_log_level, "memory before remove self loops: {}", get_max_memory_mb());
             timer().stop_and_append();
 
             timer().synchronize_and_start("remove_self_loops");
@@ -137,22 +137,17 @@ auto boruvka_step(
     }
 
     timer().synchronize_and_start("global_sort_edges");
-    SPDLOG_LOGGER_DEBUG(
-        spdlog::get("gather"),
-        "memory before global sorting: {} edges size {} edge capactiy {}",
-        get_max_memory_mb(),
-        graph.edges().size(),
-        graph.edges().capacity()
-    );
+    log_memory(algo_params.memory_log_level, "memory before global sorting: {}", get_max_memory_mb());
     SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("before sort: {}"), graph.edges());
     auto recv_edges = sorting::sort_dispatch(
         std::move(graph.edges()),
         grid_comm,
         SrcDstWeightIdOrder<WEdgeId>{},
-        algo_params.twolevel_sorting_threshold
+        algo_params.twolevel_sorting_threshold,
+        algo_params.memory_log_level
     );
 
-    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "memory after global sorting: {}", get_max_memory_mb());
+    log_memory(algo_params.memory_log_level, "memory after global sorting: {}", get_max_memory_mb());
     SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("after sort: {}"), recv_edges);
     KASSERT(is_sorted(std::span<WEdgeId const>{recv_edges}, grid_comm.global_comm(), SrcDstWeightIdOrder<WEdgeId>{}));
     stats.num_edges_after_redistribution.push_back(recv_edges.size());
@@ -231,12 +226,12 @@ inline auto construct_graph_and_run_step(
 }
 
 inline auto boruvka_core(
-    AlgoParameters const&                                          algo_params,
-    default_init_vector<WEdgeId>                                   augmented_edges,
-    default_init_vector<GlobalEdgeId>                              mst_edge_ids,
-    ParentArray*                                                   parent_array,
+    AlgoParameters const&                              algo_params,
+    default_init_vector<WEdgeId>                       augmented_edges,
+    default_init_vector<GlobalEdgeId>                  mst_edge_ids,
+    ParentArray*                                       parent_array,
     mpi::GridCommunicator<mpi::MultithreadComm> const& grid_comm,
-    std::string                                                    recursion_level = ""
+    std::string                                        recursion_level = ""
 ) -> default_init_vector<GlobalEdgeId> {
     using namespace kamping;
     using namespace kamping::measurements;
@@ -286,11 +281,11 @@ inline auto boruvka_core(
 
 } // namespace internal
 inline auto boruvka_core(
-    AlgoParameters const&                                          algo_params,
-    default_init_vector<WEdgeId>                                   augmented_edges,
-    default_init_vector<GlobalEdgeId>                              mst_edge_ids,
+    AlgoParameters const&                              algo_params,
+    default_init_vector<WEdgeId>                       augmented_edges,
+    default_init_vector<GlobalEdgeId>                  mst_edge_ids,
     mpi::GridCommunicator<mpi::MultithreadComm> const& grid_comm,
-    std::string                                                    recursion_level = ""
+    std::string                                        recursion_level = ""
 ) -> default_init_vector<GlobalEdgeId> {
     return internal::boruvka_core(
         algo_params,
@@ -303,12 +298,12 @@ inline auto boruvka_core(
 }
 
 inline auto boruvka_core(
-    AlgoParameters const&                                          algo_params,
-    default_init_vector<WEdgeId>                                   augmented_edges,
-    default_init_vector<GlobalEdgeId>                              mst_edge_ids,
-    ParentArray&                                                   parent_array,
+    AlgoParameters const&                              algo_params,
+    default_init_vector<WEdgeId>                       augmented_edges,
+    default_init_vector<GlobalEdgeId>                  mst_edge_ids,
+    ParentArray&                                       parent_array,
     mpi::GridCommunicator<mpi::MultithreadComm> const& grid_comm,
-    std::string                                                    recursion_level = ""
+    std::string                                        recursion_level = ""
 ) -> default_init_vector<GlobalEdgeId> {
     return internal::boruvka_core(
         algo_params,

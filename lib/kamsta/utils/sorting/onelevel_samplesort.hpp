@@ -49,24 +49,24 @@ default_init_vector<T> exchange(default_init_vector<T> &&elements,
 template <typename Container, typename Communicator, typename Comp>
 auto sort_impl(Container &&elements,
                mpi::GridCommunicator<Communicator> const &grid_comm,
-               Comp &&comp) {
+               Comp &&comp,
+               MemoryConsumptionLogLevel memory_log_level) {
 
   using T = typename std::remove_cvref_t<Container>::value_type;
   std::span<T const> elements_view(elements.data(), elements.size());
   kamping::measurements::timer().synchronize_and_start("partition");
   auto partitions =
       sorting::partition(elements_view, grid_comm.global_comm(), 1u, comp);
-  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
-                      "memory after partition level 1: {}",
-                      get_max_memory_mb());
+  log_memory(memory_log_level, "memory after partition level 1: {}",
+             get_max_memory_mb());
   kamping::measurements::timer().stop_and_append();
   kamping::measurements::timer().synchronize_and_start("exchange");
   auto recv_elements =
       exchange(std::forward<Container>(elements), std::move(partitions),
                grid_comm.global_comm(), grid_comm.global_comm().thread_size());
 
-  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "memory after exchange: {}",
-                      get_max_memory_mb());
+  log_memory(memory_log_level, "memory after exchange: {}",
+             get_max_memory_mb());
   kamping::measurements::timer().stop_and_append();
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
                       "exchange level two num recv elems {}",
@@ -83,16 +83,20 @@ template <typename T, typename Communicator, typename Comp>
 default_init_vector<T>
 sort(std::span<T const> elements,
      mpi::GridCommunicator<Communicator> const &grid_comm,
-     Comp &&comp) {
-  return sort_impl(elements, grid_comm, std::forward<Comp>(comp));
+     Comp &&comp,
+     MemoryConsumptionLogLevel memory_log_level) {
+  return sort_impl(elements, grid_comm, std::forward<Comp>(comp),
+                   memory_log_level);
 }
 
 template <typename T, typename Communicator, typename Comp>
 default_init_vector<T>
 sort(default_init_vector<T> &&elements,
      mpi::GridCommunicator<Communicator> const &grid_comm,
-     Comp &&comp) {
-  return sort_impl(std::move(elements), grid_comm, std::forward<Comp>(comp));
+     Comp &&comp,
+     MemoryConsumptionLogLevel memory_log_level) {
+  return sort_impl(std::move(elements), grid_comm, std::forward<Comp>(comp),
+                   memory_log_level);
 }
 } // namespace sorting::onelevel
 } // namespace kamsta

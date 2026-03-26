@@ -17,6 +17,7 @@
 #endif
 
 #include "kamsta/definitions.hpp"
+#include "kamsta/utils/memory_monitoring.hpp"
 #include "kamsta/utils/mpi/grid_communicators.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
 #include "kamsta/utils/sorting/utils.hpp"
@@ -142,15 +143,15 @@ default_init_vector<int> partition_level_two(
 template <typename Container, typename Communicator, typename Comp>
 auto sort_impl(Container &&elements,
                mpi::GridCommunicator<Communicator> const &grid_comm,
-               Comp &&comp) {
+               Comp &&comp,
+               MemoryConsumptionLogLevel memory_log_level) {
 
   using T = typename std::remove_cvref_t<Container>::value_type;
   std::span<T const> elements_view(elements.data(), elements.size());
   kamping::measurements::timer().synchronize_and_start("partition-level-one");
   auto partitions = partition_level_one(elements_view, grid_comm, comp);
-  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
-                      "memory after partition level 1: {}",
-                      get_max_memory_mb());
+  log_memory(memory_log_level, "memory after partition level 1: {}",
+             get_max_memory_mb());
   kamping::measurements::timer().stop_and_append();
   kamping::measurements::timer().synchronize_and_start("exchange-level-one");
   auto recv_elements = exchange_level_one(std::forward<Container>(elements),
@@ -158,8 +159,8 @@ auto sort_impl(Container &&elements,
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "recv_elements level 1 {}",
                       recv_elements.size());
 
-  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
-                      "memory after exchange level 1: {}", get_max_memory_mb());
+  log_memory(memory_log_level, "memory after exchange level 1: {}",
+             get_max_memory_mb());
   kamping::measurements::timer().stop_and_append();
   kamping::comm_world().barrier();
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "exchange level one");
@@ -170,17 +171,16 @@ auto sort_impl(Container &&elements,
     partitions =
         partition_level_two(std::span<T const>(recv_elements), grid_comm, comp);
   }
-  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
-                      "memory after partition level 2: {}",
-                      get_max_memory_mb());
+  log_memory(memory_log_level, "memory after partition level 2: {}",
+             get_max_memory_mb());
   kamping::measurements::timer().stop_and_append();
   kamping::measurements::timer().synchronize_and_start("exchange-level-two");
   if (nontrivial_second_level) {
     recv_elements = exchange_level_two(std::move(recv_elements),
                                        std::move(partitions), grid_comm);
   }
-  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
-                      "memory after exchange level 2: {}", get_max_memory_mb());
+  log_memory(memory_log_level, "memory after exchange level 2: {}",
+             get_max_memory_mb());
   kamping::measurements::timer().stop_and_append();
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
                       "exchange level two num recv elems {}",
@@ -198,16 +198,20 @@ template <typename T, typename Communicator, typename Comp>
 default_init_vector<T>
 sort(std::span<T const> elements,
      mpi::GridCommunicator<Communicator> const &grid_comm,
-     Comp &&comp) {
-  return sort_impl(elements, grid_comm, std::forward<Comp>(comp));
+     Comp &&comp,
+     MemoryConsumptionLogLevel memory_log_level) {
+  return sort_impl(elements, grid_comm, std::forward<Comp>(comp),
+                   memory_log_level);
 }
 
 template <typename T, typename Communicator, typename Comp>
 default_init_vector<T>
 sort(default_init_vector<T> &&elements,
      mpi::GridCommunicator<Communicator> const &grid_comm,
-     Comp &&comp) {
-  return sort_impl(std::move(elements), grid_comm, std::forward<Comp>(comp));
+     Comp &&comp,
+     MemoryConsumptionLogLevel memory_log_level) {
+  return sort_impl(std::move(elements), grid_comm, std::forward<Comp>(comp),
+                   memory_log_level);
 }
 } // namespace sorting::twolevel
 

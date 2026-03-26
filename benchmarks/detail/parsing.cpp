@@ -29,6 +29,12 @@ inline std::map<std::string, CheckLevel> string_check_level{
     {"no_checks", CheckLevel::no_checks},
     {"check_result", CheckLevel::check_result}};
 
+inline std::map<std::string, kamsta::MemoryConsumptionLogLevel>
+    string_memory_log_level{
+        {"no", kamsta::MemoryConsumptionLogLevel::none},
+        {"on_root", kamsta::MemoryConsumptionLogLevel::root_only},
+        {"all", kamsta::MemoryConsumptionLogLevel::all}};
+
 inline std::map<std::string, spdlog::level::level_enum> string_spdlog_level{
     {"trace", spdlog::level::trace}, {"debug", spdlog::level::debug},
     {"info", spdlog::level::info},   {"warn", spdlog::level::warn},
@@ -113,6 +119,11 @@ Parameters parse(std::span<char *> args) {
   app.add_option(
       "--sorting-threshold", params.algo_params.twolevel_sorting_threshold,
       "Avg elemens per MPI process below which two level sorting is used.");
+  app.add_option("--debug-memory-consumption-level",
+                 params.algo_params.memory_log_level,
+                 "Level of memory consumption logging [no, on_root, all].")
+      ->transform(CLI::CheckedTransformer(string_memory_log_level,
+                                          CLI::ignore_case));
 
   app.add_option("--json-output-path", params.json_output_path,
                  "path to json output");

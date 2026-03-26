@@ -66,8 +66,9 @@ void run_experiments(Parameters const &params) {
       GlobalAggregationMode::sum};
   auto const &comm = kamping::comm_world();
   auto const edgelist = generate_graph(params);
-  spdlog::get("gather")->critical("memory after graph generation {}",
-                                  kamsta::get_max_memory_mb());
+  kamsta::log_memory(params.algo_params.memory_log_level,
+                     "memory after graph generation {}",
+                     kamsta::get_max_memory_mb());
 
   Report report;
   std::vector<std::optional<kamsta::default_init_vector<kamsta::GlobalEdgeId>>>
@@ -146,9 +147,9 @@ int main(int argc, char **argv) {
   params.algo_params.max_ranks_per_compute_node =
       params.max_ranks_per_compute_node;
   omp_set_num_threads(static_cast<int>(params.num_threads));
-  SPDLOG_LOGGER_CRITICAL(spdlog::get("gather"),
-                         "memory at entry {} and after initialization{}",
-                         entry_memory_consumption, kamsta::get_max_memory_mb());
+  kamsta::log_memory(params.algo_params.memory_log_level,
+                     "memory at entry {} and after initialization{}",
+                     entry_memory_consumption, kamsta::get_max_memory_mb());
 
   run_experiments(params);
 }

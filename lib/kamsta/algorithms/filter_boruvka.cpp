@@ -166,7 +166,8 @@ Result recursive_call(
       timer().synchronize_and_start("redistribute-edges-before-recursion");
       heavy_edges = sorting::sort_dispatch(
           std::move(heavy_edges), grid_comm, SrcDstWeightIdOrder<WEdgeId>{},
-          algo_params.twolevel_sorting_threshold);
+          algo_params.twolevel_sorting_threshold,
+          algo_params.memory_log_level);
       timer().stop_and_append();
     }
     recursion_tracker.descend_right();
@@ -217,7 +218,8 @@ auto filter_boruvka_impl(AlgoParameters const &algo_params,
     timer().synchronize_and_start("redistribute-edges");
     r.leftover_edges = sorting::sort_dispatch(
         std::move(r.leftover_edges), grid_comm, SrcDstWeightIdOrder<WEdgeId>{},
-        algo_params.twolevel_sorting_threshold);
+        algo_params.twolevel_sorting_threshold,
+        algo_params.memory_log_level);
     timer().stop_and_append();
 
     r.mst_edge_ids = boruvka_core(algo_params, std::move(r.leftover_edges),

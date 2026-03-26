@@ -5,6 +5,8 @@
 #include <kamping/communicator.hpp>
 #include <kassert/kassert.hpp>
 
+#include "kamsta/utils/memory_monitoring.hpp"
+
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wsign-conversion"
@@ -53,5 +55,7 @@ struct AlgoParameters {
   bool filtering_in_local_reduction = false;
   VertexCompactificationLevel vertex_compaction_level =
       VertexCompactificationLevel::do_not_compact_in_first_round;
+  MemoryConsumptionLogLevel memory_log_level =
+      MemoryConsumptionLogLevel::none;
 };
 } // namespace kamsta
