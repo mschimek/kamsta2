@@ -27,7 +27,7 @@ struct Parameters {
   std::size_t num_threads = 1;
   std::size_t max_ranks_per_compute_node = 1;
   std::string json_output_path = "stdcout";
-  spdlog::level::level_enum spdlog_level = spdlog::level::level_enum::critical;
+  spdlog::level::level_enum spdlog_level = spdlog::level::level_enum::info;
   CheckLevel check_level = CheckLevel::no_checks;
   Algorithm algorithm = Algorithm::boruvka;
   bool regenerate_input = false;
