@@ -30,6 +30,7 @@ struct Parameters {
   spdlog::level::level_enum spdlog_level = spdlog::level::level_enum::critical;
   CheckLevel check_level = CheckLevel::no_checks;
   Algorithm algorithm = Algorithm::boruvka;
+  bool regenerate_input = false;
   kamsta::AlgoParameters algo_params;
 };
 } // namespace mst::benchmark

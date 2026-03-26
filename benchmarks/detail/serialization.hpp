@@ -14,7 +14,15 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     AlgoParameters, distributed_boruvka_vertex_threshold, compression_level,
     local_reduction_level, local_reduction_edge_threshold,
-    vertex_compaction_level, twolevel_sorting_threshold, filter_parameters)
+    vertex_compaction_level, twolevel_sorting_threshold, filter_parameters,
+    memory_log_level)
+
+NLOHMANN_JSON_SERIALIZE_ENUM(
+    MemoryConsumptionLogLevel,
+    {{MemoryConsumptionLogLevel::none, "none"},
+     {MemoryConsumptionLogLevel::root_only, "root_only"},
+     {MemoryConsumptionLogLevel::all, "all"},
+     {MemoryConsumptionLogLevel::min_max_avg, "min_max_avg"}})
 
 NLOHMANN_JSON_SERIALIZE_ENUM(
     LocalReductionLevel,
@@ -56,5 +64,5 @@ NLOHMANN_JSON_SERIALIZE_ENUM(CheckLevel,
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     Parameters, git_tag, kagen_option_string, num_iterations, num_pe,
     num_threads, max_ranks_per_compute_node, check_level, spdlog_level,
-    algorithm, algo_params)
+    algorithm, regenerate_input, algo_params)
 } // namespace mst::benchmark

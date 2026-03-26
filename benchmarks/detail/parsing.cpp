@@ -126,6 +126,10 @@ Parameters parse(std::span<char *> args) {
       ->transform(CLI::CheckedTransformer(string_memory_log_level,
                                           CLI::ignore_case));
 
+  app.add_flag("--regenerate-input", params.regenerate_input,
+               "Regenerate the graph in each iteration instead of copying "
+               "the initial graph. Saves memory for large inputs.");
+
   app.add_option("--json-output-path", params.json_output_path,
                  "path to json output");
   app.add_option("--max-weight", params.maximum_weight,

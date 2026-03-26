@@ -63,16 +63,26 @@ void run_experiments(Parameters const& params) {
     };
     auto const& comm = kamping::comm_world();
 
-    spdlog::stopwatch stopwatch;
-    auto const        edgelist = generate_graph(params);
-    SPDLOG_LOGGER_INFO(spdlog::get("root"), "Finished graph generation in {} secs.", stopwatch);
-    kamsta::log_memory(params.algo_params.memory_log_level, "after graph generation", kamsta::get_max_memory_mb());
+    auto generate_edgelist = [&] {
+        spdlog::stopwatch sw;
+        auto              edges = generate_graph(params);
+        SPDLOG_LOGGER_INFO(spdlog::get("root"), "Finished graph generation in {} secs.", sw);
+        kamsta::log_memory(params.algo_params.memory_log_level, "after graph generation", kamsta::get_max_memory_mb());
+        return edges;
+    };
+
+    auto edgelist = generate_edgelist();
 
     Report                                                                        report;
     std::vector<std::optional<kamsta::default_init_vector<kamsta::GlobalEdgeId>>> mst_edge_ids_per_iteration;
     for (std::size_t i = 0; i < params.num_iterations; ++i) {
-        auto       edgelist_copy = edgelist;
-        auto       algo          = run_algorithm(params, std::move(edgelist_copy));
+        std::vector<kamsta::WEdge> edgelist_for_iteration;
+        if (params.regenerate_input) {
+            edgelist_for_iteration = (i == 0) ? std::move(edgelist) : generate_edgelist();
+        } else {
+            edgelist_for_iteration = edgelist;
+        }
+        auto algo = run_algorithm(params, std::move(edgelist_for_iteration));
         auto const mst_edges     = algo->get_mst_edges();
         mst_edge_ids_per_iteration.push_back(algo->get_mst_edge_ids());
         auto const                  mst_weight   = kamsta::accumulate_edge_weights(mst_edges);
@@ -92,7 +102,8 @@ void run_experiments(Parameters const& params) {
 
         //  evaluate time measurements and other statistics
         if (params.check_level == benchmark::CheckLevel::check_result) {
-            bool const is_ok = check_result(mst_edges, edgelist);
+            auto const& check_edgelist = params.regenerate_input ? generate_edgelist() : edgelist;
+            bool const  is_ok          = check_result(mst_edges, check_edgelist);
             if (!is_ok) {
                 MPI_Abort(kamping::comm_world().mpi_communicator(),
                           1); // TODO lookup error code
