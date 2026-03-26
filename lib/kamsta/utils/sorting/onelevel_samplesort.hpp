@@ -57,7 +57,7 @@ auto sort_impl(Container &&elements,
   kamping::measurements::timer().synchronize_and_start("partition");
   auto partitions =
       sorting::partition(elements_view, grid_comm.global_comm(), 1u, comp);
-  log_memory(memory_log_level, "memory after partition level 1: {}",
+  log_memory(memory_log_level, "after partition level 1",
              get_max_memory_mb());
   kamping::measurements::timer().stop_and_append();
   kamping::measurements::timer().synchronize_and_start("exchange");
@@ -65,7 +65,7 @@ auto sort_impl(Container &&elements,
       exchange(std::forward<Container>(elements), std::move(partitions),
                grid_comm.global_comm(), grid_comm.global_comm().thread_size());
 
-  log_memory(memory_log_level, "memory after exchange: {}",
+  log_memory(memory_log_level, "after exchange",
              get_max_memory_mb());
   kamping::measurements::timer().stop_and_append();
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),

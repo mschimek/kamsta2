@@ -47,7 +47,7 @@ auto boruvka_step(
     using namespace kamping::params;
     using namespace kamping::measurements;
 
-    log_memory(algo_params.memory_log_level, "memory at step start: {}", get_max_memory_mb());
+    log_memory(algo_params.memory_log_level, "at step start", get_max_memory_mb());
     auto gather_root_logger = spdlog::get("gather");
     SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("after graph init: {}"), graph.edges());
 
@@ -124,7 +124,7 @@ auto boruvka_step(
             EdgeProcessor edge_processor{graph};
             edge_processor.rename_edges(vertex_representatives, remote_vertex_representatives);
 
-            log_memory(algo_params.memory_log_level, "memory before remove self loops: {}", get_max_memory_mb());
+            log_memory(algo_params.memory_log_level, "before remove self loops", get_max_memory_mb());
             timer().stop_and_append();
 
             timer().synchronize_and_start("remove_self_loops");
@@ -137,7 +137,7 @@ auto boruvka_step(
     }
 
     timer().synchronize_and_start("global_sort_edges");
-    log_memory(algo_params.memory_log_level, "memory before global sorting: {}", get_max_memory_mb());
+    log_memory(algo_params.memory_log_level, "before global sorting", get_max_memory_mb());
     SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("before sort: {}"), graph.edges());
     auto recv_edges = sorting::sort_dispatch(
         std::move(graph.edges()),
@@ -147,7 +147,7 @@ auto boruvka_step(
         algo_params.memory_log_level
     );
 
-    log_memory(algo_params.memory_log_level, "memory after global sorting: {}", get_max_memory_mb());
+    log_memory(algo_params.memory_log_level, "after global sorting", get_max_memory_mb());
     SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("after sort: {}"), recv_edges);
     KASSERT(is_sorted(std::span<WEdgeId const>{recv_edges}, grid_comm.global_comm(), SrcDstWeightIdOrder<WEdgeId>{}));
     stats.num_edges_after_redistribution.push_back(recv_edges.size());

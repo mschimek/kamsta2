@@ -33,7 +33,8 @@ inline std::map<std::string, kamsta::MemoryConsumptionLogLevel>
     string_memory_log_level{
         {"no", kamsta::MemoryConsumptionLogLevel::none},
         {"on_root", kamsta::MemoryConsumptionLogLevel::root_only},
-        {"all", kamsta::MemoryConsumptionLogLevel::all}};
+        {"all", kamsta::MemoryConsumptionLogLevel::all},
+        {"min_max_avg", kamsta::MemoryConsumptionLogLevel::min_max_avg}};
 
 inline std::map<std::string, spdlog::level::level_enum> string_spdlog_level{
     {"trace", spdlog::level::trace}, {"debug", spdlog::level::debug},
