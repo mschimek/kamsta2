@@ -41,7 +41,7 @@
             "inherits": "base",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
-                "SPDLOG_ACTIVE_LEVEL": "SPDLOG_LEVEL_CRITICAL",
+                "SPDLOG_ACTIVE_LEVEL": "SPDLOG_LEVEL_INFO",
                 "CMAKE_CXX_FLAGS_RELEASE": "-DNDEBUG -O3 -march=native -DKASSERT_ASSERTION_LEVEL=0 -Wno-alloc-size-larger-than",
                 "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON",
                 "KAMSTA_WARNINGS": "$env{WARNINGS}",
