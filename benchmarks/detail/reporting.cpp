@@ -53,7 +53,7 @@ void Report::print(std::ostream& out) {
     json["config"] = config_;
     json["stats"] = stats_;
     // json["stats"]["components"] = component_stats;
-    json["timer"] = times_;
+    json["timers"] = times_;
     json["counters"] = counters_;
     out << json.dump(2) << '\n';
   }
