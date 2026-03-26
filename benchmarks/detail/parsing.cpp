@@ -70,10 +70,14 @@ Parameters parse(std::span<char *> args) {
                  "Options passed verbatim to KaGen.");
   app.add_option("--kagen_option_string", params.kagen_option_string,
                  "Options passed verbatim to KaGen.");
+  auto normalize_hyphens = [](std::string s) {
+    std::replace(s.begin(), s.end(), '-', '_');
+    return s;
+  };
   app.add_option("--algorithm", params.algorithm,
                  "algorithm to use for mst computation")
       ->transform(
-          CLI::CheckedTransformer(string_map<Algorithm>(), CLI::ignore_case));
+          CLI::CheckedTransformer(string_map<Algorithm>(), CLI::ignore_case, normalize_hyphens));
   app.add_option("--num-iterations", params.num_iterations,
                  "number of iterations to execute");
   app.add_option("--checks-level", params.check_level,
