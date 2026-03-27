@@ -122,6 +122,11 @@ Parameters parse(std::span<char *> args) {
       "Num edges per pe when to actually not do right recursion but return "
       "directly.");
   app.add_option(
+      "--filter-boruvka-local-edge-threshold-number",
+      params.algo_params.filter_parameters.local_edge_threshold_number,
+      "Num edges per pe * thread below which recursion stops and base case "
+      "Boruvka is used.");
+  app.add_option(
       "--sorting-threshold", params.algo_params.twolevel_sorting_threshold,
       "Avg elemens per MPI process below which two level sorting is used.");
   app.add_option("--debug-memory-consumption-level",

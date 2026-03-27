@@ -33,6 +33,7 @@ enum class VertexCompactificationLevel {
 struct FilterBoruvkaParamters {
   double basecase_degree_threshold = 6.0;
   std::size_t stop_right_recursion_threshold_per_pe = 5'000;
+  std::size_t local_edge_threshold_number = 10'000;
 };
 
 struct AlgoParameters {

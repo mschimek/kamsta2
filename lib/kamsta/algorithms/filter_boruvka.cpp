@@ -11,6 +11,8 @@
 #include "kamsta/algorithms/mst_algorithms.hpp"
 #include "kamsta/datastructures/distributed_parent_array.hpp"
 
+#include "kamsta/parlay/warnings_guard/hash_table.hpp"
+
 #include "kamsta/datastructures/compression/uncompressed_graph_data.hpp"
 
 #include <spdlog/fmt/bundled/ranges.h>
@@ -81,7 +83,8 @@ bool stop_recursion(AlgoParameters const &algo_params,
   const bool graph_is_empty = (num_global_edges == 0u);
 
   const std::size_t threshold_size_edges =
-      10'000u * comm.size() * comm.thread_size();
+      algo_params.filter_parameters.local_edge_threshold_number *
+      comm.size() * comm.thread_size();
   const bool graph_is_small = (num_global_edges < threshold_size_edges);
   const double avg_degree =
       static_cast<double>(num_global_edges) /
@@ -89,6 +92,7 @@ bool stop_recursion(AlgoParameters const &algo_params,
   const bool graph_is_sparse =
       (avg_degree < algo_params.filter_parameters.basecase_degree_threshold);
 
+  spdlog::get("root")->critical("Stop recursion: {} {} {}", graph_is_empty, graph_is_small, graph_is_sparse);
   const bool stop_recursion_flag =
       graph_is_empty || graph_is_small || graph_is_sparse;
   return stop_recursion_flag;
@@ -158,6 +162,16 @@ Result recursive_call(
                                std::move(result.leftover_edges));
   result.leftover_edges.clear();
   timer().stop_and_append();
+  {
+      std::size_t global_num_vertices          = parent_array.global_num_vertices();
+      std::size_t global_num_isolated_vertices = parent_array.global_num_isolated_vertices();
+      SPDLOG_LOGGER_INFO(
+          spdlog::get("root"),
+          "global number remaining vertices {} isolated vertices {}",
+          global_num_vertices,
+          global_num_isolated_vertices
+      );
+  }
 
   if (!stop_right_recursion(algo_params, heavy_edges.size(),
                             grid_comm.global_comm())) {
@@ -179,6 +193,16 @@ Result recursive_call(
   } else {
     result.leftover_edges = std::move(heavy_edges);
   }
+  {
+      std::size_t global_num_vertices          = parent_array.global_num_vertices();
+      std::size_t global_num_isolated_vertices = parent_array.global_num_isolated_vertices();
+      SPDLOG_LOGGER_INFO(
+          spdlog::get("root"),
+          "before returning global number remaining vertices {} isolated vertices {}",
+          global_num_vertices,
+          global_num_isolated_vertices
+      );
+  }
   return result;
 }
 
@@ -188,6 +212,34 @@ std::size_t get_num_local_vertices(std::span<WEdgeId> edges) {
   }
   auto [min_it, max_it] = find_min_max(edges);
   return 1u + (max_it->get_src() - min_it->get_src());
+}
+
+template <typename Edges>
+auto compute_isolated_vertices(Edges const& edges) -> default_init_vector<IndexValue<std::uint8_t>> {
+    VertexRange                       vertex_range(std::span{edges}, false);
+    default_init_vector<std::uint8_t> is_isolated(vertex_range.size());
+    parallel_for(0, is_isolated.size(), [&](std::size_t idx) { is_isolated[idx] = 1; });
+
+    if (!edges.empty()) {
+        {
+            // handle first edge
+            auto local_src         = vertex_range.to_local_index(edges.front().get_src());
+            is_isolated[local_src] = 0;
+        }
+        parallel_for(1, edges.size(), [&](std::size_t idx) {
+            if (edges[idx - 1].get_src() != edges[idx].get_src()) {
+                auto local_src         = vertex_range.to_local_index(edges[idx].get_src());
+                is_isolated[local_src] = 0;
+            }
+        });
+    }
+    default_init_vector<IndexValue<std::uint8_t>> is_isolated_with_index;
+    for (LocalVId i = 0; i < is_isolated.size(); ++i) {
+        if (is_isolated[i]) {
+            is_isolated_with_index.emplace_back(vertex_range.to_global_index(i), 1);
+        }
+    }
+    return is_isolated_with_index;
 }
 
 auto filter_boruvka_impl(AlgoParameters const &algo_params,
@@ -205,7 +257,8 @@ auto filter_boruvka_impl(AlgoParameters const &algo_params,
   auto gather_root_logger = spdlog::get("gather");
   std::size_t const global_n =
       global_number_vertices(grid_comm.global_comm(), augmented_edges);
-  ParentArray parent_array(grid_comm, global_n);
+  auto isolated_vertices = compute_isolated_vertices(augmented_edges);
+  ParentArray parent_array(grid_comm, isolated_vertices, global_n);
 
   Result r =
       recursive_call(algo_params, graph_params, std::move(augmented_edges),

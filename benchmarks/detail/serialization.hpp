@@ -9,7 +9,7 @@
 namespace kamsta {
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     FilterBoruvkaParamters, basecase_degree_threshold,
-    stop_right_recursion_threshold_per_pe)
+    stop_right_recursion_threshold_per_pe, local_edge_threshold_number)
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     AlgoParameters, distributed_boruvka_vertex_threshold, compression_level,

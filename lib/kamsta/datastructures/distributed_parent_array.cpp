@@ -126,16 +126,50 @@ void pointer_jumping(DistributedArray<VId, mpi::MultithreadComm> &array,
 }
 } // namespace
 
-ParentArray::ParentArray(Communicator const &comm, std::size_t n)
+ParentArray::ParentArray(Communicator const& comm, std::size_t n)
     : comm_{&comm},
-      parents_{std::make_unique<
-          DistributedArray<VId, typename Communicator::GlobalCommunicator>>(
-          n, [&](std::size_t i, std::size_t begin) { return i + begin; },
-          comm_->global_comm())} {}
+      parents_{std::make_unique<DistributedArray<VId, typename Communicator::GlobalCommunicator>>(
+          n, [&](std::size_t i, std::size_t begin) { return i + begin; }, comm_->global_comm()
+      )},
+      is_isolated_{std::make_unique<DistributedArray<std::uint8_t, typename Communicator::GlobalCommunicator>>(
+          n, [&](std::size_t /*i*/, std::size_t /*begin*/) { return false; }, comm_->global_comm()
+      )} {}
+
+ParentArray::ParentArray(Communicator const& comm, std::span<IndexValue<std::uint8_t>> isolated_vertices, std::size_t n)
+    : ParentArray(comm, n) {
+    is_isolated_->set_values(isolated_vertices);
+}
 
 ParentArray::~ParentArray() = default;
 ParentArray::ParentArray(ParentArray &&) noexcept = default;
 ParentArray &ParentArray::operator=(ParentArray &&) noexcept = default;
+
+auto ParentArray::global_num_vertices() const -> std::size_t {
+    VId const   begin     = parents_->begin();
+    VId const   end       = parents_->end();
+
+	
+    std::size_t num_roots = parlay::count_if(parlay::iota(end - begin), [&](VId local_idx) {
+	VId global_idx = begin + local_idx;
+        bool const is_root     = parents_->get_local_value(global_idx) == global_idx;
+        bool const is_isolated = is_isolated_->get_local_value(global_idx);
+        return is_root && !is_isolated;
+    });
+    return comm_->global_comm().allreduce_single(kamping::send_buf(num_roots), kamping::op(std::plus<>{}));
+}
+
+auto ParentArray::global_num_isolated_vertices() const -> std::size_t {
+    VId const   begin     = parents_->begin();
+    VId const   end       = parents_->end();
+
+	
+    std::size_t num_isolated_vertices = parlay::count_if(parlay::iota(end - begin), [&](VId local_idx) {
+	VId global_idx = begin + local_idx;
+        bool const is_isolated = is_isolated_->get_local_value(global_idx);
+        return is_isolated;
+    });
+    return comm_->global_comm().allreduce_single(kamping::send_buf(num_isolated_vertices), kamping::op(std::plus<>{}));
+}
 
 default_init_vector<IndexValue<VId>>
 ParentArray::get_parents(std::span<VId const> vertices) const {

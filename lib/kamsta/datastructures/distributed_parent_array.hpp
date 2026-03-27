@@ -16,6 +16,7 @@ class ParentArray {
 public:
   using IndexedVId = IndexValue<VId>;
   ParentArray(Communicator const &comm, std::size_t n);
+  ParentArray(Communicator const &comm, std::span<IndexValue<std::uint8_t>> isolated_vertices, std::size_t n);
   ~ParentArray();
   ParentArray(ParentArray &&) noexcept;
   ParentArray &operator=(ParentArray &&) noexcept;
@@ -24,11 +25,16 @@ public:
   default_init_vector<IndexedVId> get_parents(std::span<VId const> vertices) const;
   void update(std::span<IndexedVId const> new_parents);
   void shortcut();
+  [[nodiscard]] auto global_num_vertices() const -> std::size_t;
+  [[nodiscard]] auto                            global_num_isolated_vertices() const -> std::size_t;
 
-private:
+  private:
   Communicator const *comm_;
   std::unique_ptr<
       DistributedArray<VId, typename Communicator::GlobalCommunicator>>
       parents_;
+  std::unique_ptr<
+      DistributedArray<std::uint8_t, typename Communicator::GlobalCommunicator>>
+      is_isolated_;
 };
 } // namespace kamsta
