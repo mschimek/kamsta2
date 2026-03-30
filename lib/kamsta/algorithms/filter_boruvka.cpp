@@ -90,32 +90,46 @@ void log_recursion(RecursionTracker const &tracker,
 }
 
 struct StopRecursionResult {
-  bool        stop;
-  std::size_t global_num_edges;
-  const char *reason; // "empty" | "small" | "sparse" | nullptr
+    enum class StopReason : std::uint8_t { small, sparse, none };
+    static constexpr std::string_view to_string(StopRecursionResult::StopReason reason) {
+        switch (reason) {
+            case StopRecursionResult::StopReason::small:
+                return "small";
+            case StopRecursionResult::StopReason::sparse:
+                return "sparse";
+            case StopRecursionResult::StopReason::none:
+                return "none";
+        }
+        return "unknown"; // or throw / assert, depending on your needs
+    }
+    bool        stop;
+    std::size_t global_num_edges;
+    StopReason  reason;
 };
 
-auto stop_recursion(AlgoParameters const &algo_params,
-                                   GraphParams const &graph_params,
-                                   std::size_t local_num_edges,
-                                   mpi::MultithreadComm const &comm) -> StopRecursionResult {
-  using namespace kamping;
-  std::size_t const num_global_edges =
-      comm.allreduce_single(send_buf(local_num_edges), op(std::plus<>{}));
-  const bool graph_is_empty = (num_global_edges == 0U);
+auto stop_recursion(
+    AlgoParameters const&       algo_params,
+    GraphParams const&          graph_params,
+    std::size_t                 local_num_edges,
+    mpi::MultithreadComm const& comm
+) -> StopRecursionResult {
+    using namespace kamping;
+    std::size_t const num_global_edges = comm.allreduce_single(send_buf(local_num_edges), op(std::plus<>{}));
 
-  const std::size_t threshold_size_edges =
-      algo_params.filter_parameters.local_edge_threshold_number *
-      comm.size() * comm.thread_size();
-  const bool graph_is_small = (num_global_edges < threshold_size_edges);
-  const double avg_degree =
-      static_cast<double>(num_global_edges) /
-      static_cast<double>(graph_params.initial_global_num_vertices);
-  const bool graph_is_sparse =
-      (avg_degree < algo_params.filter_parameters.basecase_degree_threshold);
+    std::size_t const threshold_size_edges =
+        algo_params.filter_parameters.local_edge_threshold_number * comm.size() * comm.thread_size();
+    bool const graph_is_small = (num_global_edges < threshold_size_edges) || (num_global_edges == 0U);
+    if (graph_is_small) {
+        return {.stop = true, .global_num_edges = num_global_edges, .reason = StopRecursionResult::StopReason::small};
+    }
+    double const avg_degree =
+        static_cast<double>(num_global_edges) / static_cast<double>(graph_params.initial_global_num_vertices);
+    bool const graph_is_sparse = (avg_degree < algo_params.filter_parameters.basecase_degree_threshold);
+    if (graph_is_sparse) {
+        return {.stop = true, .global_num_edges = num_global_edges, .reason = StopRecursionResult::StopReason::sparse};
+    }
 
-  const char *reason = graph_is_empty ? "empty" : graph_is_small ? "small" : graph_is_sparse ? "sparse" : nullptr;
-  return {.stop=graph_is_empty || graph_is_small || graph_is_sparse, .global_num_edges=num_global_edges, .reason=reason};
+    return {.stop = false, .global_num_edges = num_global_edges, .reason = StopRecursionResult::StopReason::none};
 }
 
 struct StopRightRecursionResult {
@@ -152,10 +166,18 @@ Result recursive_call(
   auto [stop, global_edges, stop_reason] =
       stop_recursion(algo_params, graph_params, edges.size(), grid_comm.global_comm());
 
-  log_recursion(recursion_tracker, fmt::format("{:>12} edges, stop recursion: {}", global_edges, stop));
+  log_recursion(
+      recursion_tracker,
+      fmt::format(
+          "{:>12} edges, stop recursion: {} for reason: {}",
+          global_edges,
+          stop,
+          StopRecursionResult::to_string(stop_reason)
+      )
+  );
 
   if (stop) {
-    log_recursion(recursion_tracker, fmt::format("{:>12} edges  -> basecase ({})", global_edges, stop_reason));
+    log_recursion(recursion_tracker, fmt::format("{:>12} edges  -> basecase ({})", global_edges, StopRecursionResult::to_string(stop_reason)));
     timer().synchronize_and_start("basecase-dist-boruvka");
     Result r{.mst_edge_ids = boruvka_core(
                  algo_params, std::move(edges), std::move(mst_edge_ids),
