@@ -269,44 +269,55 @@ auto compute_isolated_vertices(Edges const& edges) -> default_init_vector<IndexV
     return is_isolated_with_index;
 }
 
-auto filter_boruvka_impl(AlgoParameters const &algo_params,
-                         default_init_vector<WEdgeId> augmented_edges,
-                         default_init_vector<GlobalEdgeId> mst_edge_ids,
-                         mpi::MultithreadComm const &comm) {
-  using namespace kamping;
-  using namespace kamping::measurements;
-  mpi::GridCommunicator<mpi::MultithreadComm> grid_comm(
-      comm, algo_params.max_ranks_per_compute_node);
+auto filter_boruvka_impl(
+    AlgoParameters const&             algo_params,
+    default_init_vector<WEdgeId>      augmented_edges,
+    default_init_vector<GlobalEdgeId> mst_edge_ids,
+    mpi::MultithreadComm const&       comm
+) {
+    using namespace kamping;
+    using namespace kamping::measurements;
+    mpi::GridCommunicator<mpi::MultithreadComm> grid_comm(comm, algo_params.max_ranks_per_compute_node);
 
-  GraphParams const graph_params{get_num_local_vertices(augmented_edges),
-                                 augmented_edges.size(), comm};
+    GraphParams const graph_params{get_num_local_vertices(augmented_edges), augmented_edges.size(), comm};
 
-  auto gather_root_logger = spdlog::get("gather");
-  std::size_t const global_n =
-      global_number_vertices(grid_comm.global_comm(), augmented_edges);
-  auto isolated_vertices = compute_isolated_vertices(augmented_edges);
-  ParentArray parent_array(grid_comm, isolated_vertices, global_n);
+    auto              gather_root_logger = spdlog::get("gather");
+    std::size_t const global_n           = global_number_vertices(grid_comm.global_comm(), augmented_edges);
+    auto              isolated_vertices  = compute_isolated_vertices(augmented_edges);
 
-  Result r =
-      recursive_call(algo_params, graph_params, std::move(augmented_edges),
-                     std::move(mst_edge_ids), parent_array, grid_comm);
-  std::size_t const global_num_leftover_edges =
-      grid_comm.global_comm().allreduce_single(
-          send_buf(r.leftover_edges.size()), op(std::plus{}));
-  if (global_num_leftover_edges > 0u) {
-    timer().synchronize_and_start("leftover-mst-call");
-    timer().synchronize_and_start("redistribute-edges");
-    r.leftover_edges = sorting::sort_dispatch(
-        std::move(r.leftover_edges), grid_comm, SrcDstWeightIdOrder<WEdgeId>{},
-        algo_params.twolevel_sorting_threshold,
-        algo_params.memory_log_level);
-    timer().stop_and_append();
+    counter().add(
+        "number-isolated-vertices",
+        static_cast<std::int64_t>(isolated_vertices.size()),
+        measurements::min_max_sum_agg_ops()
+    );
+    ParentArray parent_array(grid_comm, isolated_vertices, global_n);
 
-    r.mst_edge_ids = boruvka_core(algo_params, std::move(r.leftover_edges),
-                                  std::move(r.mst_edge_ids), grid_comm);
-    timer().stop_and_append();
-  }
-  return r.mst_edge_ids;
+    Result r = recursive_call(
+        algo_params,
+        graph_params,
+        std::move(augmented_edges),
+        std::move(mst_edge_ids),
+        parent_array,
+        grid_comm
+    );
+    std::size_t const global_num_leftover_edges =
+        grid_comm.global_comm().allreduce_single(send_buf(r.leftover_edges.size()), op(std::plus{}));
+    if (global_num_leftover_edges > 0u) {
+        timer().synchronize_and_start("leftover-mst-call");
+        timer().synchronize_and_start("redistribute-edges");
+        r.leftover_edges = sorting::sort_dispatch(
+            std::move(r.leftover_edges),
+            grid_comm,
+            SrcDstWeightIdOrder<WEdgeId>{},
+            algo_params.twolevel_sorting_threshold,
+            algo_params.memory_log_level
+        );
+        timer().stop_and_append();
+
+        r.mst_edge_ids = boruvka_core(algo_params, std::move(r.leftover_edges), std::move(r.mst_edge_ids), grid_comm);
+        timer().stop_and_append();
+    }
+    return r.mst_edge_ids;
 }
 BoruvkaResult filter_boruvka_setup(AlgoParameters const &algo_params,
                                    std::vector<WEdge> &&edges,
