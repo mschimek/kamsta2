@@ -62,25 +62,47 @@ public:
     KASSERT(computational_path.size() > 0);
     computational_path.resize(computational_path.size() - 1);
   }
-  std::string get_path() const { return computational_path; }
+  [[nodiscard]] auto get_path() const -> std::string { return computational_path; }
+  [[nodiscard]] auto get_indent() const -> std::string {
+    return std::string(computational_path.size() * 2, ' ');
+  }
+  [[nodiscard]] auto get_label() const -> std::string {
+    return computational_path.empty() ? "root" : computational_path;
+  }
 
 private:
   std::string computational_path;
 };
 
-RecursionTracker &get_recursion_tracker() {
+auto get_recursion_tracker() -> RecursionTracker & {
   static RecursionTracker tracker;
   return tracker;
 }
 
-bool stop_recursion(AlgoParameters const &algo_params,
-                    GraphParams const &graph_params,
-                    std::size_t local_num_edges,
-                    mpi::MultithreadComm const &comm) {
+void log_recursion(RecursionTracker const &tracker,
+                   std::string msg) {
+  auto logger = spdlog::get("root");
+  if (!logger) {
+      return;
+  }
+  SPDLOG_LOGGER_INFO(logger, "{}[{}] {}",
+      tracker.get_indent(), tracker.get_label(), msg);
+}
+
+struct StopRecursionResult {
+  bool        stop;
+  std::size_t global_num_edges;
+  const char *reason; // "empty" | "small" | "sparse" | nullptr
+};
+
+auto stop_recursion(AlgoParameters const &algo_params,
+                                   GraphParams const &graph_params,
+                                   std::size_t local_num_edges,
+                                   mpi::MultithreadComm const &comm) -> StopRecursionResult {
   using namespace kamping;
   std::size_t const num_global_edges =
       comm.allreduce_single(send_buf(local_num_edges), op(std::plus<>{}));
-  const bool graph_is_empty = (num_global_edges == 0u);
+  const bool graph_is_empty = (num_global_edges == 0U);
 
   const std::size_t threshold_size_edges =
       algo_params.filter_parameters.local_edge_threshold_number *
@@ -92,15 +114,18 @@ bool stop_recursion(AlgoParameters const &algo_params,
   const bool graph_is_sparse =
       (avg_degree < algo_params.filter_parameters.basecase_degree_threshold);
 
-  spdlog::get("root")->critical("Stop recursion: {} {} {}", graph_is_empty, graph_is_small, graph_is_sparse);
-  const bool stop_recursion_flag =
-      graph_is_empty || graph_is_small || graph_is_sparse;
-  return stop_recursion_flag;
+  const char *reason = graph_is_empty ? "empty" : graph_is_small ? "small" : graph_is_sparse ? "sparse" : nullptr;
+  return {.stop=graph_is_empty || graph_is_small || graph_is_sparse, .global_num_edges=num_global_edges, .reason=reason};
 }
 
-bool stop_right_recursion(AlgoParameters const &algo_params,
-                          std::size_t local_num_heavy_edges,
-                          mpi::MultithreadComm const &comm) {
+struct StopRightRecursionResult {
+  bool        stop;
+  std::size_t global_num_heavy_edges;
+};
+
+auto stop_right_recursion(AlgoParameters const &algo_params,
+                                              std::size_t local_num_heavy_edges,
+                                              mpi::MultithreadComm const &comm) -> StopRightRecursionResult {
   using namespace kamping;
   std::size_t const global_num_heavy_edges =
       comm.allreduce_single(send_buf(local_num_heavy_edges), op(std::plus<>{}));
@@ -108,8 +133,7 @@ bool stop_right_recursion(AlgoParameters const &algo_params,
   const std::size_t threshold_size_edges =
       algo_params.filter_parameters.stop_right_recursion_threshold_per_pe *
       comm.size() * comm.thread_size();
-  const bool graph_is_small = (global_num_heavy_edges < threshold_size_edges);
-  return graph_is_small;
+  return {.stop=global_num_heavy_edges < threshold_size_edges, .global_num_heavy_edges=global_num_heavy_edges};
 }
 
 Result recursive_call(
@@ -120,14 +144,18 @@ Result recursive_call(
   using namespace kamping;
   using namespace kamping::measurements;
   auto &recursion_tracker = get_recursion_tracker();
-  auto const agg_ops = measurements::min_max_sum_agg_ops();
+  auto const& agg_ops = measurements::min_max_sum_agg_ops();
 
   counter().add("edges--" + recursion_tracker.get_path(),
                 static_cast<std::int64_t>(edges.size()), agg_ops);
 
-  if (stop_recursion(algo_params, graph_params, edges.size(),
-                     grid_comm.global_comm())) {
+  auto [stop, global_edges, stop_reason] =
+      stop_recursion(algo_params, graph_params, edges.size(), grid_comm.global_comm());
 
+  log_recursion(recursion_tracker, fmt::format("{:>12} edges, stop recursion: {}", global_edges, stop));
+
+  if (stop) {
+    log_recursion(recursion_tracker, fmt::format("{:>12} edges  -> basecase ({})", global_edges, stop_reason));
     timer().synchronize_and_start("basecase-dist-boruvka");
     Result r{.mst_edge_ids = boruvka_core(
                  algo_params, std::move(edges), std::move(mst_edge_ids),
@@ -144,6 +172,12 @@ Result recursive_call(
                 static_cast<std::int64_t>(light_edges.size()), agg_ops);
   counter().add("heavy_edges--" + recursion_tracker.get_path(),
                 static_cast<std::int64_t>(heavy_edges.size()), agg_ops);
+
+  {
+    std::size_t const global_heavy =
+        grid_comm.global_comm().allreduce_single(send_buf(heavy_edges.size()), op(std::plus<>{}));
+    log_recursion(recursion_tracker, fmt::format("Partitioned edges into  L:{} H:{}", global_edges - global_heavy, global_heavy));
+  }
 
   timer().synchronize_and_start("filter-boruvka-left");
   recursion_tracker.descend_left();
@@ -162,19 +196,21 @@ Result recursive_call(
                                std::move(result.leftover_edges));
   result.leftover_edges.clear();
   timer().stop_and_append();
+  std::size_t global_num_vertices          = parent_array.global_num_vertices();
   {
-      std::size_t global_num_vertices          = parent_array.global_num_vertices();
-      std::size_t global_num_isolated_vertices = parent_array.global_num_isolated_vertices();
-      SPDLOG_LOGGER_INFO(
-          spdlog::get("root"),
-          "global number remaining vertices {} isolated vertices {}",
-          global_num_vertices,
-          global_num_isolated_vertices
+      log_recursion(
+          recursion_tracker,
+          fmt::format("Global vertices reamining after shortcutting: {} ", global_num_vertices)
       );
+      if (global_num_vertices <= 1) {
+          return result;
+      }
   }
 
-  if (!stop_right_recursion(algo_params, heavy_edges.size(),
-                            grid_comm.global_comm())) {
+  auto [stop_right, global_heavy_filtered] =
+      stop_right_recursion(algo_params, heavy_edges.size(), grid_comm.global_comm());
+
+  if (!stop_right) {
     timer().synchronize_and_start("filter-boruvka-right");
     {
       timer().synchronize_and_start("redistribute-edges-before-recursion");
@@ -191,17 +227,8 @@ Result recursive_call(
     recursion_tracker.return_back();
     timer().stop_and_append();
   } else {
+    log_recursion(recursion_tracker, fmt::format("{:>12} edges  -> leftover; remaining global vertices {}", global_heavy_filtered, global_num_vertices));
     result.leftover_edges = std::move(heavy_edges);
-  }
-  {
-      std::size_t global_num_vertices          = parent_array.global_num_vertices();
-      std::size_t global_num_isolated_vertices = parent_array.global_num_isolated_vertices();
-      SPDLOG_LOGGER_INFO(
-          spdlog::get("root"),
-          "before returning global number remaining vertices {} isolated vertices {}",
-          global_num_vertices,
-          global_num_isolated_vertices
-      );
   }
   return result;
 }
