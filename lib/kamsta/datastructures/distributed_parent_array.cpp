@@ -1,118 +1,122 @@
-#include "kamsta/parlay/warnings_guard/primitives.hpp"
-
-#include <kamping/measurements/timer.hpp>
-#include <kamping/measurements/counter.hpp>
-#include "kamsta/datastructures/distributed_array.hpp"
 #include "kamsta/datastructures/distributed_parent_array.hpp"
-#include "kamsta/utils/parallelism.hpp"
-#include "kamsta/utils/utils.hpp"
-#include "kamsta/utils/measurements.hpp"
-
-#include <kamping/collectives/allreduce.hpp>
-#include <kassert/kassert.hpp>
 
 #include <cstddef>
 #include <ranges>
 #include <span>
 
+#include <kamping/collectives/allreduce.hpp>
+#include <kamping/measurements/counter.hpp>
+#include <kamping/measurements/timer.hpp>
+#include <kassert/kassert.hpp>
+#include <spdlog/spdlog.h>
+
+#include "kamsta/algorithms/tree_rooting/tree_rooting.hpp"
+#include "kamsta/datastructures/distributed_array.hpp"
+#include "kamsta/parlay/warnings_guard/primitives.hpp"
+#include "kamsta/utils/measurements.hpp"
+#include "kamsta/utils/parallelism.hpp"
+#include "kamsta/utils/utils.hpp"
+
 namespace kamsta {
 namespace {
-template <typename T> T set_MSB(T t) {
-  static_assert(std::is_integral_v<T>);
-  static_assert(std::is_unsigned_v<T>);
-  constexpr T zero = 0u;
-  constexpr T ones = ~zero;
-  constexpr T all_ones_but_MSB = ones >> 1;
-  constexpr T only_MSB_set = ~all_ones_but_MSB;
-  return t | only_MSB_set;
+template <typename T>
+T set_MSB(T t) {
+    static_assert(std::is_integral_v<T>);
+    static_assert(std::is_unsigned_v<T>);
+    constexpr T zero             = 0u;
+    constexpr T ones             = ~zero;
+    constexpr T all_ones_but_MSB = ones >> 1;
+    constexpr T only_MSB_set     = ~all_ones_but_MSB;
+    return t | only_MSB_set;
 }
 
-template <typename T> T reset_MSB(T t) {
-  static_assert(std::is_integral_v<T>);
-  static_assert(std::is_unsigned_v<T>);
-  constexpr T zero = 0u;
-  constexpr T ones = ~zero;
-  constexpr T all_ones_but_MSB = ones >> 1;
-  return t & all_ones_but_MSB;
+template <typename T>
+T reset_MSB(T t) {
+    static_assert(std::is_integral_v<T>);
+    static_assert(std::is_unsigned_v<T>);
+    constexpr T zero             = 0u;
+    constexpr T ones             = ~zero;
+    constexpr T all_ones_but_MSB = ones >> 1;
+    return t & all_ones_but_MSB;
 }
 
-template <typename T> bool is_MSB_set(T t) {
-  static_assert(std::is_integral_v<T>);
-  static_assert(std::is_unsigned_v<T>);
-  constexpr T zero = 0u;
-  constexpr T ones = ~zero;
-  constexpr T all_ones_but_MSB = ones >> 1;
-  constexpr T only_MSB_set = ~all_ones_but_MSB;
-  return (t & only_MSB_set) != static_cast<T>(0);
+template <typename T>
+bool is_MSB_set(T t) {
+    static_assert(std::is_integral_v<T>);
+    static_assert(std::is_unsigned_v<T>);
+    constexpr T zero             = 0u;
+    constexpr T ones             = ~zero;
+    constexpr T all_ones_but_MSB = ones >> 1;
+    constexpr T only_MSB_set     = ~all_ones_but_MSB;
+    return (t & only_MSB_set) != static_cast<T>(0);
 }
 
-void mark_as_root(VId &v) { v = set_MSB(v); }
-bool is_root(VId const &v) { return is_MSB_set(v); }
-void reset_mark(VId &v) { v = reset_MSB(v); }
+void mark_as_root(VId& v) {
+    v = set_MSB(v);
+}
+bool is_root(VId const& v) {
+    return is_MSB_set(v);
+}
+void reset_mark(VId& v) {
+    v = reset_MSB(v);
+}
 
 struct VertexParent {
-  VId vertex;
-  VId parent;
+    VId vertex;
+    VId parent;
 };
 
-auto generate_requests(DistributedArray<VId, mpi::MultithreadComm> &array) {
-  auto const &local_array = array.get_local_array();
-  auto is_not_root =
-      parlay::delayed_tabulate(local_array.size(), [&](std::size_t i) {
-        return !is_root(local_array[i]);
-      });
-  auto non_roots = pack_index(is_not_root);
-  default_init_vector<VertexParent> requests(non_roots.size());
-  parallel_for(0ull, non_roots.size(), [&](std::size_t i) {
-    requests[i].vertex = non_roots[i] + array.begin();
-    requests[i].parent = local_array[non_roots[i]];
-    reset_mark(requests[i].parent);
-  });
-  return requests;
+auto generate_requests(DistributedArray<VId, mpi::MultithreadComm>& array) {
+    auto const& local_array = array.get_local_array();
+    auto        is_not_root =
+        parlay::delayed_tabulate(local_array.size(), [&](std::size_t i) { return !is_root(local_array[i]); });
+    auto                              non_roots = pack_index(is_not_root);
+    default_init_vector<VertexParent> requests(non_roots.size());
+    parallel_for(0ull, non_roots.size(), [&](std::size_t i) {
+        requests[i].vertex = non_roots[i] + array.begin();
+        requests[i].parent = local_array[non_roots[i]];
+        reset_mark(requests[i].parent);
+    });
+    return requests;
 }
 
-void mark_roots(DistributedArray<VId, mpi::MultithreadComm> &array) {
-  auto &local_array = array.get_local_array();
-  parallel_for(0ull, local_array.size(), [&](std::size_t i) {
-    if (local_array[i] == i + array.begin()) {
-      mark_as_root(local_array[i]);
-    }
-  });
+void mark_roots(DistributedArray<VId, mpi::MultithreadComm>& array) {
+    auto& local_array = array.get_local_array();
+    parallel_for(0ull, local_array.size(), [&](std::size_t i) {
+        if (local_array[i] == i + array.begin()) {
+            mark_as_root(local_array[i]);
+        }
+    });
 }
 
-void reset_root_marks(DistributedArray<VId, mpi::MultithreadComm> &array) {
-  auto &local_array = array.get_local_array();
-  parallel_for(0ull, local_array.size(),
-               [&](std::size_t i) { reset_mark(local_array[i]); });
+void reset_root_marks(DistributedArray<VId, mpi::MultithreadComm>& array) {
+    auto& local_array = array.get_local_array();
+    parallel_for(0ull, local_array.size(), [&](std::size_t i) { reset_mark(local_array[i]); });
 }
 
-std::span<VertexParent> update_requests(std::span<VertexParent> prev_requests,
-                                        std::span<VertexParent> replies) {
-  auto unfinished_requests = parlay::filter(
-      replies, [&](VertexParent const &req) { return !is_root(req.parent); });
-  parallel_for(0, unfinished_requests.size(), [&](std::size_t i) {
-    prev_requests[i] = unfinished_requests[i];
-  });
-  return prev_requests.subspan(0, unfinished_requests.size());
+std::span<VertexParent> update_requests(std::span<VertexParent> prev_requests, std::span<VertexParent> replies) {
+    auto unfinished_requests = parlay::filter(replies, [&](VertexParent const& req) { return !is_root(req.parent); });
+    parallel_for(0, unfinished_requests.size(), [&](std::size_t i) { prev_requests[i] = unfinished_requests[i]; });
+    return prev_requests.subspan(0, unfinished_requests.size());
 }
 
-std::span<VertexParent> jump(DistributedArray<VId, mpi::MultithreadComm> &array,
-                             std::span<VertexParent> requests) {
-  auto extract_parent = [](VertexParent const &req) { return req.parent; };
-  auto construct_reply = [](VertexParent const &req, const VId &value) {
-    VertexParent reply;
-    reply.vertex = req.vertex;
-    reply.parent = value;
-    return reply;
-  };
-  auto replies = array.get_values(requests | std::ranges::views::as_const,
-                                  extract_parent, construct_reply);
-  // update parent with grandparent in distributed array
-  parallel_for(0, replies.size(), [&](std::size_t i) {
-    auto const &[vertex, grandparent] = replies[i];
-    array.get_local_value(vertex) = grandparent;
-  });
-  return update_requests(requests, replies);
+std::span<VertexParent> jump(DistributedArray<VId, mpi::MultithreadComm>& array, std::span<VertexParent> requests) {
+    auto extract_parent = [](VertexParent const& req) {
+        return req.parent;
+    };
+    auto construct_reply = [](VertexParent const& req, VId const& value) {
+        VertexParent reply;
+        reply.vertex = req.vertex;
+        reply.parent = value;
+        return reply;
+    };
+    auto replies = array.get_values(requests | std::ranges::views::as_const, extract_parent, construct_reply);
+    // update parent with grandparent in distributed array
+    parallel_for(0, replies.size(), [&](std::size_t i) {
+        auto const& [vertex, grandparent] = replies[i];
+        array.get_local_value(vertex)     = grandparent;
+    });
+    return update_requests(requests, replies);
 }
 
 void pointer_jumping(DistributedArray<VId, mpi::MultithreadComm>& array, mpi::MultithreadComm const& comm) {
@@ -154,17 +158,16 @@ ParentArray::ParentArray(Communicator const& comm, std::span<IndexValue<std::uin
     is_isolated_->set_values(isolated_vertices);
 }
 
-ParentArray::~ParentArray() = default;
-ParentArray::ParentArray(ParentArray &&) noexcept = default;
-ParentArray &ParentArray::operator=(ParentArray &&) noexcept = default;
+ParentArray::~ParentArray()                                 = default;
+ParentArray::ParentArray(ParentArray&&) noexcept            = default;
+ParentArray& ParentArray::operator=(ParentArray&&) noexcept = default;
 
 auto ParentArray::global_num_vertices() const -> std::size_t {
-    VId const   begin     = parents_->begin();
-    VId const   end       = parents_->end();
+    VId const begin = parents_->begin();
+    VId const end   = parents_->end();
 
-	
     std::size_t num_roots = parlay::count_if(parlay::iota(end - begin), [&](VId local_idx) {
-	VId global_idx = begin + local_idx;
+        VId        global_idx  = begin + local_idx;
         bool const is_root     = parents_->get_local_value(global_idx) == global_idx;
         bool const is_isolated = is_isolated_->get_local_value(global_idx);
         return is_root && !is_isolated;
@@ -173,31 +176,38 @@ auto ParentArray::global_num_vertices() const -> std::size_t {
 }
 
 auto ParentArray::global_num_isolated_vertices() const -> std::size_t {
-    VId const   begin     = parents_->begin();
-    VId const   end       = parents_->end();
+    VId const begin = parents_->begin();
+    VId const end   = parents_->end();
 
-	
     std::size_t num_isolated_vertices = parlay::count_if(parlay::iota(end - begin), [&](VId local_idx) {
-	VId global_idx = begin + local_idx;
+        VId        global_idx  = begin + local_idx;
         bool const is_isolated = is_isolated_->get_local_value(global_idx);
         return is_isolated;
     });
     return comm_->global_comm().allreduce_single(kamping::send_buf(num_isolated_vertices), kamping::op(std::plus<>{}));
 }
 
-default_init_vector<IndexValue<VId>>
-ParentArray::get_parents(std::span<VId const> vertices) const {
-  return parents_->get_values(vertices);
+default_init_vector<IndexValue<VId>> ParentArray::get_parents(std::span<VId const> vertices) const {
+    return parents_->get_values(vertices);
 }
-default_init_vector<VId> &ParentArray::get_local_array() {
-  return parents_->get_local_array();
+default_init_vector<VId>& ParentArray::get_local_array() {
+    return parents_->get_local_array();
 }
 void ParentArray::update(std::span<IndexedVId const> new_parents) {
-  return parents_->set_values(new_parents);
+    return parents_->set_values(new_parents);
 }
 void ParentArray::shortcut() {
-  KASSERT(parents_->global_size() < (std::numeric_limits<VId>::max() >> 2),
-          "Bit twiddling ...");
-  pointer_jumping(*parents_, comm_->global_comm());
+    KASSERT(parents_->global_size() < (std::numeric_limits<VId>::max() >> 2), "Bit twiddling ...");
+    tree_rooting::TreeRootingConfig config{.use_aggregation = true};
+    //{
+    //    // debugging
+    //    auto local_copy = parents_->get_local_array();
+    //    tree_rooting::pointer_jumping(config, local_copy, comm_->global_comm());
+    //    pointer_jumping(*parents_, comm_->global_comm());
+    //    if (local_copy != parents_->get_local_array()) {
+    //        std::abort();
+    //    }
+    //}
+    tree_rooting::pointer_jumping(config, parents_->get_local_array(), comm_->global_comm());
 }
 } // namespace kamsta

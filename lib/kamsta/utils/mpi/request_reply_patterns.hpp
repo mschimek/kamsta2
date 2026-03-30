@@ -1,0 +1,40 @@
+#pragma once
+
+#include <cstddef>
+
+#include <kamping/collectives/alltoall.hpp>
+
+#include "kamsta/utils/mpi_utils.hpp"
+namespace kamsta::mpi {
+
+template <typename Reply, typename Requests, typename GetTargetRankFn, typename MakeReplyFn, typename Communicator>
+auto request_reply(
+    Requests&              requests,
+    GetTargetRankFn const& get_target_rank,
+    MakeReplyFn const&     make_reply,
+    std::size_t            num_threads,
+    Communicator const&    comm
+) {
+    namespace kmp = kamping::params;
+    auto generate = [&](std::size_t idx) {
+        return requests[idx];
+    };
+    auto destination = [&](std::size_t idx) {
+        return get_target_rank(requests[idx]);
+    };
+    auto [send_buf, send_counts, send_displs] =
+        kamsta::mpi::prepare_send_buf(requests.size(), generate, destination, num_threads, comm);
+    auto [recv_requests, recv_counts, recv_displs] = comm.alltoallv(
+        kmp::send_buf(send_buf),
+        kmp::send_counts(send_counts),
+        kmp::send_displs(send_displs),
+        kmp::recv_counts_out(),
+        kmp::recv_displs_out()
+    );
+
+    default_init_vector<Reply> replies(recv_requests.size());
+    parallel_for(0, replies.size(), [&](std::size_t idx) { replies[idx] = make_reply(recv_requests[idx]); });
+    return comm.alltoallv(kmp::send_buf(replies), kmp::send_counts(recv_counts), kmp::send_displs(recv_displs));
+}
+
+} // namespace kamsta::mpi
