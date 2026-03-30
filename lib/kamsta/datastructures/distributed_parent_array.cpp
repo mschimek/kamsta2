@@ -1,9 +1,12 @@
 #include "kamsta/parlay/warnings_guard/primitives.hpp"
 
+#include <kamping/measurements/timer.hpp>
+#include <kamping/measurements/counter.hpp>
 #include "kamsta/datastructures/distributed_array.hpp"
 #include "kamsta/datastructures/distributed_parent_array.hpp"
 #include "kamsta/utils/parallelism.hpp"
 #include "kamsta/utils/utils.hpp"
+#include "kamsta/utils/measurements.hpp"
 
 #include <kamping/collectives/allreduce.hpp>
 #include <kassert/kassert.hpp>
@@ -112,17 +115,28 @@ std::span<VertexParent> jump(DistributedArray<VId, mpi::MultithreadComm> &array,
   return update_requests(requests, replies);
 }
 
-void pointer_jumping(DistributedArray<VId, mpi::MultithreadComm> &array,
-                     mpi::MultithreadComm const &comm) {
-  using namespace kamping;
-  mark_roots(array);
-  auto requests = generate_requests(array);
-  std::span<VertexParent> requests_view = requests;
-  do {
-    requests_view = jump(array, requests_view);
-  } while (comm.allreduce_single(send_buf(requests_view.size()),
-                                 kamping::op(kamping::ops::max<>())) > 0ull);
-  reset_root_marks(array);
+void pointer_jumping(DistributedArray<VId, mpi::MultithreadComm>& array, mpi::MultithreadComm const& comm) {
+    using namespace kamping;
+    using namespace kamping::measurements;
+
+    timer().synchronize_and_start("pointer-jumping-mark-roots");
+    mark_roots(array);
+    timer().stop_and_append();
+    timer().synchronize_and_start("pointer-jumping-generate-requests");
+    auto requests = generate_requests(array);
+    timer().stop_and_append();
+    std::span<VertexParent> requests_view = requests;
+    do {
+        counter().append(
+            "parent-array-pointer-jumping-requests",
+            static_cast<std::int64_t>(requests_view.size()),
+            kamsta::measurements::min_max_sum_agg_ops()
+        );
+        timer().synchronize_and_start("pointer-jumping-jump");
+        requests_view = jump(array, requests_view);
+        timer().stop_and_append();
+    } while (comm.allreduce_single(send_buf(requests_view.size()), kamping::op(kamping::ops::max<>())) > 0ull);
+    reset_root_marks(array);
 }
 } // namespace
 
