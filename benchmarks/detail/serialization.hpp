@@ -6,6 +6,11 @@
 #include "detail/configuration.hpp"
 #include "kamsta/algorithms/parameters.hpp"
 
+namespace kamsta::tree_rooting {
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(TreeRootingConfig,
+                                                  use_aggregation)
+} // namespace kamsta::tree_rooting
+
 namespace kamsta {
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     FilterBoruvkaParamters, basecase_degree_threshold,
@@ -15,7 +20,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     AlgoParameters, distributed_boruvka_vertex_threshold, compression_level,
     local_reduction_level, local_reduction_edge_threshold,
     vertex_compaction_level, twolevel_sorting_threshold, filter_parameters,
-    memory_log_level)
+    memory_log_level, tree_rooting_config)
 
 NLOHMANN_JSON_SERIALIZE_ENUM(
     MemoryConsumptionLogLevel,

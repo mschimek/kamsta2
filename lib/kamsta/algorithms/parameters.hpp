@@ -5,6 +5,7 @@
 #include <kamping/communicator.hpp>
 #include <kassert/kassert.hpp>
 
+#include "kamsta/algorithms/tree_rooting/tree_rooting.hpp"
 #include "kamsta/utils/memory_monitoring.hpp"
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -58,5 +59,6 @@ struct AlgoParameters {
       VertexCompactificationLevel::do_not_compact_in_first_round;
   MemoryConsumptionLogLevel memory_log_level =
       MemoryConsumptionLogLevel::none;
+  tree_rooting::TreeRootingConfig tree_rooting_config;
 };
 } // namespace kamsta

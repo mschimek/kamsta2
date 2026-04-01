@@ -1,92 +1,89 @@
+#include <vector>
+
 #include <kamping/collectives/allreduce.hpp>
 #include <kamping/measurements/counter.hpp>
 #include <kamping/measurements/timer.hpp>
+#include <fmt/ranges.h>
 
-#include "kamsta/algorithms/boruvka_substeps/misc.hpp"
-#include "kamsta/datastructures/edge_view.hpp"
 #include "kamsta/algorithms/boruvka_core.hpp"
+#include "kamsta/algorithms/boruvka_substeps/misc.hpp"
 #include "kamsta/algorithms/filter_substeps/edge_partitioning.hpp"
 #include "kamsta/algorithms/filter_substeps/filtering.hpp"
 #include "kamsta/algorithms/local_preprocessing/dispatcher.hpp"
 #include "kamsta/algorithms/mst_algorithms.hpp"
-#include "kamsta/datastructures/distributed_parent_array.hpp"
-
-#include "kamsta/parlay/warnings_guard/hash_table.hpp"
-
 #include "kamsta/datastructures/compression/uncompressed_graph_data.hpp"
-
-#include <spdlog/fmt/bundled/ranges.h>
-#include <vector>
+#include "kamsta/datastructures/distributed_parent_array.hpp"
+#include "kamsta/datastructures/edge_view.hpp"
+#include "kamsta/parlay/warnings_guard/hash_table.hpp"
 
 namespace kamsta {
 
 namespace {
 template <typename Comm>
-std::size_t global_number_vertices(Comm const &comm,
-                                   std::span<WEdgeId const> edges) {
-  using namespace kamping;
+std::size_t global_number_vertices(Comm const& comm, std::span<WEdgeId const> edges) {
+    using namespace kamping;
 
-  VId max_vertex = edges.empty() ? 0u : edges.back().get_src();
-  if (comm.allreduce_single(send_buf(edges.empty()),
-                            op(ops::logical_and<>{}))) {
-    return 0;
-  }
-  VId n = 1 + comm.allreduce_single(send_buf(max_vertex), op(ops::max<>{}));
-  return static_cast<std::size_t>(n);
+    VId max_vertex = edges.empty() ? 0u : edges.back().get_src();
+    if (comm.allreduce_single(send_buf(edges.empty()), op(ops::logical_and<>{}))) {
+        return 0;
+    }
+    VId n = 1 + comm.allreduce_single(send_buf(max_vertex), op(ops::max<>{}));
+    return static_cast<std::size_t>(n);
 }
 
 struct Result {
-  default_init_vector<GlobalEdgeId> mst_edge_ids;
-  default_init_vector<WEdgeId> leftover_edges;
+    default_init_vector<GlobalEdgeId> mst_edge_ids;
+    default_init_vector<WEdgeId>      leftover_edges;
 };
 
 struct GraphParams {
-  template <typename Comm>
-  GraphParams(std::size_t local_num_vertices, std::size_t local_num_edges,
-              Comm const &comm) {
-    using namespace kamping;
-    initial_global_num_vertices =
-        comm.allreduce_single(send_buf(local_num_vertices), op(std::plus<>{}));
-    initial_global_num_edges =
-        comm.allreduce_single(send_buf(local_num_edges), op(std::plus<>{}));
-  }
-  std::size_t initial_global_num_edges;
-  std::size_t initial_global_num_vertices;
+    template <typename Comm>
+    GraphParams(std::size_t local_num_vertices, std::size_t local_num_edges, Comm const& comm) {
+        using namespace kamping;
+        initial_global_num_vertices = comm.allreduce_single(send_buf(local_num_vertices), op(std::plus<>{}));
+        initial_global_num_edges    = comm.allreduce_single(send_buf(local_num_edges), op(std::plus<>{}));
+    }
+    std::size_t initial_global_num_edges;
+    std::size_t initial_global_num_vertices;
 };
 
 class RecursionTracker {
 public:
-  void descend_left() { computational_path.push_back('L'); }
-  void descend_right() { computational_path.push_back('R'); }
-  void return_back() {
-    KASSERT(computational_path.size() > 0);
-    computational_path.resize(computational_path.size() - 1);
-  }
-  [[nodiscard]] auto get_path() const -> std::string { return computational_path; }
-  [[nodiscard]] auto get_indent() const -> std::string {
-    return std::string(computational_path.size() * 2, ' ');
-  }
-  [[nodiscard]] auto get_label() const -> std::string {
-    return computational_path.empty() ? "root" : computational_path;
-  }
+    void descend_left() {
+        computational_path.push_back('L');
+    }
+    void descend_right() {
+        computational_path.push_back('R');
+    }
+    void return_back() {
+        KASSERT(computational_path.size() > 0);
+        computational_path.resize(computational_path.size() - 1);
+    }
+    [[nodiscard]] auto get_path() const -> std::string {
+        return computational_path;
+    }
+    [[nodiscard]] auto get_indent() const -> std::string {
+        return std::string(computational_path.size() * 2, ' ');
+    }
+    [[nodiscard]] auto get_label() const -> std::string {
+        return computational_path.empty() ? "root" : computational_path;
+    }
 
 private:
-  std::string computational_path;
+    std::string computational_path;
 };
 
-auto get_recursion_tracker() -> RecursionTracker & {
-  static RecursionTracker tracker;
-  return tracker;
+auto get_recursion_tracker() -> RecursionTracker& {
+    static RecursionTracker tracker;
+    return tracker;
 }
 
-void log_recursion(RecursionTracker const &tracker,
-                   std::string msg) {
-  auto logger = spdlog::get("root");
-  if (!logger) {
-      return;
-  }
-  SPDLOG_LOGGER_INFO(logger, "{}[{}] {}",
-      tracker.get_indent(), tracker.get_label(), msg);
+void log_recursion(RecursionTracker const& tracker, std::string msg) {
+    auto logger = spdlog::get("root");
+    if (!logger) {
+        return;
+    }
+    SPDLOG_LOGGER_INFO(logger, "{}[{}] {}", tracker.get_indent(), tracker.get_label(), msg);
 }
 
 struct StopRecursionResult {
@@ -133,134 +130,168 @@ auto stop_recursion(
 }
 
 struct StopRightRecursionResult {
-  bool        stop;
-  std::size_t global_num_heavy_edges;
+    bool        stop;
+    std::size_t global_num_heavy_edges;
 };
 
-auto stop_right_recursion(AlgoParameters const &algo_params,
-                                              std::size_t local_num_heavy_edges,
-                                              mpi::MultithreadComm const &comm) -> StopRightRecursionResult {
-  using namespace kamping;
-  std::size_t const global_num_heavy_edges =
-      comm.allreduce_single(send_buf(local_num_heavy_edges), op(std::plus<>{}));
+auto stop_right_recursion(
+    AlgoParameters const& algo_params, std::size_t local_num_heavy_edges, mpi::MultithreadComm const& comm
+) -> StopRightRecursionResult {
+    using namespace kamping;
+    std::size_t const global_num_heavy_edges =
+        comm.allreduce_single(send_buf(local_num_heavy_edges), op(std::plus<>{}));
 
-  const std::size_t threshold_size_edges =
-      algo_params.filter_parameters.stop_right_recursion_threshold_per_pe *
-      comm.size() * comm.thread_size();
-  return {.stop=global_num_heavy_edges < threshold_size_edges, .global_num_heavy_edges=global_num_heavy_edges};
+    std::size_t const threshold_size_edges =
+        algo_params.filter_parameters.stop_right_recursion_threshold_per_pe * comm.size() * comm.thread_size();
+    return {.stop = global_num_heavy_edges < threshold_size_edges, .global_num_heavy_edges = global_num_heavy_edges};
 }
 
 Result recursive_call(
-    AlgoParameters const &algo_params, GraphParams const &graph_params,
-    default_init_vector<WEdgeId> edges,
-    default_init_vector<GlobalEdgeId> mst_edge_ids, ParentArray &parent_array,
-    mpi::GridCommunicator<mpi::MultithreadComm> const &grid_comm) {
-  using namespace kamping;
-  using namespace kamping::measurements;
-  auto &recursion_tracker = get_recursion_tracker();
-  auto const& agg_ops = measurements::min_max_sum_agg_ops();
+    AlgoParameters const&                              algo_params,
+    GraphParams const&                                 graph_params,
+    default_init_vector<WEdgeId>                       edges,
+    default_init_vector<GlobalEdgeId>                  mst_edge_ids,
+    ParentArray&                                       parent_array,
+    mpi::GridCommunicator<mpi::MultithreadComm> const& grid_comm
+) {
+    using namespace kamping;
+    using namespace kamping::measurements;
+    auto&       recursion_tracker = get_recursion_tracker();
+    auto const& agg_ops           = measurements::min_max_sum_agg_ops();
 
-  counter().add("edges--" + recursion_tracker.get_path(),
-                static_cast<std::int64_t>(edges.size()), agg_ops);
+    counter().add("edges--" + recursion_tracker.get_path(), static_cast<std::int64_t>(edges.size()), agg_ops);
 
-  auto [stop, global_edges, stop_reason] =
-      stop_recursion(algo_params, graph_params, edges.size(), grid_comm.global_comm());
+    auto [stop, global_edges, stop_reason] =
+        stop_recursion(algo_params, graph_params, edges.size(), grid_comm.global_comm());
 
-  log_recursion(
-      recursion_tracker,
-      fmt::format(
-          "{:>12} edges, stop recursion: {} for reason: {}",
-          global_edges,
-          stop,
-          StopRecursionResult::to_string(stop_reason)
-      )
-  );
+    log_recursion(
+        recursion_tracker,
+        fmt::format(
+            "{:>12} edges, stop recursion: {} for reason: {}",
+            global_edges,
+            stop,
+            StopRecursionResult::to_string(stop_reason)
+        )
+    );
 
-  if (stop) {
-    log_recursion(recursion_tracker, fmt::format("{:>12} edges  -> basecase ({})", global_edges, StopRecursionResult::to_string(stop_reason)));
-    timer().synchronize_and_start("basecase-dist-boruvka");
-    Result r{.mst_edge_ids = boruvka_core(
-                 algo_params, std::move(edges), std::move(mst_edge_ids),
-                 parent_array, grid_comm, recursion_tracker.get_path()),
-             .leftover_edges = {}};
-    timer().stop_and_append();
-    return r;
-  }
-
-  auto [light_edges, heavy_edges] =
-      partition_edges(std::move(edges), grid_comm.global_comm());
-
-  counter().add("light_edges--" + recursion_tracker.get_path(),
-                static_cast<std::int64_t>(light_edges.size()), agg_ops);
-  counter().add("heavy_edges--" + recursion_tracker.get_path(),
-                static_cast<std::int64_t>(heavy_edges.size()), agg_ops);
-
-  {
-    std::size_t const global_heavy =
-        grid_comm.global_comm().allreduce_single(send_buf(heavy_edges.size()), op(std::plus<>{}));
-    log_recursion(recursion_tracker, fmt::format("Partitioned edges into  L:{} H:{}", global_edges - global_heavy, global_heavy));
-  }
-
-  timer().synchronize_and_start("filter-boruvka-left");
-  recursion_tracker.descend_left();
-  Result result =
-      recursive_call(algo_params, graph_params, std::move(light_edges),
-                     std::move(mst_edge_ids), parent_array, grid_comm);
-  recursion_tracker.return_back();
-  timer().stop_and_append();
-
-  timer().synchronize_and_start("filter-edges");
-  counter().add("leftover_edges--" + recursion_tracker.get_path(),
-                static_cast<std::int64_t>(result.leftover_edges.size()),
-                agg_ops);
-  heavy_edges =
-      do_global_edge_filtering(parent_array, grid_comm, std::move(heavy_edges),
-                               std::move(result.leftover_edges));
-  result.leftover_edges.clear();
-  timer().stop_and_append();
-  std::size_t global_num_vertices          = parent_array.global_num_vertices();
-  {
-      log_recursion(
-          recursion_tracker,
-          fmt::format("Global vertices reamining after shortcutting: {} ", global_num_vertices)
-      );
-      if (global_num_vertices <= 1) {
-          return result;
-      }
-  }
-
-  auto [stop_right, global_heavy_filtered] =
-      stop_right_recursion(algo_params, heavy_edges.size(), grid_comm.global_comm());
-
-  if (!stop_right) {
-    timer().synchronize_and_start("filter-boruvka-right");
-    {
-      timer().synchronize_and_start("redistribute-edges-before-recursion");
-      heavy_edges = sorting::sort_dispatch(
-          std::move(heavy_edges), grid_comm, SrcDstWeightIdOrder<WEdgeId>{},
-          algo_params.twolevel_sorting_threshold,
-          algo_params.memory_log_level);
-      timer().stop_and_append();
+    if (stop) {
+        log_recursion(
+            recursion_tracker,
+            fmt::format("{:>12} edges  -> basecase ({})", global_edges, StopRecursionResult::to_string(stop_reason))
+        );
+        timer().synchronize_and_start("basecase-dist-boruvka");
+        Result r{
+            .mst_edge_ids = boruvka_core(
+                algo_params,
+                std::move(edges),
+                std::move(mst_edge_ids),
+                parent_array,
+                grid_comm,
+                recursion_tracker.get_path()
+            ),
+            .leftover_edges = {}
+        };
+        timer().stop_and_append();
+        return r;
     }
-    recursion_tracker.descend_right();
-    result =
-        recursive_call(algo_params, graph_params, std::move(heavy_edges),
-                       std::move(result.mst_edge_ids), parent_array, grid_comm);
+
+    auto [light_edges, heavy_edges] = partition_edges(std::move(edges), grid_comm.global_comm());
+
+    counter()
+        .add("light_edges--" + recursion_tracker.get_path(), static_cast<std::int64_t>(light_edges.size()), agg_ops);
+    counter()
+        .add("heavy_edges--" + recursion_tracker.get_path(), static_cast<std::int64_t>(heavy_edges.size()), agg_ops);
+
+    {
+        std::size_t const global_heavy =
+            grid_comm.global_comm().allreduce_single(send_buf(heavy_edges.size()), op(std::plus<>{}));
+        log_recursion(
+            recursion_tracker,
+            fmt::format("Partitioned edges into  L:{} H:{}", global_edges - global_heavy, global_heavy)
+        );
+    }
+
+    timer().synchronize_and_start("filter-boruvka-left");
+    recursion_tracker.descend_left();
+    Result result = recursive_call(
+        algo_params,
+        graph_params,
+        std::move(light_edges),
+        std::move(mst_edge_ids),
+        parent_array,
+        grid_comm
+    );
     recursion_tracker.return_back();
     timer().stop_and_append();
-  } else {
-    log_recursion(recursion_tracker, fmt::format("{:>12} edges  -> leftover; remaining global vertices {}", global_heavy_filtered, global_num_vertices));
-    result.leftover_edges = std::move(heavy_edges);
-  }
-  return result;
+
+    timer().synchronize_and_start("filter-edges");
+    counter().add(
+        "leftover_edges--" + recursion_tracker.get_path(),
+        static_cast<std::int64_t>(result.leftover_edges.size()),
+        agg_ops
+    );
+    heavy_edges =
+        do_global_edge_filtering(parent_array, grid_comm, std::move(heavy_edges), std::move(result.leftover_edges));
+    result.leftover_edges.clear();
+    timer().stop_and_append();
+    std::size_t global_num_vertices = parent_array.global_num_vertices();
+    {
+        log_recursion(
+            recursion_tracker,
+            fmt::format("Global vertices reamining after shortcutting: {} ", global_num_vertices)
+        );
+        if (global_num_vertices <= 1) {
+            return result;
+        }
+    }
+
+    auto [stop_right, global_heavy_filtered] =
+        stop_right_recursion(algo_params, heavy_edges.size(), grid_comm.global_comm());
+
+    if (!stop_right) {
+        timer().synchronize_and_start("filter-boruvka-right");
+        {
+            timer().synchronize_and_start("redistribute-edges-before-recursion");
+            heavy_edges = sorting::sort_dispatch(
+                std::move(heavy_edges),
+                grid_comm,
+                SrcDstWeightIdOrder<WEdgeId>{},
+                algo_params.twolevel_sorting_threshold,
+                algo_params.memory_log_level
+            );
+            timer().stop_and_append();
+        }
+        recursion_tracker.descend_right();
+        result = recursive_call(
+            algo_params,
+            graph_params,
+            std::move(heavy_edges),
+            std::move(result.mst_edge_ids),
+            parent_array,
+            grid_comm
+        );
+        recursion_tracker.return_back();
+        timer().stop_and_append();
+    } else {
+        log_recursion(
+            recursion_tracker,
+            fmt::format(
+                "{:>12} edges  -> leftover; remaining global vertices {}",
+                global_heavy_filtered,
+                global_num_vertices
+            )
+        );
+        result.leftover_edges = std::move(heavy_edges);
+    }
+    return result;
 }
 
 std::size_t get_num_local_vertices(std::span<WEdgeId> edges) {
-  if (edges.empty()) {
-    return 0u;
-  }
-  auto [min_it, max_it] = find_min_max(edges);
-  return 1u + (max_it->get_src() - min_it->get_src());
+    if (edges.empty()) {
+        return 0u;
+    }
+    auto [min_it, max_it] = find_min_max(edges);
+    return 1u + (max_it->get_src() - min_it->get_src());
 }
 
 template <typename Edges>
@@ -312,7 +343,7 @@ auto filter_boruvka_impl(
         static_cast<std::int64_t>(isolated_vertices.size()),
         measurements::min_max_sum_agg_ops()
     );
-    ParentArray parent_array(grid_comm, isolated_vertices, global_n);
+    ParentArray parent_array(algo_params.tree_rooting_config, grid_comm, isolated_vertices, global_n);
 
     Result r = recursive_call(
         algo_params,
@@ -341,66 +372,60 @@ auto filter_boruvka_impl(
     }
     return r.mst_edge_ids;
 }
-BoruvkaResult filter_boruvka_setup(AlgoParameters const &algo_params,
-                                   std::vector<WEdge> &&edges,
-                                   mpi::MultithreadComm &comm) {
-  auto gather_root_logger = spdlog::get("gather");
-  using namespace kamping;
-  using namespace kamping::measurements;
-  comm.set_thread_size(algo_params.num_threads);
-  timer().synchronize_and_start("local_converting");
-  default_init_vector<WEdge> d_edges(edges.size());
-  parallel_for(0u, edges.size(),
-               [&](std::size_t i) { d_edges[i] = std::move(edges[i]); });
-  edges.clear();
-  dump(std::move(edges));
-  timer().stop_and_append();
-
-  timer().synchronize_and_start("local_graph_reduction");
-  auto [reduced_edges, mst_edges] =
-      preprocessing_new(algo_params, std::move(d_edges), comm);
-  timer().stop_and_append();
-
-  BoruvkaResult result_object;
-  switch (algo_params.compression_level) {
-  case CompressionLevel::do_not_compress: {
-    timer().synchronize_and_start("input_compression");
-    counter().add("edges_after_discard",
-                  static_cast<std::int64_t>(reduced_edges.size()));
-    UncompressedGraph<WEdge, WEdgeId> input_data(reduced_edges);
-    dump(std::move(reduced_edges));
+BoruvkaResult
+filter_boruvka_setup(AlgoParameters const& algo_params, std::vector<WEdge>&& edges, mpi::MultithreadComm& comm) {
+    auto gather_root_logger = spdlog::get("gather");
+    using namespace kamping;
+    using namespace kamping::measurements;
+    comm.set_thread_size(algo_params.num_threads);
+    timer().synchronize_and_start("local_converting");
+    default_init_vector<WEdge> d_edges(edges.size());
+    parallel_for(0u, edges.size(), [&](std::size_t i) { d_edges[i] = std::move(edges[i]); });
+    edges.clear();
+    dump(std::move(edges));
     timer().stop_and_append();
-    timer().synchronize_and_start("filter_boruvka_core");
-    default_init_vector<GlobalEdgeId> mst_edge_ids;
-    mst_edge_ids =
-        filter_boruvka_impl(algo_params, input_data.get_wedges_with_id(),
-                            std::move(mst_edge_ids), comm);
+
+    timer().synchronize_and_start("local_graph_reduction");
+    auto [reduced_edges, mst_edges] = preprocessing_new(algo_params, std::move(d_edges), comm);
     timer().stop_and_append();
-    auto input_edges = input_data.extract_wedges();
-    result_object.mst_edges = RedistributeMstEdges{comm}.execute(
-        std::span<WEdge const>{input_edges},
-        std::span<GlobalEdgeId const>{mst_edge_ids});
-    result_object.mst_edge_ids = std::move(mst_edge_ids);
-    result_object.mst_edges.insert(result_object.mst_edges.end(), mst_edges.begin(), mst_edges.end());
-    break;
-  }
-  default: {
-    std::abort();
-  }
-  }
-  return result_object;
+
+    BoruvkaResult result_object;
+    switch (algo_params.compression_level) {
+        case CompressionLevel::do_not_compress: {
+            timer().synchronize_and_start("input_compression");
+            counter().add("edges_after_discard", static_cast<std::int64_t>(reduced_edges.size()));
+            UncompressedGraph<WEdge, WEdgeId> input_data(reduced_edges);
+            dump(std::move(reduced_edges));
+            timer().stop_and_append();
+            timer().synchronize_and_start("filter_boruvka_core");
+            default_init_vector<GlobalEdgeId> mst_edge_ids;
+            mst_edge_ids =
+                filter_boruvka_impl(algo_params, input_data.get_wedges_with_id(), std::move(mst_edge_ids), comm);
+            timer().stop_and_append();
+            auto input_edges        = input_data.extract_wedges();
+            result_object.mst_edges = RedistributeMstEdges{comm}.execute(
+                std::span<WEdge const>{input_edges},
+                std::span<GlobalEdgeId const>{mst_edge_ids}
+            );
+            result_object.mst_edge_ids = std::move(mst_edge_ids);
+            result_object.mst_edges.insert(result_object.mst_edges.end(), mst_edges.begin(), mst_edges.end());
+            break;
+        }
+        default: {
+            std::abort();
+        }
+    }
+    return result_object;
 }
 } // namespace
 
-BoruvkaResult filter_boruvka_debug(AlgoParameters const &algo_params,
-                                   std::vector<WEdge> &&edges) {
-  mpi::MultithreadComm comm;
-  return filter_boruvka_setup(algo_params, std::move(edges), comm);
+BoruvkaResult filter_boruvka_debug(AlgoParameters const& algo_params, std::vector<WEdge>&& edges) {
+    mpi::MultithreadComm comm;
+    return filter_boruvka_setup(algo_params, std::move(edges), comm);
 }
 
-std::vector<WEdge> filter_boruvka(AlgoParameters const &algo_params,
-                                  std::vector<WEdge> &&edges) {
-  mpi::MultithreadComm comm;
-  return filter_boruvka_setup(algo_params, std::move(edges), comm).mst_edges;
+std::vector<WEdge> filter_boruvka(AlgoParameters const& algo_params, std::vector<WEdge>&& edges) {
+    mpi::MultithreadComm comm;
+    return filter_boruvka_setup(algo_params, std::move(edges), comm).mst_edges;
 }
 } // namespace kamsta
