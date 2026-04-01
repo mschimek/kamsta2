@@ -34,8 +34,18 @@ auto make_aggregated_requests(std::span<idx_t> root_array, std::span<idx_t> loca
     parlay::hashtable<parlay::hash_numeric<idx_t>> request_buffer(root_array.size(), parlay::hash_numeric<idx_t>{});
     parallel_for(0, local_request_array.size(), [&](std::size_t idx) {
         auto succ = root_array[local_request_array[idx]];
-        // KASSERT(!bits::has_root_flag(succ), "Do not continue on already finised elements.");
+        KASSERT(!bits::has_root_flag(succ), "Do not continue on already finised elements.");
         request_buffer.insert(succ);
+    });
+    return request_buffer;
+}
+
+auto make_requests(std::span<idx_t> root_array, std::span<idx_t> local_request_array) {
+    default_init_vector<idx_t> request_buffer(local_request_array.size());
+    parallel_for(0, local_request_array.size(), [&](std::size_t idx) {
+        auto succ = root_array[local_request_array[idx]];
+        KASSERT(!bits::has_root_flag(succ), "Do not continue on already finised elements.");
+        request_buffer[idx] = succ;
     });
     return request_buffer;
 }
@@ -71,6 +81,50 @@ auto update_via_lookup(
     return unfinished_elems.size();
 }
 
+auto update_via_read_offsets(
+    std::ranges::forward_range auto const& recv_replies,
+    std::span<idx_t>                       root_array,
+    std::span<idx_t>                       local_request_array,
+    std::vector<int> const&                write_offsets,
+    std::size_t                            num_threads,
+    Distribution const&                    dist
+) -> std::size_t {
+    auto const comm_size = write_offsets.size();
+    auto       tasks     = kamsta::mpi::create_tasks(local_request_array.size(), num_threads, comm_size);
+
+    // Phase 1: parallel counting: each chunk counts how many elements target each rank
+    parallel_for(0, tasks.size(), [&](std::size_t t) {
+        auto& task = tasks[t];
+        for (std::size_t j = task.idx_begin_; j < task.idx_end_; ++j) {
+            auto target = dist.get_owner(root_array[local_request_array[j]]);
+            ++task.send_counts_[target];
+        }
+    });
+
+    // Phase 2: sequential prefix sum: turns per-chunk counts into per-chunk offsets
+    kamsta::mpi::compute_send_counts_displs(tasks, comm_size);
+
+    // Phase 3: parallel write-back:  each chunk consumes replies from its computed offsets
+    parallel_for(0, tasks.size(), [&](std::size_t t) {
+        auto& task = tasks[t];
+        for (std::size_t j = task.idx_begin_; j < task.idx_end_; ++j) {
+            auto local_idx = local_request_array[j];
+            auto target    = dist.get_owner(root_array[local_idx]);
+            auto pos       = static_cast<std::size_t>(write_offsets[target]) + task.send_counts_[target];
+            ++task.send_counts_[target];
+            root_array[local_idx] = recv_replies[pos];
+        }
+    });
+
+    // Phase 4: parallel stream compaction
+    auto is_unfinished = parlay::delayed_tabulate(local_request_array.size(), [&](std::size_t i) noexcept {
+        return !bits::has_root_flag(root_array[local_request_array[i]]);
+    });
+    auto unfinished    = parlay::pack(local_request_array, is_unfinished);
+    parallel_for(0, unfinished.size(), [&](std::size_t idx) { local_request_array[idx] = unfinished[idx]; });
+    return unfinished.size();
+}
+
 template <typename Communicator>
 class DoublingWithAggregation : public DoublingStrategy<Communicator> {
 public:
@@ -98,16 +152,44 @@ public:
             return Reply{.req_succ = request, .succ = root_array[local_idx]};
         };
 
-        default_init_vector<Reply> replies;
-        auto&                      comm = *(this->comm_);
-        replies =
+        auto& comm = *(this->comm_);
+        auto [replies, _] =
             kamsta::mpi::request_reply<Reply>(request_buffer, get_target_rank, make_reply, comm.thread_size(), comm);
 
         std::size_t const num_remaining_elems = update_via_lookup(replies, root_array, local_request_array);
         return local_request_array.first(num_remaining_elems);
     }
+};
 
-private:
+template <typename Communicator>
+class DoublingWithoutAggregation : public DoublingStrategy<Communicator> {
+public:
+    using DoublingStrategy<Communicator>::DoublingStrategy;
+    DoublingWithoutAggregation(TreeRootingConfig config, Communicator const& comm)
+        : DoublingStrategy<Communicator>(config, comm) {}
+
+    auto
+    execute_doubling_step(std::span<idx_t> root_array, std::span<idx_t> local_request_array, Distribution const& dist)
+        -> std::span<idx_t> final {
+        auto request_buffer = make_requests(root_array, local_request_array);
+
+        auto get_target_rank = [&](idx_t const& request) {
+            return dist.get_owner_signed(request);
+        };
+
+        auto make_reply = [&](idx_t const& request) {
+            auto local_idx = dist.get_local_idx(request, this->comm_->rank());
+            return root_array[local_idx];
+        };
+
+        auto& comm = *(this->comm_);
+        auto [replies, write_offsets] =
+            kamsta::mpi::request_reply<idx_t>(request_buffer, get_target_rank, make_reply, comm.thread_size(), comm);
+
+        std::size_t const num_remaining_elems =
+            update_via_read_offsets(replies, root_array, local_request_array, write_offsets, comm.thread_size(), dist);
+        return local_request_array.first(num_remaining_elems);
+    }
 };
 
 template <typename Communicator>
@@ -116,7 +198,7 @@ auto select_doubling_strategy(TreeRootingConfig const& config, Communicator cons
     if (config.use_aggregation) {
         return std::make_unique<DoublingWithAggregation<Communicator>>(config, comm);
     }
-    return nullptr;
+    return std::make_unique<DoublingWithoutAggregation<Communicator>>(config, comm);
 }
 
 auto initialize(std::span<VId> local_parent_array, Distribution const& dist, std::size_t rank) {

@@ -34,7 +34,10 @@ auto request_reply(
 
     default_init_vector<Reply> replies(recv_requests.size());
     parallel_for(0, replies.size(), [&](std::size_t idx) { replies[idx] = make_reply(recv_requests[idx]); });
-    return comm.alltoallv(kmp::send_buf(replies), kmp::send_counts(recv_counts), kmp::send_displs(recv_displs));
+    auto recv_replies = comm.alltoallv(kmp::send_buf(replies), kmp::send_counts(recv_counts), kmp::send_displs(recv_displs));
+
+    // send_displs (for requests) have to be same as recv_displs for replies
+    return std::make_pair(std::move(recv_replies), std::move(send_displs));
 }
 
 } // namespace kamsta::mpi
