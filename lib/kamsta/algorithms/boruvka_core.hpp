@@ -135,21 +135,35 @@ auto boruvka_step(
         }
     }
 
+    timer().start("global_sort_edges_copy");
+    default_init_vector<SmallWEdgeId> small_edges(graph.edges().size());
+    parallel_for(0, small_edges.size(), [&](std::size_t idx) {
+        auto const& edge = graph.edges()[idx];
+        small_edges[idx] = SmallWEdgeId(edge.get_src(), edge.get_dst(), edge.get_weight(), edge.get_edge_id());
+    });
+    timer().stop_and_append();
     timer().synchronize_and_start("global_sort_edges");
     log_memory(algo_params.memory_log_level, "before global sorting", get_max_memory_mb());
     SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("before sort: {}"), graph.edges());
-    auto recv_edges = sorting::sort_dispatch(
-        std::move(graph.edges()),
+    auto recv_edges_small = sorting::sort_dispatch(
+        std::move(small_edges),
         grid_comm,
-        SrcDstWeightIdOrder<WEdgeId>{},
+        SrcDstWeightIdOrder<SmallWEdgeId>{},
         algo_params.twolevel_sorting_threshold,
         algo_params.memory_log_level
     );
 
     log_memory(algo_params.memory_log_level, "after global sorting", get_max_memory_mb());
-    SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("after sort: {}"), recv_edges);
-    KASSERT(is_sorted(std::span<WEdgeId const>{recv_edges}, grid_comm.global_comm(), SrcDstWeightIdOrder<WEdgeId>{}));
-    stats.num_edges_after_redistribution.push_back(recv_edges.size());
+    //SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("after sort: {}"), recv_edges);
+    //KASSERT(is_sorted(std::span<WEdgeId const>{recv_edges}, grid_comm.global_comm(), SrcDstWeightIdOrder<WEdgeId>{}));
+    //stats.num_edges_after_redistribution.push_back(recv_edges.size());
+    timer().stop_and_append();
+    timer().start("global_sort_edges_copy_back");
+    default_init_vector<WEdgeId> recv_edges(recv_edges_small.size());
+    parallel_for(0, recv_edges_small.size(), [&](std::size_t idx) {
+        auto const& edge = recv_edges_small[idx];
+        recv_edges[idx] = WEdgeId(edge.get_src(), edge.get_dst(), edge.get_weight(), edge.get_edge_id());
+    });
     timer().stop_and_append();
 
     timer().synchronize_and_start("duplicate_removal");

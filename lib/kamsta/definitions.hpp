@@ -132,6 +132,70 @@ struct WEdgeId {
   }
 };
 
+struct SmallWEdgeId {
+    std::uint32_t           src_;
+    std::uint32_t           dst_;
+    Weight        weight_;
+    std::uint32_t global_id_lo_;
+    std::uint32_t global_id_hi_;
+
+    Weight get_weight() const {
+        return weight_;
+    }
+    VId get_src() const {
+        return src_;
+    }
+    void set_src(VId src) {
+        src_ = src;
+    }
+
+    VId get_dst() const {
+        return dst_;
+    }
+    void set_dst(VId dst) {
+        dst_ = dst;
+    }
+
+    GlobalEdgeId get_global_id() const {
+        return (static_cast<GlobalEdgeId>(global_id_hi_) << 32) | static_cast<GlobalEdgeId>(global_id_lo_);
+    }
+
+    std::uint64_t get_edge_id() const {
+        return get_global_id();
+    }
+
+    void set_global_id(GlobalEdgeId id) {
+        global_id_lo_ = static_cast<std::uint32_t>(id & 0xFFFFFFFFu);
+        global_id_hi_ = static_cast<std::uint32_t>(id >> 32);
+    }
+
+    void set_weight_and_edge_id(uint64_t weight, uint64_t id) {
+        weight_ = static_cast<Weight>(weight);
+        set_global_id(id);
+    }
+
+    SmallWEdgeId() noexcept = default;
+
+    SmallWEdgeId(VId src, VId dst, Weight weight, GlobalEdgeId global_id) noexcept
+        : src_{static_cast<std::uint32_t>(src)},
+          dst_{static_cast<std::uint32_t>(dst)},
+          weight_{weight},
+          global_id_lo_{static_cast<std::uint32_t>(global_id & 0xFFFFFFFFu)},
+          global_id_hi_{static_cast<std::uint32_t>(global_id >> 32)} {}
+
+    SmallWEdgeId(WEdge const& edge, GlobalEdgeId global_id) noexcept
+        : src_{static_cast<std::uint32_t>(edge.get_src())},
+          dst_{static_cast<std::uint32_t>(edge.get_dst())},
+          weight_{edge.get_weight()},
+          global_id_lo_{static_cast<std::uint32_t>(global_id & 0xFFFFFFFFu)},
+          global_id_hi_{static_cast<std::uint32_t>(global_id >> 32)} {}
+
+    friend std::ostream& operator<<(std::ostream& out, SmallWEdgeId const& edge) {
+        return out << "(" << edge.get_src() << ", " << edge.get_dst() << ", " << edge.get_weight() << ", "
+                   << edge.get_global_id() << ")";
+    }
+};
+
 struct LocalWEdgeId {
   LocalVId src_;
   LocalVId dst_;
@@ -463,6 +527,7 @@ struct parallel {};
 
 template <> struct fmt::formatter<kamsta::WEdge> : fmt::ostream_formatter {};
 template <> struct fmt::formatter<kamsta::WEdgeId> : fmt::ostream_formatter {};
+template <> struct fmt::formatter<kamsta::SmallWEdgeId> : fmt::ostream_formatter {};
 template <> struct fmt::formatter<kamsta::Edge> : fmt::ostream_formatter {};
 template <>
 struct fmt::formatter<kamsta::LocalWEdgeId> : fmt::ostream_formatter {};
