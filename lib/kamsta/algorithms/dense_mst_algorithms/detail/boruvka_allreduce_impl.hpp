@@ -384,15 +384,20 @@ auto dense_boruvka_allreduce_impl(std::size_t const n,
 
   if (parent_array) {
     KASSERT(vertex_table);
-    default_init_vector<ParentArray::IndexedVId> pa_updates(
-        vertex_table->num_owned_vertices());
-    parallel_for(0, vertex_table->num_owned_vertices(), [&](std::size_t i) {
+    default_init_vector<ParentArray::IndexedVId> pa_updates;
+    for (std::size_t i = 0; i < vertex_table->num_owned_vertices(); ++i) {
       VId compacted_vertex_id = i + vertex_table->begin_owned_compactified_id();
       VId parent =
           parents_storage[compacted_vertex_id].load(std::memory_order_relaxed);
-      pa_updates[i].index = vertex_table->get_original(compacted_vertex_id);
-      pa_updates[i].value = vertex_table->get_original(parent);
-    });
+      if (compacted_vertex_id == parent) {
+        continue; // skip isolated/self-pointing vertices to avoid overwriting
+                   // parent array state set in other branches
+      }
+      ParentArray::IndexedVId elem;
+      elem.index = vertex_table->get_original(compacted_vertex_id);
+      elem.value = vertex_table->get_original(parent);
+      pa_updates.push_back(elem);
+    }
 
     SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "vertex lookup {} {}",
                         vertex_table->begin_owned_compactified_id(),
@@ -400,9 +405,11 @@ auto dense_boruvka_allreduce_impl(std::size_t const n,
     SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "pa updates {}", pa_updates);
 
     std::ostringstream oss;
-    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "parent array {}",
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "before parent array {}",
                         parent_array->get_local_array());
     parent_array->update(pa_updates);
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "after parent array {}",
+                        parent_array->get_local_array());
   }
   return mst_edge_global_ids;
 }
