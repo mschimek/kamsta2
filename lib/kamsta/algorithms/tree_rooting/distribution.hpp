@@ -15,21 +15,14 @@ class Distribution {
 public:
     using idx_t = std::uint64_t;
     template <typename Communicator>
-    Distribution(std::size_t local_size, Communicator const& comm) : offset_(comm.size() + 1),
-                                                                     local_size_{local_size} {
+    Distribution(std::size_t local_size, Communicator const& comm)
+        : local_rank_(comm.rank()),
+          offset_(comm.size() + 1),
+          local_size_{local_size} {
         namespace kmp        = kamping::params;
         offset_[comm.rank()] = local_size;
         comm.allgather(kmp::send_recv_buf(std::span{offset_}.subspan(0, comm.size())));
         std::exclusive_scan(offset_.begin(), offset_.end(), offset_.begin(), std::size_t{0});
-        uniform_local_size_ = is_size_uniform();
-    }
-
-    template <std::ranges::forward_range Range>
-        requires std::ranges::sized_range<Range> && std::convertible_to<std::ranges::range_value_t<Range>, std::size_t>
-    Distribution(Range&& offsets, kamping::Communicator<> const& comm) : offset_(offsets.begin(), offsets.end()) {
-        KASSERT(offset_.size() == comm.size() + 1, "Offsets size must be comm.size() + 1");
-        KASSERT(std::ranges::is_sorted(offset_), "Offsets must be monotonically increasing");
-        local_size_         = offset_[comm.rank() + 1] - offset_[comm.rank()];
         uniform_local_size_ = is_size_uniform();
     }
 
@@ -65,12 +58,16 @@ public:
         return idx >= index_range_begin(rank) && idx < index_range_end(rank);
     }
 
-    [[nodiscard]] auto get_local_idx(idx_t idx, std::size_t rank) const -> idx_t {
+    [[nodiscard]] auto get_local_id(idx_t idx, std::size_t rank) const -> idx_t {
         KASSERT(is_local(idx, rank));
         return idx - index_range_begin(rank);
     }
+    [[nodiscard]] auto get_local_id(idx_t idx) const -> idx_t {
+        KASSERT(is_local(idx, local_rank_));
+        return idx - index_range_begin(local_rank_);
+    }
 
-    [[nodiscard]] auto get_global_idx(idx_t idx, std::size_t rank) const -> idx_t {
+    [[nodiscard]] auto get_global_id(idx_t idx, std::size_t rank) const -> idx_t {
         return idx + index_range_begin(rank);
     }
 
@@ -99,6 +96,7 @@ private:
     }
 
 private:
+    std::size_t              local_rank_;
     std::vector<std::size_t> offset_;
     std::size_t              local_size_;
     bool                     uniform_local_size_;

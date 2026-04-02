@@ -11,6 +11,7 @@
 #include "kamsta/algorithms/filter_substeps/filtering.hpp"
 #include "kamsta/algorithms/local_preprocessing/dispatcher.hpp"
 #include "kamsta/algorithms/mst_algorithms.hpp"
+#include "kamsta/utils/measurements.hpp"
 #include "kamsta/datastructures/compression/uncompressed_graph_data.hpp"
 #include "kamsta/datastructures/distributed_parent_array.hpp"
 #include "kamsta/datastructures/edge_view.hpp"

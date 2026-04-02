@@ -62,6 +62,10 @@ public:
     return local_vertex_handler_.get_vertex_range();
   }
 
+  LocalVertexHandler const& local_vertex_handler() const {
+      return local_vertex_handler_;
+  }
+
   NeighborSplitVertexLocator const &vertex_locator() const {
     return vertex_locator_;
   }

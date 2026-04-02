@@ -78,8 +78,7 @@ auto boruvka_step(
 
         timer().synchronize_and_start("contract_components");
         SPDLOG_DEBUG("contract components");
-        ComponentContraction{graph, vertex_representatives, grid_comm.global_comm(), algo_params.num_threads}
-            .compute_representatives();
+        compute_representatives(algo_params, graph, vertex_representatives, grid_comm.global_comm());
 
         SPDLOG_LOGGER_DEBUG(
             spdlog::get("gather"),
