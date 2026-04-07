@@ -331,7 +331,14 @@ auto filter_boruvka_impl(
 ) {
     using namespace kamping;
     using namespace kamping::measurements;
-    mpi::GridCommunicator<mpi::MultithreadComm> grid_comm(comm, algo_params.max_ranks_per_compute_node);
+    timer().synchronize_and_start("make_grid_comm");
+    auto grid_comm = mpi::make_grid_comm(comm, algo_params);
+    kamping::measurements::counter().append(
+        "intra-comm-size",
+        static_cast<std::int64_t>(grid_comm.intra_node_comm().size()),
+        {kamping::measurements::GlobalAggregationMode::min, kamping::measurements::GlobalAggregationMode::max}
+    );
+    timer().stop_and_append();
 
     GraphParams const graph_params{get_num_local_vertices(augmented_edges), augmented_edges.size(), comm};
 

@@ -16,11 +16,18 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     FilterBoruvkaParamters, basecase_degree_threshold,
     stop_right_recursion_threshold_per_pe, local_edge_threshold_number)
 
+NLOHMANN_JSON_SERIALIZE_ENUM(
+    GridCommMode,
+    {{GridCommMode::topology_aware, "topology_aware"},
+     {GridCommMode::balanced, "balanced"},
+     {GridCommMode::manual, "manual"}})
+
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     AlgoParameters, distributed_boruvka_vertex_threshold, compression_level,
     local_reduction_level, local_reduction_edge_threshold,
     vertex_compaction_level, twolevel_sorting_threshold, filter_parameters,
-    memory_log_level, tree_rooting_config)
+    memory_log_level, tree_rooting_config, grid_comm_mode,
+    innermost_communicator_size)
 
 NLOHMANN_JSON_SERIALIZE_ENUM(
     MemoryConsumptionLogLevel,
@@ -68,6 +75,6 @@ NLOHMANN_JSON_SERIALIZE_ENUM(CheckLevel,
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     Parameters, git_tag, kagen_option_string, num_iterations, num_pe,
-    num_threads, max_ranks_per_compute_node, check_level, spdlog_level,
+    num_threads, check_level, spdlog_level,
     algorithm, regenerate_input, algo_params)
 } // namespace mst::benchmark

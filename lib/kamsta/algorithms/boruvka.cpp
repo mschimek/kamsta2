@@ -34,7 +34,14 @@ auto boruvka_impl(AlgoParameters const& algo_params, std::vector<WEdge>&& edges,
     auto gather_root_logger = spdlog::get("gather");
     using namespace kamping;
     using namespace kamping::measurements;
-    mpi::GridCommunicator<mpi::MultithreadComm> grid_comm(comm, algo_params.max_ranks_per_compute_node);
+    timer().synchronize_and_start("make_grid_comm");
+    auto grid_comm = mpi::make_grid_comm(comm, algo_params);
+    kamping::measurements::counter().append(
+          "intra-comm-size",
+          static_cast<std::int64_t>(grid_comm.intra_node_comm().size()),
+          {kamping::measurements::GlobalAggregationMode::min,
+           kamping::measurements::GlobalAggregationMode::max});
+    timer().stop_and_append();
 
     comm.set_thread_size(algo_params.num_threads);
     timer().synchronize_and_start("local_converting");

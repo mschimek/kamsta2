@@ -9,8 +9,16 @@
 #include <magic_enum/magic_enum.hpp>
 
 #include "kamsta/algorithms/parameters.hpp"
+#include "kamsta/utils/mpi/grid_communicators.hpp"
 
 namespace mst::benchmark {
+
+namespace {
+auto get_max_ranks_per_node() -> std::size_t {
+    auto const& comm                       = kamping::comm_world();
+    std::size_t max_ranks_per_compute_node = kamsta::mpi::get_ranks_per_node(kamping::comm_world());
+    return comm.allreduce_single(kamping::send_buf(max_ranks_per_compute_node), kamping::op(kamping::ops::max<>{}));
+}
 
 template <typename Enum>
 auto string_map() -> std::map<std::string, Enum> {
@@ -69,7 +77,8 @@ inline std::size_t read_omp_num_threads() {
     }
     return static_cast<std::size_t>(num_threads);
 }
-
+} // namespace
+//
 Parameters parse(std::span<char*> args) {
     mst::benchmark::Parameters params;
     CLI::App                   app{"MST Benchmark"};
@@ -155,12 +164,20 @@ Parameters parse(std::span<char*> args) {
         "the initial graph. Saves memory for large inputs."
     );
 
+    app.add_option(
+           "--grid-comm-mode",
+           params.algo_params.grid_comm_mode,
+           "grid communicator mode [topology_aware, balanced, manual]"
+    )
+        ->transform(CLI::CheckedTransformer(string_map<kamsta::GridCommMode>(), CLI::ignore_case, normalize_hyphens));
     app.add_option("--json-output-path", params.json_output_path, "path to json output");
     app.add_option("--max-weight", params.maximum_weight, "maximum weight of an edge");
-    app.add_option(
-        "--max-ranks-per-compute-node",
-        params.max_ranks_per_compute_node,
-        "number of ranks residing on one compute node"
+
+    params.algo_params.innermost_communicator_size = get_max_ranks_per_node();
+    auto* innermost_comm_size_opt                  = app.add_option(
+        "--innermost-communicator-size",
+        params.algo_params.innermost_communicator_size,
+        "size (number ranks) of the innermost communicator. Only valid with --grid-comm-mode manual."
     );
     // app.add_option("--threads", params.num_threads,
     //                "number of threads per mpi process. This number must match "
@@ -197,6 +214,14 @@ Parameters parse(std::span<char*> args) {
         int errcode = app.exit(e);
         std::exit(errcode);
     };
+    if (*innermost_comm_size_opt && params.algo_params.grid_comm_mode != kamsta::GridCommMode::manual) {
+        std::cerr << "Error: --innermost-communicator-size is only valid with --grid-comm-mode manual.\n";
+        std::exit(1);
+    }
+    if (params.algo_params.grid_comm_mode == kamsta::GridCommMode::manual && !*innermost_comm_size_opt) {
+        std::cerr << "Error: --grid-comm-mode manual requires --innermost-communicator-size to be specified.\n";
+        std::exit(1);
+    }
     params.num_threads = read_omp_num_threads();
     return params;
 }

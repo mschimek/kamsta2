@@ -1,8 +1,11 @@
 #pragma once
 
 #include <cstddef>
+#include <utility>
 
 #include <kamping/communicator.hpp>
+
+#include "kamsta/algorithms/parameters.hpp"
 
 namespace kamsta::mpi {
 
@@ -53,5 +56,24 @@ public:
 private:
     GridCommunicator<Communicator> const* grid_comm_;
 };
+
+auto get_ranks_per_node(kamping::Communicator<> const& comm) -> std::size_t;
+auto compute_grid_dimensions(std::size_t comm_size) -> std::pair<std::size_t, std::size_t>;
+
+template <typename Communicator>
+auto make_grid_comm(Communicator const& comm, AlgoParameters const& algo_params)
+    -> GridCommunicator<Communicator> {
+    switch (algo_params.grid_comm_mode) {
+        case GridCommMode::balanced: {
+            auto [first_dim, second_dim] = compute_grid_dimensions(comm.size());
+            return GridCommunicator<Communicator>{comm, first_dim};
+        }
+        case GridCommMode::topology_aware:
+            return GridCommunicator<Communicator>{comm};
+        case GridCommMode::manual:
+            return GridCommunicator<Communicator>{comm, algo_params.innermost_communicator_size};
+    }
+    std::unreachable();
+}
 
 } // namespace kamsta::mpi

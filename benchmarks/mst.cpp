@@ -151,7 +151,6 @@ int main(int argc, char** argv) {
     params.num_pe = comm.size();
     // todo somewhat redundant information, try to find better place for them
     params.algo_params.num_threads                = params.num_threads;
-    params.algo_params.max_ranks_per_compute_node = params.max_ranks_per_compute_node;
     omp_set_num_threads(static_cast<int>(params.num_threads));
     kamsta::log_memory(params.algo_params.memory_log_level, "at entry", entry_memory_consumption);
     kamsta::log_memory(params.algo_params.memory_log_level, "after initialization", kamsta::get_max_memory_mb());

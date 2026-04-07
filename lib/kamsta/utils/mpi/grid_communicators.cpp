@@ -12,27 +12,23 @@
 namespace kamsta::mpi {
 
 template <typename Communicator>
-GridCommunicator<Communicator>::GridCommunicator(
-    Communicator const& global_comm
-)
+GridCommunicator<Communicator>::GridCommunicator(Communicator const& global_comm)
     : global_comm_{&global_comm},
       intra_node_comm_(global_comm_->split_to_shared_memory()),
-      ranks_per_compute_node_{global_comm_->allreduce_single(
-          kamping::send_buf(intra_node_comm_.size()), kamping::op(kamping::ops::max<>{})
-      )},
+      ranks_per_compute_node_{
+          global_comm_->allreduce_single(kamping::send_buf(intra_node_comm_.size()), kamping::op(kamping::ops::max<>{}))
+      },
       num_inter_node_comm_{ceil_div(global_comm.size(), ranks_per_compute_node_)} {
     // create inter-node communicator
     int  rank_within_inter_node_comm = static_cast<int>(global_comm.rank() % ranks_per_compute_node_);
-    auto inter_node_group = std::ranges::views::iota(rank_within_inter_node_comm, global_comm.size_signed())
+    auto inter_node_group            = std::ranges::views::iota(rank_within_inter_node_comm, global_comm.size_signed())
                             | std::views::stride(static_cast<int>(ranks_per_compute_node_))
                             | std::ranges::to<std::vector<int>>();
     inter_node_comm_ = global_comm_->create_subcommunicators(inter_node_group);
 }
 
 template <typename Communicator>
-GridCommunicator<Communicator>::GridCommunicator(
-    Communicator const& global_comm, std::size_t ranks_per_compute_node
-)
+GridCommunicator<Communicator>::GridCommunicator(Communicator const& global_comm, std::size_t ranks_per_compute_node)
     : global_comm_{&global_comm},
       ranks_per_compute_node_{ranks_per_compute_node},
       num_inter_node_comm_{ceil_div(global_comm.size(), ranks_per_compute_node)} {
@@ -53,7 +49,7 @@ GridCommunicator<Communicator>::GridCommunicator(
 
     // create inter-node communicator
     int  rank_within_inter_node_comm = static_cast<int>(global_comm.rank() % ranks_per_compute_node);
-    auto inter_node_group = std::ranges::views::iota(rank_within_inter_node_comm, global_comm.size_signed())
+    auto inter_node_group            = std::ranges::views::iota(rank_within_inter_node_comm, global_comm.size_signed())
                             | std::views::stride(static_cast<int>(ranks_per_compute_node_))
                             | std::ranges::to<std::vector<int>>();
     SPDLOG_DEBUG(fmt::runtime("inter_node_group: {}"), inter_node_group);
@@ -76,40 +72,34 @@ auto GridCommunicator<Communicator>::intra_node_comm() const -> Communicator con
 }
 
 template <typename Communicator>
-auto GridCommunicator<Communicator>::global_rank(
-    std::size_t intra_node_rank, std::size_t inter_node_rank
-) const -> std::size_t {
+auto GridCommunicator<Communicator>::global_rank(std::size_t intra_node_rank, std::size_t inter_node_rank) const
+    -> std::size_t {
     return intra_node_rank + (inter_node_rank * ranks_per_compute_node_);
 }
 
 template <typename Communicator>
-auto GridCommunicator<Communicator>::global_rank_signed(
-    std::size_t intra_node_rank, std::size_t inter_node_rank
-) const -> int {
+auto GridCommunicator<Communicator>::global_rank_signed(std::size_t intra_node_rank, std::size_t inter_node_rank) const
+    -> int {
     return static_cast<int>(global_rank(intra_node_rank, inter_node_rank));
 }
 
 template <typename Communicator>
-auto GridCommunicator<Communicator>::inter_node_rank(std::size_t global_rank) const
-    -> std::size_t {
+auto GridCommunicator<Communicator>::inter_node_rank(std::size_t global_rank) const -> std::size_t {
     return global_rank / ranks_per_compute_node_;
 }
 
 template <typename Communicator>
-auto GridCommunicator<Communicator>::intra_node_rank(std::size_t global_rank) const
-    -> std::size_t {
+auto GridCommunicator<Communicator>::intra_node_rank(std::size_t global_rank) const -> std::size_t {
     return global_rank % ranks_per_compute_node_;
 }
 
 template <typename Communicator>
-auto GridCommunicator<Communicator>::inter_node_rank_signed(std::size_t global_rank
-) const -> int {
+auto GridCommunicator<Communicator>::inter_node_rank_signed(std::size_t global_rank) const -> int {
     return static_cast<int>(inter_node_rank(global_rank));
 }
 
 template <typename Communicator>
-auto GridCommunicator<Communicator>::intra_node_rank_signed(std::size_t global_rank
-) const -> int {
+auto GridCommunicator<Communicator>::intra_node_rank_signed(std::size_t global_rank) const -> int {
     return static_cast<int>(intra_node_rank(global_rank));
 }
 
@@ -139,38 +129,43 @@ auto GridCommunicator<Communicator>::ranks_per_compute_node() const -> std::size
 }
 
 template <typename Communicator>
-auto GridCommunicator<Communicator>::in_last_intra_node_communicator(
-    std::size_t global_rank
-) const -> bool {
+auto GridCommunicator<Communicator>::in_last_intra_node_communicator(std::size_t global_rank) const -> bool {
     return inter_node_rank(global_rank) + 1 == num_inter_node_comm_;
 }
 
 // MemoryAwareGridRouting
 
 template <typename Communicator>
-MemoryAwareGridRouting<Communicator>::MemoryAwareGridRouting(
-    GridCommunicator<Communicator> const& grid_comm
-)
+MemoryAwareGridRouting<Communicator>::MemoryAwareGridRouting(GridCommunicator<Communicator> const& grid_comm)
     : grid_comm_{&grid_comm} {}
 
 template <typename Communicator>
-auto MemoryAwareGridRouting<Communicator>::is_next_hop_direct(
-    std::size_t sender, std::size_t receiver
-) -> bool {
+auto MemoryAwareGridRouting<Communicator>::is_next_hop_direct(std::size_t sender, std::size_t receiver) -> bool {
     if (sender >= receiver) {
         return true;
     }
-    std::int64_t const inter_node_distance =
-        static_cast<std::int64_t>(grid_comm_->inter_node_rank(receiver))
-        - static_cast<std::int64_t>(grid_comm_->inter_node_rank(sender));
+    std::int64_t const inter_node_distance = static_cast<std::int64_t>(grid_comm_->inter_node_rank(receiver))
+                                             - static_cast<std::int64_t>(grid_comm_->inter_node_rank(sender));
     auto receiver_proxy = static_cast<std::size_t>(
         static_cast<int64_t>(sender) + (inter_node_distance * grid_comm_->ranks_per_compute_node())
     );
     return receiver_proxy < grid_comm_->global_comm().size();
 }
 
-// Explicit instantiations
 template class GridCommunicator<MultithreadComm>;
 template class MemoryAwareGridRouting<MultithreadComm>;
+
+auto get_ranks_per_node(kamping::Communicator<> const& comm) -> std::size_t {
+    GridCommunicator grid_comm{comm};
+    return grid_comm.ranks_per_compute_node();
+}
+auto compute_grid_dimensions(std::size_t comm_size) -> std::pair<std::size_t, std::size_t> {
+    std::array<int, 2> dims{0, 0};
+    MPI_Dims_create(static_cast<int>(comm_size), 2, dims.data());
+    if (dims[0] < dims[1]) {
+        std::swap(dims[0], dims[1]);
+    }
+    return std::make_pair(static_cast<std::size_t>(dims[0]), static_cast<std::size_t>(dims[1]));
+}
 
 } // namespace kamsta::mpi

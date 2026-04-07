@@ -2,6 +2,7 @@
 
 #include "detail/configuration.hpp"
 #include "kamsta/definitions.hpp"
+#include <optional>
 #include <vector>
 
 class AbstractAlgorithm {

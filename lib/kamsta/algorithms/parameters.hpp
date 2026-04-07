@@ -30,6 +30,7 @@ enum class VertexCompactificationLevel {
   do_not_compact_in_first_round,
   compact_in_first_round
 };
+enum class GridCommMode : std::uint8_t { topology_aware, balanced, manual };
 
 struct FilterBoruvkaParamters {
   double basecase_degree_threshold = 6.0;
@@ -47,7 +48,8 @@ struct AlgoParameters {
         std::max(35'000ull, 2ull * kamping::world_size());
   }
   std::size_t num_threads = 1;
-  std::size_t max_ranks_per_compute_node = 1;
+  GridCommMode grid_comm_mode = GridCommMode::topology_aware;
+  std::size_t innermost_communicator_size = 1;
   std::size_t distributed_boruvka_vertex_threshold = 35'000;
   std::size_t twolevel_sorting_threshold = 1'000'000;
   double local_reduction_edge_threshold = 0.5;
