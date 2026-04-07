@@ -3,6 +3,7 @@
 #include "detail/configuration.hpp"
 #include "kamsta/definitions.hpp"
 #include <optional>
+#include <utility>
 #include <vector>
 
 class AbstractAlgorithm {
@@ -15,17 +16,17 @@ public:
 
   virtual void process_input(std::vector<kamsta::WEdge>) = 0;
   virtual void run() = 0;
-  virtual std::vector<kamsta::WEdge> &get_mst_edges() = 0;
-  virtual std::optional<kamsta::default_init_vector<kamsta::GlobalEdgeId>>
-  get_mst_edge_ids() = 0;
+  virtual auto get_mst_edges() -> std::vector<kamsta::WEdge> & = 0;
+  virtual auto
+  get_mst_edge_ids() -> std::optional<kamsta::default_init_vector<kamsta::GlobalEdgeId>> = 0;
   virtual ~AbstractAlgorithm() = default;
 };
 
 class KamstaAlgorithm : public AbstractAlgorithm {
 public:
-  KamstaAlgorithm(mst::benchmark::Parameters const &params) : params_{params} {}
+  KamstaAlgorithm(mst::benchmark::Parameters params) : params_{std::move(params)} {}
   void process_input(std::vector<kamsta::WEdge> edges) override;
-  std::vector<kamsta::WEdge> &get_mst_edges() override { return mst_edges_; }
+  auto get_mst_edges() -> std::vector<kamsta::WEdge> & override { return mst_edges_; }
   auto get_mst_edge_ids() -> std::optional<
       kamsta::default_init_vector<kamsta::GlobalEdgeId>> override {
     return std::nullopt;
