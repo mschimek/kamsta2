@@ -1,102 +1,104 @@
 #pragma once
 
 #include <algorithm>
-#include <kamping/measurements/timer.hpp>
 #include <random>
 #include <span>
 #include <vector>
 
+#include <kamping/measurements/timer.hpp>
+
 #if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wsign-conversion"
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wsign-conversion"
 #endif
 #include <spdlog/fmt/ostr.h>
 #include <spdlog/spdlog.h>
 #if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic pop
+    #pragma GCC diagnostic pop
 #endif
 
 #include "RQuick/RQuick.hpp"
 #include "kamping/collectives/allreduce.hpp"
 #include "kamping/collectives/exscan.hpp"
 #include "kamping/mpi_datatype.hpp"
-
 #include "kamsta/definitions.hpp"
 #include "kamsta/utils/memory_monitoring.hpp"
 #include "kamsta/utils/mpi/grid_communicators.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
 #include "kamsta/utils/sorting/utils.hpp"
 
-namespace kamsta {
-namespace sorting::onelevel {
+
+namespace kamsta::sorting::onelevel {
 template <typename T, typename Communicator>
-default_init_vector<T> exchange(default_init_vector<T> &&elements,
-                                default_init_vector<int> &&destinations,
-                                Communicator const &comm,
-                                std::size_t num_threads) {
-  using namespace kamping::params;
-  auto generate = [&](std::size_t index) { return elements[index]; };
+auto exchange(
+    default_init_vector<T>&&   elements,
+    default_init_vector<int>&& destinations,
+    Communicator const&        comm,
+    std::size_t                num_threads
+) -> default_init_vector<T> {
+    using namespace kamping::params;
+    auto generate = [&](std::size_t index) {
+        return elements[index];
+    };
 
-  auto destination = [&](std::size_t index) { return destinations[index]; };
+    auto destination = [&](std::size_t index) {
+        return destinations[index];
+    };
 
-  auto [sbuf, scounts, sdispls] = mpi::prepare_send_buf(
-      elements.size(), generate, destination, num_threads, comm);
-  dump(std::move(elements));
-  dump(std::move(destinations));
-  return comm.alltoallv(send_buf(sbuf), send_counts(scounts),
-                        send_displs(sdispls));
+    auto [sbuf, scounts, sdispls] = mpi::prepare_send_buf(elements.size(), generate, destination, num_threads, comm);
+    dump(std::move(elements));
+    dump(std::move(destinations));
+    return comm.alltoallv(send_buf(sbuf), send_counts(scounts), send_displs(sdispls));
 }
 template <typename Container, typename Communicator, typename Comp>
-auto sort_impl(Container &&elements,
-               mpi::GridCommunicator<Communicator> const &grid_comm,
-               Comp &&comp,
-               MemoryConsumptionLogLevel memory_log_level) {
+auto sort_impl(
+    Container&&                                elements,
+    mpi::GridCommunicator<Communicator> const& grid_comm,
+    Comp const&                                comp,
+    MemoryConsumptionLogLevel                  memory_log_level
+) {
+    using T = typename std::remove_cvref_t<Container>::value_type;
+    std::span<T const> elements_view(elements.data(), elements.size());
+    kamping::measurements::timer().synchronize_and_start("partition");
+    auto partitions = sorting::partition(elements_view, grid_comm.global_comm(), 1U, comp);
+    log_memory(memory_log_level, "after partition level 1", get_max_memory_mb());
+    kamping::measurements::timer().stop_and_append();
+    kamping::measurements::timer().synchronize_and_start("exchange");
+    auto recv_elements = exchange(
+        std::forward<Container>(elements),
+        std::move(partitions),
+        grid_comm.global_comm(),
+        grid_comm.global_comm().thread_size()
+    );
 
-  using T = typename std::remove_cvref_t<Container>::value_type;
-  std::span<T const> elements_view(elements.data(), elements.size());
-  kamping::measurements::timer().synchronize_and_start("partition");
-  auto partitions =
-      sorting::partition(elements_view, grid_comm.global_comm(), 1u, comp);
-  log_memory(memory_log_level, "after partition level 1",
-             get_max_memory_mb());
-  kamping::measurements::timer().stop_and_append();
-  kamping::measurements::timer().synchronize_and_start("exchange");
-  auto recv_elements =
-      exchange(std::forward<Container>(elements), std::move(partitions),
-               grid_comm.global_comm(), grid_comm.global_comm().thread_size());
+    log_memory(memory_log_level, "after exchange", get_max_memory_mb());
+    kamping::measurements::timer().stop_and_append();
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "exchange level two num recv elems {}", recv_elements.size());
 
-  log_memory(memory_log_level, "after exchange",
-             get_max_memory_mb());
-  kamping::measurements::timer().stop_and_append();
-  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
-                      "exchange level two num recv elems {}",
-                      recv_elements.size());
-
-  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "recv_elements level 2 {}",
-                      recv_elements.size());
-  kamping::measurements::timer().synchronize_and_start("local-sorting");
-  ips4o::parallel::sort(recv_elements.begin(), recv_elements.end(), comp);
-  kamping::measurements::timer().stop_and_append();
-  return recv_elements;
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "recv_elements level 2 {}", recv_elements.size());
+    kamping::measurements::timer().synchronize_and_start("local-sorting");
+    ips4o::parallel::sort(recv_elements.begin(), recv_elements.end(), comp);
+    kamping::measurements::timer().stop_and_append();
+    return recv_elements;
 }
 template <typename T, typename Communicator, typename Comp>
-default_init_vector<T>
-sort(std::span<T const> elements,
-     mpi::GridCommunicator<Communicator> const &grid_comm,
-     Comp &&comp,
-     MemoryConsumptionLogLevel memory_log_level) {
-  return sort_impl(elements, grid_comm, std::forward<Comp>(comp),
-                   memory_log_level);
+auto sort(
+    std::span<T const>                         elements,
+    mpi::GridCommunicator<Communicator> const& grid_comm,
+    Comp&&                                     comp,
+    MemoryConsumptionLogLevel                  memory_log_level
+) -> default_init_vector<T> {
+    return sort_impl(elements, grid_comm, std::forward<Comp>(comp), memory_log_level);
 }
 
 template <typename T, typename Communicator, typename Comp>
-default_init_vector<T>
-sort(default_init_vector<T> &&elements,
-     mpi::GridCommunicator<Communicator> const &grid_comm,
-     Comp &&comp,
-     MemoryConsumptionLogLevel memory_log_level) {
-  return sort_impl(std::move(elements), grid_comm, std::forward<Comp>(comp),
-                   memory_log_level);
+auto sort(
+    default_init_vector<T>&&                   elements,
+    mpi::GridCommunicator<Communicator> const& grid_comm,
+    Comp&&                                     comp,
+    MemoryConsumptionLogLevel                  memory_log_level
+) -> default_init_vector<T> {
+    return sort_impl(std::move(elements), grid_comm, std::forward<Comp>(comp), memory_log_level);
 }
-} // namespace sorting::onelevel
-} // namespace kamsta
+} // namespace kamsta::sorting::onelevel
+

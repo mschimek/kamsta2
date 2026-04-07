@@ -77,7 +77,6 @@ default_init_vector<T> compute_splitters(
     MPI_Datatype    mpi_type_t = kamping::mpi_datatype<T>();
     int             tag        = 10'000;
     std::mt19937_64 gen(comm.rank());
-    auto            before = local_samples;
 
     SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "local sample before sort: {}", local_samples);
     RQuick::sort(mpi_type_t, local_samples, tag, gen, comm.mpi_communicator(), comp);
@@ -120,13 +119,13 @@ default_init_vector<T> intra_node_proxy_exchange(
     auto generate = [&](std::size_t index) {
         return elements[index];
     };
-    auto destination = [&, round_robin_counter = 0ull](std::size_t index) mutable {
+    auto destination = [&](std::size_t index) mutable {
         if (destinations[index] >= grid_comm.inter_node_comm().size_signed()) {
             destinations[index] = -1;
             // send element to ranks [0, last-intra-node-communicator-size) in own
             // intra-node-communicator
             return static_cast<int>(
-                (grid_comm.intra_node_rank() + round_robin_counter++) % grid_comm.last_intra_node_comm_size()
+                (grid_comm.intra_node_rank() + index) % grid_comm.last_intra_node_comm_size()
             );
         } else {
             return -1;
