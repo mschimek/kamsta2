@@ -23,7 +23,8 @@ target_link_libraries(
          spdlog::spdlog
          kadis
          parlay
-         growt)
+         growt
+         mlx::mlx)
 target_compile_features(${CMAKE_PROJECT_NAME}_mst_algorithms PRIVATE cxx_std_23)
 target_compile_options(${CMAKE_PROJECT_NAME}_mst_algorithms PRIVATE ${KAMSTA_WARNINGS})
 target_compile_definitions(${CMAKE_PROJECT_NAME}_mst_algorithms

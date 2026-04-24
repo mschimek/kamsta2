@@ -27,7 +27,6 @@
 #include "kamsta/utils/mpi_utils.hpp"
 #include "kamsta/utils/sorting/utils.hpp"
 
-
 namespace kamsta::sorting::onelevel {
 template <typename T, typename Communicator>
 auto exchange(
@@ -42,13 +41,21 @@ auto exchange(
     };
 
     auto destination = [&](std::size_t index) {
-        return destinations[index];
+        return mlx::destination_t::to(destinations[index]);
     };
 
-    auto [sbuf, scounts, sdispls] = mpi::prepare_send_buf(elements.size(), generate, destination, num_threads, comm);
+    auto packed = mlx::pack_by_rank(
+        par_exec(num_threads),
+        elements.size(),
+        generate,
+        destination,
+        comm,
+        mlx::recompute_destinations,
+        default_init_allocator<T>{}
+    );
     dump(std::move(elements));
     dump(std::move(destinations));
-    return comm.alltoallv(send_buf(sbuf), send_counts(scounts), send_displs(sdispls));
+    return comm.alltoallv(send_buf(packed.data), send_counts(packed.counts), send_displs(packed.displs));
 }
 template <typename Container, typename Communicator, typename Comp>
 auto sort_impl(
@@ -101,4 +108,3 @@ auto sort(
     return sort_impl(std::move(elements), grid_comm, std::forward<Comp>(comp), memory_log_level);
 }
 } // namespace kamsta::sorting::onelevel
-

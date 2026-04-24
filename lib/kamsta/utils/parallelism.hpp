@@ -5,7 +5,10 @@
 
 #include <omp.h>
 
+#include <mlx/packing.hpp>
+
 namespace kamsta {
+
 template <typename F>
 inline void parallel_for(std::size_t begin, std::size_t end, F&& f) {
 #pragma omp parallel for schedule(static)
@@ -27,6 +30,18 @@ inline void parallel_for(std::size_t begin, std::size_t end, std::size_t granula
     for (std::size_t i = begin; i < end; ++i) {
         f(i);
     }
+}
+
+/// @brief Returns an mlx execution policy backed by OpenMP's static-schedule
+/// parallel_for.  Pass the result directly to mlx::pack_by_rank instead of
+/// the old (n, gen, dest, num_threads, comm) prepare_send_buf overload.
+inline auto par_exec(std::size_t num_threads) {
+    return mlx::parallel_policy{
+        .num_tasks=num_threads,
+        .for_each_task=[](std::size_t n_tasks, auto body) {
+            parallel_for(std::size_t{0}, n_tasks, body);
+        }
+    };
 }
 
 template <typename Pred>

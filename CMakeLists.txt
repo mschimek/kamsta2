@@ -57,6 +57,14 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(kaval kamping kassert fmt spdlog bakward-mpi)
 
 FetchContent_Declare(
+  mlx
+  GIT_REPOSITORY git@github.com:mschimek/mlx.git#https://github.com/mschimek/mlx.git
+  GIT_TAG main
+  SYSTEM EXCLUDE_FROM_ALL)
+
+FetchContent_MakeAvailable(mlx)
+
+FetchContent_Declare(
   parlaylib
   GIT_REPOSITORY https://github.com/mschimek/parlaylib.git
   GIT_TAG fa366f4
