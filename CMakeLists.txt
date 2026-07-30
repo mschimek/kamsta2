@@ -33,7 +33,7 @@ FetchContent_Declare(
 FetchContent_Declare(
   kaval
   GIT_REPOSITORY https://github.com/niklas-uhl/kaval.git
-  GIT_TAG 646a884
+  GIT_TAG main
   SOURCE_DIR ${CMAKE_CURRENT_LIST_DIR}/kaval)
 
 FetchContent_Declare(
@@ -58,7 +58,7 @@ FetchContent_MakeAvailable(kaval kamping kassert fmt spdlog bakward-mpi)
 
 FetchContent_Declare(
   mlx
-  GIT_REPOSITORY git@github.com:mschimek/mlx.git#https://github.com/mschimek/mlx.git
+  GIT_REPOSITORY git@github.com:mschimek/mlx.git
   GIT_TAG main
   SYSTEM EXCLUDE_FROM_ALL)
 
@@ -86,7 +86,7 @@ set(_ORIGINAL_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
 FetchContent_Declare(
   tlx
   GIT_REPOSITORY https://github.com/tlx/tlx.git
-  GIT_TAG cf83363
+  GIT_TAG 2dd63ab
   SYSTEM EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(tlx)
 set(CMAKE_CXX_FLAGS ${_ORIGINAL_CXX_FLAGS})
