@@ -19,9 +19,15 @@ public:
     using IndexedVId                                   = IndexValue<VId>;
     ParentArray(ParentArray const&)                    = delete;
     auto operator=(ParentArray const&) -> ParentArray& = delete;
-    ParentArray(tree_rooting::TreeRootingConfig config, Communicator const& comm, std::size_t n);
+    ParentArray(
+        tree_rooting::TreeRootingConfig config,
+        AlltoallConfig                  alltoall_config,
+        Communicator const&             comm,
+        std::size_t                     n
+    );
     ParentArray(
         tree_rooting::TreeRootingConfig     config,
+        AlltoallConfig                      alltoall_config,
         Communicator const&                 comm,
         std::span<IndexValue<std::uint8_t>> isolated_vertices,
         std::size_t                         n
@@ -42,5 +48,6 @@ private:
     std::unique_ptr<DistributedArray<VId, typename Communicator::GlobalCommunicator>>          parents_;
     std::unique_ptr<DistributedArray<std::uint8_t, typename Communicator::GlobalCommunicator>> is_isolated_;
     tree_rooting::TreeRootingConfig                                                            tree_rooting_config_;
+    AlltoallConfig                                                                             alltoall_config_;
 };
 } // namespace kamsta

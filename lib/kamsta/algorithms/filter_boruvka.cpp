@@ -232,7 +232,13 @@ Result recursive_call(
         agg_ops
     );
     heavy_edges =
-        do_global_edge_filtering(parent_array, grid_comm, std::move(heavy_edges), std::move(result.leftover_edges));
+        do_global_edge_filtering(
+            parent_array,
+            grid_comm,
+            std::move(heavy_edges),
+            std::move(result.leftover_edges),
+            algo_params.alltoall_config
+        );
     result.leftover_edges.clear();
     timer().stop_and_append();
     std::size_t global_num_vertices = parent_array.global_num_vertices();
@@ -258,6 +264,7 @@ Result recursive_call(
                 grid_comm,
                 SrcDstWeightIdOrder<WEdgeId>{},
                 algo_params.twolevel_sorting_threshold,
+                algo_params.alltoall_config,
                 algo_params.memory_log_level
             );
             timer().stop_and_append();
@@ -351,7 +358,13 @@ auto filter_boruvka_impl(
         static_cast<std::int64_t>(isolated_vertices.size()),
         measurements::min_max_sum_agg_ops()
     );
-    ParentArray parent_array(algo_params.tree_rooting_config, grid_comm, isolated_vertices, global_n);
+    ParentArray parent_array(
+        algo_params.tree_rooting_config,
+        algo_params.alltoall_config,
+        grid_comm,
+        isolated_vertices,
+        global_n
+    );
 
     Result r = recursive_call(
         algo_params,
@@ -371,6 +384,7 @@ auto filter_boruvka_impl(
             grid_comm,
             SrcDstWeightIdOrder<WEdgeId>{},
             algo_params.twolevel_sorting_threshold,
+            algo_params.alltoall_config,
             algo_params.memory_log_level
         );
         timer().stop_and_append();
@@ -411,7 +425,7 @@ filter_boruvka_setup(AlgoParameters const& algo_params, std::vector<WEdge>&& edg
                 filter_boruvka_impl(algo_params, input_data.get_wedges_with_id(), std::move(mst_edge_ids), comm);
             timer().stop_and_append();
             auto input_edges        = input_data.extract_wedges();
-            result_object.mst_edges = RedistributeMstEdges{comm}.execute(
+            result_object.mst_edges = RedistributeMstEdges{comm, algo_params.alltoall_config}.execute(
                 std::span<WEdge const>{input_edges},
                 std::span<GlobalEdgeId const>{mst_edge_ids}
             );

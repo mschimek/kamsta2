@@ -19,7 +19,7 @@ std::vector<WEdge> dense_boruvka_allreduce(AlgoParameters const &algo_params,
         send_buf(max_vertex + 1ull), op(kamping::ops::max<>{}));
     auto mst_edge_ids = dense_boruvka_allreduce(n, std::span{augmented_edges});
     auto input_edges = input_data.extract_wedges();
-    return RedistributeMstEdges{comm}.execute(
+    return RedistributeMstEdges{comm, algo_params.alltoall_config}.execute(
         std::span<WEdge const>{input_edges},
         std::span<GlobalEdgeId const>{mst_edge_ids});
   }

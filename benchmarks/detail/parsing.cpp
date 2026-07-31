@@ -146,6 +146,14 @@ Parameters parse(std::span<char*> args) {
         "Boruvka is used."
     );
     app.add_option(
+           "--alltoallv-algorithm",
+           params.algo_params.alltoall_config.algorithm,
+           "algorithm used for the alltoallv exchanges of the distributed sample sort [builtin, pairwise]"
+    )
+        ->transform(
+            CLI::CheckedTransformer(string_map<kamsta::AlltoallAlgorithm>(), CLI::ignore_case, normalize_hyphens)
+        );
+    app.add_option(
         "--sorting-threshold",
         params.algo_params.twolevel_sorting_threshold,
         "Avg elemens per MPI process below which two level sorting is used."

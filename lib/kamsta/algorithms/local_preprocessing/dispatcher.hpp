@@ -46,7 +46,8 @@ preprocessing_new(AlgoParameters const &algo_params,
     auto vertex_range = edge_view.vertex_range();
     std::tie(edges, mst_edges) = local_vertex_contraction(
         std::move(edges), vertex_range,
-        algo_params.filtering_in_local_reduction, comm);
+        algo_params.filtering_in_local_reduction, comm,
+        algo_params.alltoall_config);
     break;
   }
   case kamsta::LocalReductionLevel::local_contraction_then_kruskal: {

@@ -114,7 +114,8 @@ inline void shift_parent_array(std::span<std::atomic<VId>> parents,
 template <typename EdgeType>
 auto local_vertex_contraction(default_init_vector<EdgeType> edges,
                               VertexRange vertex_range, bool /*use_filtering*/,
-                              mpi::MultithreadComm const &comm)
+                              mpi::MultithreadComm const &comm,
+                              AlltoallConfig const &alltoall_config)
     -> std::pair<default_init_vector<EdgeType>, default_init_vector<EdgeType>> {
   using namespace kamping::measurements;
   timer().synchronize_and_start("sorting");
@@ -159,7 +160,7 @@ auto local_vertex_contraction(default_init_vector<EdgeType> edges,
   constexpr bool compact_vertices = false;
   DistributedGraph<WEdge, compact_vertices> graph(std::move(edges));
   auto remote_vertex_representatives =
-      ExchangeVertexNames{graph, comm}.execute(parents);
+      ExchangeVertexNames{graph, comm, alltoall_config}.execute(parents);
   timer().stop_and_append();
 
   timer().synchronize_and_start("rename");

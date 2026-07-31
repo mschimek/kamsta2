@@ -1,6 +1,7 @@
 #pragma once
 
 #include "kamsta/definitions.hpp"
+#include "kamsta/utils/alltoall_dispatch.hpp"
 #include "kamsta/utils/indexed_data.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
 
@@ -52,8 +53,10 @@ public:
    * - Process 2 gets 3 elements (indices 8-10).
    * - Process 3 gets 3 elements (indices 11-13).
    */
-  DistributedArray(std::size_t n, Communicator const &comm)
-      : comm_{&comm}, n_{n}, remainder_{n_ % comm_->size()},
+  DistributedArray(std::size_t n, Communicator const &comm,
+                   AlltoallConfig const &alltoall_config)
+      : comm_{&comm}, alltoall_config_{alltoall_config}, n_{n},
+        remainder_{n_ % comm_->size()},
         small_slice_size_{n_ / comm_->size()} {
     begin_ = (comm_->rank() * small_slice_size_) +
              std::min(comm_->rank(), remainder_);
@@ -63,8 +66,9 @@ public:
   }
 
   template <typename Init>
-  DistributedArray(std::size_t n, Init &&init, Communicator const &comm)
-      : DistributedArray(n, comm) {
+  DistributedArray(std::size_t n, Init &&init, Communicator const &comm,
+                   AlltoallConfig const &alltoall_config)
+      : DistributedArray(n, comm, alltoall_config) {
     parallel_init(data_, [&](std::size_t i) { return init(i, begin_); });
   }
 
@@ -103,8 +107,8 @@ public:
     auto [sbuf, scounts, sdispls] =
         mpi::prepare_send_buf(index_values.size(), generate, destination,
                               comm_->thread_size(), *comm_);
-    auto rbuf = comm_->alltoallv(send_buf(sbuf), send_counts(scounts),
-                                 send_displs(sdispls));
+    auto rbuf = dispatch_alltoallv(alltoall_config_, *comm_, send_buf(sbuf),
+                                   send_counts(scounts), send_displs(sdispls));
     parallel_for(0, rbuf.size(), [&](std::size_t i) {
       auto const &[index, value] = rbuf[i];
       get_local_value(index) = value;
@@ -129,8 +133,8 @@ public:
       auto [sbuf, scounts, sdispls] =
           mpi::prepare_send_buf(requests.size(), generate_req, destination_req,
                                 comm_->thread_size(), *comm_);
-      return comm_->alltoallv(send_buf(sbuf), send_counts(scounts),
-                              send_displs(sdispls));
+      return dispatch_alltoallv(alltoall_config_, *comm_, send_buf(sbuf),
+                                send_counts(scounts), send_displs(sdispls));
     };
     auto rbuf_req = do_request();
     auto do_reply = [&]() {
@@ -145,8 +149,8 @@ public:
           rbuf_req.size(), generate_reply, destination_reply,
           comm_->thread_size(), *comm_);
       dump(std::move(rbuf_req));
-      return comm_->alltoallv(send_buf(sbuf), send_counts(scounts),
-                              send_displs(sdispls));
+      return dispatch_alltoallv(alltoall_config_, *comm_, send_buf(sbuf),
+                                send_counts(scounts), send_displs(sdispls));
     };
 
     return do_reply();
@@ -182,6 +186,7 @@ private:
 
 private:
   Communicator const *comm_;
+  AlltoallConfig alltoall_config_;
   std::size_t n_;
   std::size_t remainder_;
   std::size_t small_slice_size_;

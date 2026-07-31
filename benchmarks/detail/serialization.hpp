@@ -22,12 +22,24 @@ NLOHMANN_JSON_SERIALIZE_ENUM(
      {GridCommMode::balanced, "balanced"},
      {GridCommMode::manual, "manual"}})
 
+NLOHMANN_JSON_SERIALIZE_ENUM(
+    AlltoallAlgorithm,
+    {{AlltoallAlgorithm::builtin, "builtin"},
+     {AlltoallAlgorithm::pairwise, "pairwise"}})
+
+NLOHMANN_JSON_SERIALIZE_ENUM(AlltoallMode,
+                             {{AlltoallMode::direct, "direct"},
+                              {AlltoallMode::grid, "grid"}})
+
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(AlltoallConfig, algorithm,
+                                                  mode)
+
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     AlgoParameters, distributed_boruvka_vertex_threshold, compression_level,
     local_reduction_level, local_reduction_edge_threshold,
     vertex_compaction_level, twolevel_sorting_threshold, filter_parameters,
     memory_log_level, tree_rooting_config, grid_comm_mode,
-    innermost_communicator_size)
+    innermost_communicator_size, alltoall_config)
 
 NLOHMANN_JSON_SERIALIZE_ENUM(
     MemoryConsumptionLogLevel,

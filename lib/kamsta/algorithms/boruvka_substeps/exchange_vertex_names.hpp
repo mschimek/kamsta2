@@ -27,8 +27,9 @@ class ExchangeVertexNames : public ConstructOnly {
   };
 
 public:
-  ExchangeVertexNames(Graph &graph, Communicator const &comm)
-      : graph_{graph}, comm_{comm} {}
+  ExchangeVertexNames(Graph &graph, Communicator const &comm,
+                      AlltoallConfig const &alltoall_config)
+      : graph_{graph}, comm_{comm}, alltoall_config_{alltoall_config} {}
 
   auto execute(VertexRepresentatives const &vertex_representatives) && {
     auto get_vertex_representative = [&](std::size_t local_id) {
@@ -83,8 +84,9 @@ private:
                               comm_.thread_size(), comm_);
 
     kamping::measurements::timer().synchronize_and_start("do_exchange");
-    auto recv_buf = comm_.alltoallv(send_buf(buffer), send_counts(counts),
-                                    send_displs(displs));
+    auto recv_buf = dispatch_alltoallv(alltoall_config_, comm_,
+                                       send_buf(buffer), send_counts(counts),
+                                       send_displs(displs));
     kamping::measurements::timer().stop_and_append();
 
     kamping::measurements::timer().start("write_to_map");
@@ -163,5 +165,6 @@ private:
 private:
   Graph &graph_;
   Communicator const &comm_;
+  AlltoallConfig alltoall_config_;
 };
 } // namespace kamsta

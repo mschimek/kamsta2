@@ -33,6 +33,7 @@ void compute_representatives(
     kamping::measurements::timer().synchronize_and_start("pointer_doubling");
     tree_rooting::pointer_jumping(
         params.tree_rooting_config,
+        params.alltoall_config,
         parents_with_rank,
         is_finished,
         graph_.local_vertex_handler(),

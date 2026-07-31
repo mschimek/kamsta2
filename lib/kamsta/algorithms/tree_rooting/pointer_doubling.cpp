@@ -43,7 +43,10 @@ constexpr auto get_rank(std::uint64_t base) -> std::uint32_t {
 template <typename Dist, typename Communicator>
 class DoublingStrategy {
 public:
-    DoublingStrategy(TreeRootingConfig config, Communicator const& comm) : config_{config}, comm_{&comm} {}
+    DoublingStrategy(TreeRootingConfig config, AlltoallConfig alltoall_config, Communicator const& comm)
+        : config_{config},
+          alltoall_config_{alltoall_config},
+          comm_{&comm} {}
     virtual auto
     execute_doubling_step(std::span<parent_rank_t> root_array, std::span<idx_t> local_request_array, Dist const& dist)
         -> std::span<idx_t>     = 0;
@@ -51,6 +54,7 @@ public:
 
 protected:
     TreeRootingConfig   config_;
+    AlltoallConfig      alltoall_config_;
     Communicator const* comm_;
 };
 
@@ -163,8 +167,8 @@ template <typename Dist, typename Communicator>
 class DoublingWithAggregation : public DoublingStrategy<Dist, Communicator> {
 public:
     using DoublingStrategy<Dist, Communicator>::DoublingStrategy;
-    DoublingWithAggregation(TreeRootingConfig config, Communicator const& comm)
-        : DoublingStrategy<Dist, Communicator>(config, comm) {}
+    DoublingWithAggregation(TreeRootingConfig config, AlltoallConfig alltoall_config, Communicator const& comm)
+        : DoublingStrategy<Dist, Communicator>(config, alltoall_config, comm) {}
 
     auto
     execute_doubling_step(std::span<parent_rank_t> root_array, std::span<idx_t> local_request_array, Dist const& dist)
@@ -189,7 +193,14 @@ public:
 
         auto& comm = *(this->comm_);
         auto [replies, _] =
-            kamsta::mpi::request_reply<Reply>(request_buffer, get_target_rank, make_reply, comm.thread_size(), comm);
+            kamsta::mpi::request_reply<Reply>(
+                request_buffer,
+                get_target_rank,
+                make_reply,
+                comm.thread_size(),
+                comm,
+                this->alltoall_config_
+            );
 
         std::size_t const num_remaining_elems = update_via_lookup(replies, root_array, local_request_array);
         return local_request_array.first(num_remaining_elems);
@@ -200,8 +211,8 @@ template <typename Dist, typename Communicator>
 class DoublingWithoutAggregation : public DoublingStrategy<Dist, Communicator> {
 public:
     using DoublingStrategy<Dist, Communicator>::DoublingStrategy;
-    DoublingWithoutAggregation(TreeRootingConfig config, Communicator const& comm)
-        : DoublingStrategy<Dist, Communicator>(config, comm) {}
+    DoublingWithoutAggregation(TreeRootingConfig config, AlltoallConfig alltoall_config, Communicator const& comm)
+        : DoublingStrategy<Dist, Communicator>(config, alltoall_config, comm) {}
 
     auto
     execute_doubling_step(std::span<parent_rank_t> root_array, std::span<idx_t> local_request_array, Dist const& dist)
@@ -220,7 +231,14 @@ public:
 
         auto& comm = *(this->comm_);
         auto [replies, write_offsets] =
-            kamsta::mpi::request_reply<idx_t>(request_buffer, get_target_rank, make_reply, comm.thread_size(), comm);
+            kamsta::mpi::request_reply<idx_t>(
+                request_buffer,
+                get_target_rank,
+                make_reply,
+                comm.thread_size(),
+                comm,
+                this->alltoall_config_
+            );
 
         std::size_t const num_remaining_elems =
             update_via_read_offsets(replies, root_array, local_request_array, write_offsets, comm.thread_size());
@@ -229,12 +247,13 @@ public:
 };
 
 template <typename Dist, typename Communicator>
-auto select_doubling_strategy(TreeRootingConfig const& config, Communicator const& comm)
-    -> std::unique_ptr<DoublingStrategy<Dist, Communicator>> {
+auto select_doubling_strategy(
+    TreeRootingConfig const& config, AlltoallConfig const& alltoall_config, Communicator const& comm
+) -> std::unique_ptr<DoublingStrategy<Dist, Communicator>> {
     if (config.use_aggregation) {
-        return std::make_unique<DoublingWithAggregation<Dist, Communicator>>(config, comm);
+        return std::make_unique<DoublingWithAggregation<Dist, Communicator>>(config, alltoall_config, comm);
     }
-    return std::make_unique<DoublingWithoutAggregation<Dist, Communicator>>(config, comm);
+    return std::make_unique<DoublingWithoutAggregation<Dist, Communicator>>(config, alltoall_config, comm);
 }
 
 template <typename Dist>
@@ -274,12 +293,13 @@ auto is_finished(std::size_t unfinished_elems, Communicator const& comm) -> bool
 template <typename Dist, typename Communicator>
 void pointer_doubling_impl(
     TreeRootingConfig const& config,
+    AlltoallConfig const&    alltoall_config,
     std::span<parent_rank_t> parent_array,
     std::span<VId>           active_vertices,
     Dist const&              dist,
     Communicator const&      comm
 ) {
-    auto doubling_strategy = select_doubling_strategy<Dist>(config, comm);
+    auto doubling_strategy = select_doubling_strategy<Dist>(config, alltoall_config, comm);
     while (!is_finished(active_vertices.size(), comm)) {
         kamping::measurements::counter().append(
             "parent-array-pointer-jumping-requests",
@@ -299,6 +319,7 @@ void pointer_doubling_impl(
 
 void pointer_jumping(
     TreeRootingConfig const&      config,
+    AlltoallConfig const&         alltoall_config,
     std::span<parent_rank_t>      parent_array,
     std::span<std::uint8_t const> is_entry_finished,
     mpi::MultithreadComm const&   comm
@@ -306,53 +327,63 @@ void pointer_jumping(
     Distribution   dist(parent_array.size(), comm);
     auto           active_vertices_storage = initialize(parent_array, is_entry_finished);
     std::span<VId> active_vertices(active_vertices_storage.data(), active_vertices_storage.size());
-    pointer_doubling_impl(config, parent_array, active_vertices, dist, comm);
+    pointer_doubling_impl(config, alltoall_config, parent_array, active_vertices, dist, comm);
 }
 
 void pointer_jumping(
-    TreeRootingConfig const&           config,
-    std::span<parent_rank_t>           parent_array,
-    std::span<std::uint8_t const>      is_entry_finished,
+    TreeRootingConfig const&                   config,
+    AlltoallConfig const&                      alltoall_config,
+    std::span<parent_rank_t>                   parent_array,
+    std::span<std::uint8_t const>              is_entry_finished,
     kamsta::CompactedLocalVertexStorage const& locator,
-    mpi::MultithreadComm const&        comm
+    mpi::MultithreadComm const&                comm
 ) {
     auto           active_vertices_storage = initialize(parent_array, is_entry_finished);
     std::span<VId> active_vertices(active_vertices_storage.data(), active_vertices_storage.size());
-    pointer_doubling_impl(config, parent_array, active_vertices, locator, comm);
+    pointer_doubling_impl(config, alltoall_config, parent_array, active_vertices, locator, comm);
 }
 
 void pointer_jumping(
-    TreeRootingConfig const&      config,
-    std::span<parent_rank_t>      parent_array,
-    std::span<std::uint8_t const> is_entry_finished,
-    kamsta::TrivialVertexStorage const&   locator,
-    mpi::MultithreadComm const&   comm
+    TreeRootingConfig const&            config,
+    AlltoallConfig const&               alltoall_config,
+    std::span<parent_rank_t>            parent_array,
+    std::span<std::uint8_t const>       is_entry_finished,
+    kamsta::TrivialVertexStorage const& locator,
+    mpi::MultithreadComm const&         comm
 ) {
     auto           active_vertices_storage = initialize(parent_array, is_entry_finished);
     std::span<VId> active_vertices(active_vertices_storage.data(), active_vertices_storage.size());
-    pointer_doubling_impl(config, parent_array, active_vertices, locator, comm);
+    pointer_doubling_impl(config, alltoall_config, parent_array, active_vertices, locator, comm);
 }
 
-void pointer_jumping(TreeRootingConfig const& config, std::span<VId> parent_array, mpi::MultithreadComm const& comm) {
+void pointer_jumping(
+    TreeRootingConfig const&    config,
+    AlltoallConfig const&       alltoall_config,
+    std::span<VId>              parent_array,
+    mpi::MultithreadComm const& comm
+) {
     default_init_vector<parent_rank_t> augmented_parent_array(parent_array.size());
     Distribution                       dist(parent_array.size(), comm);
     parallel_for(0, parent_array.size(), [&](std::size_t idx) {
         augmented_parent_array[idx].parent      = parent_array[idx];
         augmented_parent_array[idx].parent_rank = static_cast<std::uint32_t>(dist.get_owner(parent_array[idx]));
     });
-    pointer_jumping(config, augmented_parent_array, comm);
+    pointer_jumping(config, alltoall_config, augmented_parent_array, comm);
     parallel_for(0, parent_array.size(), [&](std::size_t idx) {
         parent_array[idx] = augmented_parent_array[idx].parent;
     });
 }
 
 void pointer_jumping(
-    TreeRootingConfig const& config, std::span<parent_rank_t> parent_array, mpi::MultithreadComm const& comm
+    TreeRootingConfig const&    config,
+    AlltoallConfig const&       alltoall_config,
+    std::span<parent_rank_t>    parent_array,
+    mpi::MultithreadComm const& comm
 ) {
     Distribution   dist(parent_array.size(), comm);
     auto           active_vertices_storage = initialize(parent_array, dist, comm.rank());
     std::span<VId> active_vertices(active_vertices_storage.data(), active_vertices_storage.size());
-    pointer_doubling_impl(config, parent_array, active_vertices, dist, comm);
+    pointer_doubling_impl(config, alltoall_config, parent_array, active_vertices, dist, comm);
 }
 
 } // namespace kamsta::tree_rooting

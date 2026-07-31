@@ -100,7 +100,9 @@ private:
 template <typename Communicator>
 class RedistributeMstEdges {
 public:
-    RedistributeMstEdges(Communicator const& comm) : comm_{comm} {}
+    RedistributeMstEdges(Communicator const& comm, AlltoallConfig const& alltoall_config)
+        : comm_{comm},
+          alltoall_config_{alltoall_config} {}
 
     template <typename WEdgeType>
     std::vector<WEdgeType>
@@ -133,7 +135,13 @@ private:
             comm_.thread_size(),
             comm_
         );
-        return comm_.alltoallv(send_buf(s_buffer), send_counts(s_counts), send_displs(s_displs));
+        return dispatch_alltoallv(
+            alltoall_config_,
+            comm_,
+            send_buf(s_buffer),
+            send_counts(s_counts),
+            send_displs(s_displs)
+        );
     }
 
     template <typename WEdgeType>
@@ -155,6 +163,7 @@ private:
 
 private:
     Communicator const& comm_;
+    AlltoallConfig      alltoall_config_;
 };
 
 } // namespace kamsta

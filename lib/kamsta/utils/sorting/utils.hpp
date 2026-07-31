@@ -22,6 +22,7 @@
 #include "kamping/collectives/exscan.hpp"
 #include "kamping/mpi_datatype.hpp"
 #include "kamsta/definitions.hpp"
+#include "kamsta/utils/alltoall_dispatch.hpp"
 #include "kamsta/utils/memory_monitoring.hpp"
 #include "kamsta/utils/mpi/grid_communicators.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
@@ -113,7 +114,10 @@ default_init_vector<T> compute_splitters(
 /// exists
 template <typename T, typename Communicator>
 default_init_vector<T> intra_node_proxy_exchange(
-    std::span<T const> elements, std::span<int> destinations, mpi::GridCommunicator<Communicator> const& grid_comm
+    std::span<T const>                         elements,
+    std::span<int>                             destinations,
+    mpi::GridCommunicator<Communicator> const& grid_comm,
+    AlltoallConfig const&                      alltoall_config
 ) {
     using namespace kamping;
     auto generate = [&](std::size_t index) {
@@ -124,9 +128,7 @@ default_init_vector<T> intra_node_proxy_exchange(
             destinations[index] = -1;
             // send element to ranks [0, last-intra-node-communicator-size) in own
             // intra-node-communicator
-            return static_cast<int>(
-                (grid_comm.intra_node_rank() + index) % grid_comm.last_intra_node_comm_size()
-            );
+            return static_cast<int>((grid_comm.intra_node_rank() + index) % grid_comm.last_intra_node_comm_size());
         } else {
             return -1;
         }
@@ -139,7 +141,13 @@ default_init_vector<T> intra_node_proxy_exchange(
         grid_comm.global_comm().thread_size(),
         grid_comm.intra_node_comm()
     );
-    return grid_comm.intra_node_comm().alltoallv(send_buf(sbuf), send_counts(scounts), send_displs(sdispls));
+    return dispatch_alltoallv(
+        alltoall_config,
+        grid_comm.intra_node_comm(),
+        send_buf(sbuf),
+        send_counts(scounts),
+        send_displs(sdispls)
+    );
 }
 
 template <typename T, typename Communicator, typename Comp>
@@ -159,7 +167,7 @@ partition(std::span<T const> elements, Communicator const& comm, std::size_t nex
 
     default_init_vector<int> destinations(elements.size());
     auto                     compute_destination = [&](std::size_t index) {
-        auto const it = std::upper_bound(splitters.begin(), splitters.end(), elements[index], comp);
+        auto const it       = std::upper_bound(splitters.begin(), splitters.end(), elements[index], comp);
         destinations[index] = static_cast<int>(std::distance(splitters.begin(), it));
     };
     parallel_for(0, elements.size(), compute_destination);

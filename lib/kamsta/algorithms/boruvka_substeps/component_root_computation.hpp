@@ -15,6 +15,7 @@
 #endif
 
 #include "kamsta/definitions.hpp"
+#include "kamsta/utils/alltoall_dispatch.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
 #include "kamsta/utils/utils.hpp"
 
@@ -159,9 +160,10 @@ template <typename Graph, typename Communicator> class ComputeComponentRoots {
 public:
   ComputeComponentRoots(default_init_vector<LocalEdgeId> const &min_edges,
                         Graph const &graph, Communicator const &comm,
-                        std::size_t num_threads)
+                        std::size_t num_threads,
+                        AlltoallConfig const &alltoall_config)
       : min_edges_{min_edges}, graph_{graph}, comm_{comm},
-        num_threads_{num_threads} {
+        num_threads_{num_threads}, alltoall_config_{alltoall_config} {
     KASSERT(graph.local_n() == min_edges.size(),
             "There is not exactly one minimum weight edge for each vertex.");
   }
@@ -288,8 +290,9 @@ private:
     };
     auto [s_buffer, s_counts, s_displs] = kamsta::mpi::prepare_send_buf(
         graph_.local_n(), elem_generator, get_destination, num_threads_, comm_);
-    auto recv_buf = comm_.alltoallv(send_buf(s_buffer), send_counts(s_counts),
-                                    send_displs(s_displs));
+    auto recv_buf =
+        dispatch_alltoallv(alltoall_config_, comm_, send_buf(s_buffer),
+                           send_counts(s_counts), send_displs(s_displs));
 
     parallel_for(0, recv_buf.size(), [&](std::size_t i) {
       auto const &remote_edge = recv_buf[i];
@@ -318,5 +321,6 @@ private:
   Graph const &graph_;
   Communicator const &comm_;
   std::size_t const num_threads_;
+  AlltoallConfig alltoall_config_;
 };
 } // namespace kamsta

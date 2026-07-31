@@ -62,6 +62,7 @@ auto boruvka_impl(AlgoParameters const& algo_params, std::vector<WEdge>&& edges,
         grid_comm,
         SrcDstIdOrder<WEdge>{},
         algo_params.twolevel_sorting_threshold,
+        algo_params.alltoall_config,
         algo_params.memory_log_level
     );
     timer().stop_and_append();
@@ -81,7 +82,7 @@ auto boruvka_impl(AlgoParameters const& algo_params, std::vector<WEdge>&& edges,
                 boruvka_core(algo_params, input_data.get_wedges_with_id(), std::move(mst_edge_ids), grid_comm);
             timer().stop_and_append();
             auto input_edges        = input_data.extract_wedges();
-            result_object.mst_edges = RedistributeMstEdges{comm}.execute(
+            result_object.mst_edges = RedistributeMstEdges{comm, algo_params.alltoall_config}.execute(
                 std::span<WEdge const>{input_edges},
                 std::span<GlobalEdgeId const>{mst_edge_ids}
             );

@@ -42,7 +42,8 @@ private:
 class CompactVertices {
 public:
   template <typename Graph, typename Communicator>
-  static auto execute(Graph &graph, Communicator const &comm) {
+  static auto execute(Graph &graph, Communicator const &comm,
+                      AlltoallConfig const &alltoall_config) {
     using namespace kamping;
     std::size_t const num_owned_vertices = graph.num_owned_vertices();
     std::size_t const prefix =
@@ -66,7 +67,8 @@ public:
     VertexLookupTable lookup_table(prefix, graph, comm);
 
     auto remote_vertex_names =
-        ExchangeVertexNames{graph, comm}.execute(compact_local_names);
+        ExchangeVertexNames{graph, comm, alltoall_config}.execute(
+            compact_local_names);
     EdgeProcessor edge_processor{graph};
     edge_processor.rename_edges(compact_local_names, remote_vertex_names);
     edge_processor.remove_self_loops();

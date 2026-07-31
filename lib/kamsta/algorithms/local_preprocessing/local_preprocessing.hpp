@@ -13,7 +13,8 @@ template <typename EdgeType>
 std::pair<default_init_vector<EdgeType>, default_init_vector<EdgeType>>
 local_vertex_contraction(default_init_vector<EdgeType> edges,
                          VertexRange vertex_range,
-                         bool use_filtering, mpi::MultithreadComm const &comm);
+                         bool use_filtering, mpi::MultithreadComm const &comm,
+                         AlltoallConfig const &alltoall_config);
 
 // explicit instantiations elsewhere
 extern template default_init_vector<WEdgeId>
@@ -22,6 +23,7 @@ extern template default_init_vector<WEdgeId>
 extern template std::pair<default_init_vector<WEdge>, default_init_vector<WEdge>>
 local_vertex_contraction(default_init_vector<WEdge> edges,
                          VertexRange vertex_range,
-                         bool use_filtering, mpi::MultithreadComm const &comm);
+                         bool use_filtering, mpi::MultithreadComm const &comm,
+                         AlltoallConfig const &alltoall_config);
 
 } // namespace kamsta

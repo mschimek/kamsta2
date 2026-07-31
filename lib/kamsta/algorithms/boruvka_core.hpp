@@ -62,7 +62,14 @@ auto boruvka_step(
     {
         timer().synchronize_and_start("compute_component_roots");
         auto vertex_representatives =
-            ComputeComponentRoots{min_edge_idxs, graph, grid_comm.global_comm(), algo_params.num_threads}.execute();
+            ComputeComponentRoots{
+                min_edge_idxs,
+                graph,
+                grid_comm.global_comm(),
+                algo_params.num_threads,
+                algo_params.alltoall_config
+            }
+                .execute();
         timer().stop_and_append();
 
         SPDLOG_LOGGER_DEBUG(gather_root_logger, "vertex repres: {}", vertex_representatives.to_string(graph));
@@ -116,7 +123,9 @@ auto boruvka_step(
         SPDLOG_DEBUG("before exchange component roots");
         {
             auto remote_vertex_representatives =
-                ExchangeVertexNames{graph, grid_comm.global_comm()}.execute(vertex_representatives);
+                ExchangeVertexNames{graph, grid_comm.global_comm(), algo_params.alltoall_config}.execute(
+                    vertex_representatives
+                );
             timer().stop_and_append();
 
             timer().synchronize_and_start("rename_edges");
@@ -143,6 +152,7 @@ auto boruvka_step(
         grid_comm,
         SrcDstWeightIdOrder<WEdgeId>{},
         algo_params.twolevel_sorting_threshold,
+        algo_params.alltoall_config,
         algo_params.memory_log_level
     );
 
@@ -243,7 +253,7 @@ inline auto boruvka_core(
     auto              do_boruvka_step_with_graph = [&](auto& graph) {
         bool const stop_boruvka = stop_distributed_boruvka(graph, grid_comm.global_comm(), algo_params);
         if (stop_boruvka) {
-            vertex_table    = CompactVertices::execute(graph, grid_comm.global_comm());
+            vertex_table = CompactVertices::execute(graph, grid_comm.global_comm(), algo_params.alltoall_config);
             augmented_edges = std::move(graph.edges());
             return false;
         }

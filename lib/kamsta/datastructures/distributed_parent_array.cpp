@@ -145,23 +145,30 @@ void pointer_jumping(DistributedArray<VId, mpi::MultithreadComm>& array, mpi::Mu
 }
 } // namespace
 
-ParentArray::ParentArray(tree_rooting::TreeRootingConfig config, Communicator const& comm, std::size_t n)
+ParentArray::ParentArray(
+    tree_rooting::TreeRootingConfig config,
+    AlltoallConfig                  alltoall_config,
+    Communicator const&             comm,
+    std::size_t                     n
+)
     : comm_{&comm},
       parents_{std::make_unique<DistributedArray<VId, typename Communicator::GlobalCommunicator>>(
-          n, [&](std::size_t i, std::size_t begin) { return i + begin; }, comm_->global_comm()
+          n, [&](std::size_t i, std::size_t begin) { return i + begin; }, comm_->global_comm(), alltoall_config
       )},
       is_isolated_{std::make_unique<DistributedArray<std::uint8_t, typename Communicator::GlobalCommunicator>>(
-          n, [&](std::size_t /*i*/, std::size_t /*begin*/) { return false; }, comm_->global_comm()
+          n, [&](std::size_t /*i*/, std::size_t /*begin*/) { return false; }, comm_->global_comm(), alltoall_config
       )},
-      tree_rooting_config_{config} {}
+      tree_rooting_config_{config},
+      alltoall_config_{alltoall_config} {}
 
 ParentArray::ParentArray(
     tree_rooting::TreeRootingConfig     config,
+    AlltoallConfig                      alltoall_config,
     Communicator const&                 comm,
     std::span<IndexValue<std::uint8_t>> isolated_vertices,
     std::size_t                         n
 )
-    : ParentArray(config, comm, n) {
+    : ParentArray(config, alltoall_config, comm, n) {
     is_isolated_->set_values(isolated_vertices);
 }
 
@@ -205,6 +212,11 @@ void ParentArray::update(std::span<IndexedVId const> new_parents) {
 }
 void ParentArray::shortcut() {
     KASSERT(parents_->global_size() < (std::numeric_limits<VId>::max() >> 2), "Bit twiddling ...");
-    tree_rooting::pointer_jumping(tree_rooting_config_, parents_->get_local_array(), comm_->global_comm());
+    tree_rooting::pointer_jumping(
+        tree_rooting_config_,
+        alltoall_config_,
+        parents_->get_local_array(),
+        comm_->global_comm()
+    );
 }
 } // namespace kamsta

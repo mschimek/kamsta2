@@ -45,6 +45,7 @@ public:
         Graph const&                       graph,
         Communicator const&                comm,
         std::size_t                        num_threads,
+        AlltoallConfig const&              alltoall_config,
         bool                               local_preprocessing = false
     )
         : unfinished_vertices_{std::move(unfinished_vertices)},
@@ -53,6 +54,7 @@ public:
           graph_{graph},
           comm_{comm},
           num_threads_{num_threads},
+          alltoall_config_{alltoall_config},
           local_preprocessing_{local_preprocessing} {}
 
     void execute() {
@@ -97,7 +99,7 @@ private:
 
         auto [buffer, counts, displs] =
             mpi::prepare_send_buf(unfinished_vertices_.size(), generate_request, destination, num_threads_, comm_);
-        return comm_.alltoallv(send_buf(buffer), send_counts(counts), send_displs(displs));
+        return dispatch_alltoallv(alltoall_config_, comm_, send_buf(buffer), send_counts(counts), send_displs(displs));
     }
 
     auto send_replies(std::span<contraction::utils::Request const> recv_requests) {
@@ -118,7 +120,7 @@ private:
 
         auto [buffer, counts, displs] =
             mpi::prepare_send_buf(recv_requests.size(), generate_reply, destination, num_threads_, comm_);
-        return comm_.alltoallv(send_buf(buffer), send_counts(counts), send_displs(displs));
+        return dispatch_alltoallv(alltoall_config_, comm_, send_buf(buffer), send_counts(counts), send_displs(displs));
     }
 
     void process_replies(std::span<contraction::utils::Reply const> recv_replies) {
@@ -146,6 +148,7 @@ private:
     Graph const&                     graph_;
     Communicator const&              comm_;
     std::size_t                      num_threads_;
+    AlltoallConfig                   alltoall_config_;
     bool const                       local_preprocessing_;
 };
 } // namespace kamsta

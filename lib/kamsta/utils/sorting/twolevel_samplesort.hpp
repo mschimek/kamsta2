@@ -18,6 +18,7 @@
 #endif
 
 #include "kamsta/definitions.hpp"
+#include "kamsta/utils/alltoall_dispatch.hpp"
 #include "kamsta/utils/memory_monitoring.hpp"
 #include "kamsta/utils/mpi/grid_communicators.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
@@ -29,6 +30,7 @@ auto exchange_level_one_impl(
     std::span<T const>                         elements,
     default_init_vector<int>&&                 destinations,
     mpi::GridCommunicator<Communicator> const& grid_comm,
+    AlltoallConfig const&                      alltoall_config,
     ReleaseCb const&                           release_cb
 ) -> default_init_vector<T> {
     using namespace kamping::params;
@@ -37,7 +39,8 @@ auto exchange_level_one_impl(
     auto rerouted_elements = sorting::intra_node_proxy_exchange(
         elements,
         destinations,
-        grid_comm
+        grid_comm,
+        alltoall_config
     ); // also sets destinations to -1 for elements rerouted in proxy
        // exchange
        //
@@ -80,7 +83,13 @@ auto exchange_level_one_impl(
     release_cb();
     kamping::measurements::timer().stop_and_append();
     kamping::measurements::timer().synchronize_and_start("do-alltoallv");
-    auto res = grid_comm.inter_node_comm().alltoallv(send_buf(sbuf), send_counts(scounts), send_displs(sdispls));
+    auto res = dispatch_alltoallv(
+        alltoall_config,
+        grid_comm.inter_node_comm(),
+        send_buf(sbuf),
+        send_counts(scounts),
+        send_displs(sdispls)
+    );
     kamping::measurements::timer().stop_and_append();
     return res;
 }
@@ -89,31 +98,40 @@ template <typename T, typename Communicator>
 auto exchange_level_one(
     std::span<T const>                         elements,
     default_init_vector<int>&&                 destinations,
-    mpi::GridCommunicator<Communicator> const& grid_comm
+    mpi::GridCommunicator<Communicator> const& grid_comm,
+    AlltoallConfig const&                      alltoall_config
 ) -> default_init_vector<T> {
     auto no_op = []() {
     };
-    return exchange_level_one_impl(elements, std::move(destinations), grid_comm, no_op);
+    return exchange_level_one_impl(elements, std::move(destinations), grid_comm, alltoall_config, no_op);
 }
 
 template <typename T, typename Communicator>
 auto exchange_level_one(
     default_init_vector<T>&&                   elements,
     default_init_vector<int>&&                 destinations,
-    mpi::GridCommunicator<Communicator> const& grid_comm
+    mpi::GridCommunicator<Communicator> const& grid_comm,
+    AlltoallConfig const&                      alltoall_config
 ) -> default_init_vector<T> {
     auto release_elements = [&]() {
         elements.clear();
         dump(std::move(elements));
     };
-    return exchange_level_one_impl(std::span<T const>(elements), std::move(destinations), grid_comm, release_elements);
+    return exchange_level_one_impl(
+        std::span<T const>(elements),
+        std::move(destinations),
+        grid_comm,
+        alltoall_config,
+        release_elements
+    );
 }
 
 template <typename T, typename Communicator>
 auto exchange_level_two(
     default_init_vector<T>&&                   elements,
     default_init_vector<int>&&                 destinations,
-    mpi::GridCommunicator<Communicator> const& grid_comm
+    mpi::GridCommunicator<Communicator> const& grid_comm,
+    AlltoallConfig const&                      alltoall_config
 ) -> default_init_vector<T> {
     using namespace kamping::params;
     auto generate = [&](std::size_t index) {
@@ -133,7 +151,13 @@ auto exchange_level_two(
     );
     dump(std::move(elements));
     dump(std::move(destinations));
-    return grid_comm.intra_node_comm().alltoallv(send_buf(sbuf), send_counts(scounts), send_displs(sdispls));
+    return dispatch_alltoallv(
+        alltoall_config,
+        grid_comm.intra_node_comm(),
+        send_buf(sbuf),
+        send_counts(scounts),
+        send_displs(sdispls)
+    );
 }
 
 template <typename T, typename Communicator, typename Comp>
@@ -158,6 +182,7 @@ auto sort_impl(
     Container&&                                elements,
     mpi::GridCommunicator<Communicator> const& grid_comm,
     Comp const&                                comp,
+    AlltoallConfig const&                      alltoall_config,
     MemoryConsumptionLogLevel                  memory_log_level
 ) {
     using T = typename std::remove_cvref_t<Container>::value_type;
@@ -167,7 +192,8 @@ auto sort_impl(
     log_memory(memory_log_level, "after partition level 1", get_max_memory_mb());
     kamping::measurements::timer().stop_and_append();
     kamping::measurements::timer().synchronize_and_start("exchange-level-one");
-    auto recv_elements = exchange_level_one(std::forward<Container>(elements), std::move(partitions), grid_comm);
+    auto recv_elements =
+        exchange_level_one(std::forward<Container>(elements), std::move(partitions), grid_comm, alltoall_config);
     SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "recv_elements level 1 {}", recv_elements.size());
 
     log_memory(memory_log_level, "after exchange level 1", get_max_memory_mb());
@@ -183,7 +209,7 @@ auto sort_impl(
     kamping::measurements::timer().stop_and_append();
     kamping::measurements::timer().synchronize_and_start("exchange-level-two");
     if (nontrivial_second_level) {
-        recv_elements = exchange_level_two(std::move(recv_elements), std::move(partitions), grid_comm);
+        recv_elements = exchange_level_two(std::move(recv_elements), std::move(partitions), grid_comm, alltoall_config);
     }
     log_memory(memory_log_level, "after exchange level 2", get_max_memory_mb());
     kamping::measurements::timer().stop_and_append();
@@ -201,9 +227,10 @@ auto sort(
     std::span<T const>                         elements,
     mpi::GridCommunicator<Communicator> const& grid_comm,
     Comp&&                                     comp,
+    AlltoallConfig const&                      alltoall_config,
     MemoryConsumptionLogLevel                  memory_log_level
 ) -> default_init_vector<T> {
-    return sort_impl(elements, grid_comm, std::forward<Comp>(comp), memory_log_level);
+    return sort_impl(elements, grid_comm, std::forward<Comp>(comp), alltoall_config, memory_log_level);
 }
 
 template <typename T, typename Communicator, typename Comp>
@@ -211,9 +238,10 @@ auto sort(
     default_init_vector<T>&&                   elements,
     mpi::GridCommunicator<Communicator> const& grid_comm,
     Comp&&                                     comp,
+    AlltoallConfig const&                      alltoall_config,
     MemoryConsumptionLogLevel                  memory_log_level
 ) -> default_init_vector<T> {
-    return sort_impl(std::move(elements), grid_comm, std::forward<Comp>(comp), memory_log_level);
+    return sort_impl(std::move(elements), grid_comm, std::forward<Comp>(comp), alltoall_config, memory_log_level);
 }
 } // namespace kamsta::sorting::twolevel
 
