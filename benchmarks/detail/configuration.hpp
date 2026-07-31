@@ -18,6 +18,13 @@ enum class Algorithm {
     gather_kruskal
 };
 struct Parameters {
+    std::string i_mpi_adjust_alltoallv = [] {
+        char* val = std::getenv("I_MPI_ADJUST_ALLTOALLV");
+        if (val == nullptr) {
+            return std::string{};
+        }
+        return std::string{val};
+    }();
     std::string git_tag = std::string(git::CommitSHA1().substr(0, 8)) + (git::AnyUncommittedChanges() ? "-dirty" : "");
     std::string kagen_option_string;
     Graphtype   graphtype                      = Graphtype::gnm;
