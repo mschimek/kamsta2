@@ -86,9 +86,8 @@ private:
 
     kamping::measurements::timer().synchronize_and_start("do_exchange");
     // The received names go straight into a hash map, so the recv order is irrelevant.
-    auto recv_buf = dispatch_alltoallv(alltoall_config_, ctx_.comm(),
-                                       send_buf(buffer), send_counts(counts),
-                                       send_displs(displs));
+    auto recv_buf =
+        dispatch_alltoallv(alltoall_config_, ctx_, buffer, counts, displs);
     kamping::measurements::timer().stop_and_append();
 
     kamping::measurements::timer().start("write_to_map");

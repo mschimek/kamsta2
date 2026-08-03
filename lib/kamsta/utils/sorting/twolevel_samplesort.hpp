@@ -57,13 +57,7 @@ auto exchange_level_one_impl(
     release_cb();
     kamping::measurements::timer().stop_and_append();
     kamping::measurements::timer().synchronize_and_start("do-alltoallv");
-    auto res = dispatch_alltoallv(
-        alltoall_config,
-        inter_node.comm(),
-        send_buf(sbuf),
-        send_counts(scounts),
-        send_displs(sdispls)
-    );
+    auto res = dispatch_alltoallv(alltoall_config, inter_node, sbuf, scounts, sdispls);
     kamping::measurements::timer().stop_and_append();
     return res;
 }
@@ -123,13 +117,7 @@ auto exchange_level_two(
         mpi::prepare_send_buf(elements.size(), generate, destination, ctx.num_threads(), intra_node.comm());
     dump(std::move(elements));
     dump(std::move(destinations));
-    return dispatch_alltoallv(
-        alltoall_config,
-        intra_node.comm(),
-        send_buf(sbuf),
-        send_counts(scounts),
-        send_displs(sdispls)
-    );
+    return dispatch_alltoallv(alltoall_config, intra_node, sbuf, scounts, sdispls);
 }
 
 template <typename T, typename Comp>

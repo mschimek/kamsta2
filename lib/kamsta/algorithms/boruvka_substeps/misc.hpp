@@ -129,13 +129,7 @@ private:
             ctx_.comm()
         );
         // Each received id is resolved against the local edge range, so the recv order is irrelevant.
-        return dispatch_alltoallv(
-            alltoall_config_,
-            ctx_.comm(),
-            send_buf(s_buffer),
-            send_counts(s_counts),
-            send_displs(s_displs)
-        );
+        return dispatch_alltoallv(alltoall_config_, ctx_, s_buffer, s_counts, s_displs);
     }
 
     template <typename WEdgeType>

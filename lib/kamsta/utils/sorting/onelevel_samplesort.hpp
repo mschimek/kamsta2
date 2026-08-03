@@ -59,13 +59,7 @@ auto exchange(
     );
     dump(std::move(elements));
     dump(std::move(destinations));
-    return dispatch_alltoallv(
-        alltoall_config,
-        ctx.comm(),
-        send_buf(packed.data),
-        send_counts(packed.counts),
-        send_displs(packed.displs)
-    );
+    return dispatch_alltoallv(alltoall_config, ctx, packed.data, packed.counts, packed.displs);
 }
 template <typename Container, typename Comp>
 auto sort_impl(

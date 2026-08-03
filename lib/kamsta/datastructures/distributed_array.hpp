@@ -113,8 +113,7 @@ public:
         mpi::prepare_send_buf(index_values.size(), generate, destination,
                               ctx_.num_threads(), ctx_.comm());
     // Each element carries its own index, so the recv order is irrelevant.
-    auto rbuf = dispatch_alltoallv(alltoall_config_, ctx_.comm(), send_buf(sbuf),
-                                   send_counts(scounts), send_displs(sdispls));
+    auto rbuf = dispatch_alltoallv(alltoall_config_, ctx_, sbuf, scounts, sdispls);
     parallel_for(0, rbuf.size(), [&](std::size_t i) {
       auto const &[index, value] = rbuf[i];
       get_local_value(index) = value;
@@ -141,8 +140,7 @@ public:
                                 ctx_.num_threads(), ctx_.comm());
       // The envelope carries the sender, so the reply below is routed back
       // explicitly and neither exchange depends on the recv order.
-      return dispatch_alltoallv(alltoall_config_, ctx_.comm(), send_buf(sbuf),
-                                send_counts(scounts), send_displs(sdispls));
+      return dispatch_alltoallv(alltoall_config_, ctx_, sbuf, scounts, sdispls);
     };
     auto rbuf_req = do_request();
     auto do_reply = [&]() {
@@ -157,8 +155,7 @@ public:
           rbuf_req.size(), generate_reply, destination_reply,
           ctx_.num_threads(), ctx_.comm());
       dump(std::move(rbuf_req));
-      return dispatch_alltoallv(alltoall_config_, ctx_.comm(), send_buf(sbuf),
-                                send_counts(scounts), send_displs(sdispls));
+      return dispatch_alltoallv(alltoall_config_, ctx_, sbuf, scounts, sdispls);
     };
 
     return do_reply();

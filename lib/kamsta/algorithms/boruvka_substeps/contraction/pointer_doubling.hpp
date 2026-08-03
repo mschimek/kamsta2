@@ -100,13 +100,7 @@ private:
         auto [buffer, counts, displs] = mpi::
             prepare_send_buf(unfinished_vertices_.size(), generate_request, destination, num_threads_, ctx_.comm());
         // Requests carry `rank_v`, so replies are routed back explicitly and the recv order is irrelevant.
-        return dispatch_alltoallv(
-            alltoall_config_,
-            ctx_.comm(),
-            send_buf(buffer),
-            send_counts(counts),
-            send_displs(displs)
-        );
+        return dispatch_alltoallv(alltoall_config_, ctx_, buffer, counts, displs);
     }
 
     auto send_replies(std::span<contraction::utils::Request const> recv_requests) {
@@ -127,13 +121,7 @@ private:
 
         auto [buffer, counts, displs] =
             mpi::prepare_send_buf(recv_requests.size(), generate_reply, destination, num_threads_, ctx_.comm());
-        return dispatch_alltoallv(
-            alltoall_config_,
-            ctx_.comm(),
-            send_buf(buffer),
-            send_counts(counts),
-            send_displs(displs)
-        );
+        return dispatch_alltoallv(alltoall_config_, ctx_, buffer, counts, displs);
     }
 
     void process_replies(std::span<contraction::utils::Reply const> recv_replies) {

@@ -295,8 +295,7 @@ private:
                                       ctx_.comm());
     // Each received edge names its own endpoints, so the recv order is irrelevant.
     auto recv_buf =
-        dispatch_alltoallv(alltoall_config_, ctx_.comm(), send_buf(s_buffer),
-                           send_counts(s_counts), send_displs(s_displs));
+        dispatch_alltoallv(alltoall_config_, ctx_, s_buffer, s_counts, s_displs);
 
     parallel_for(0, recv_buf.size(), [&](std::size_t i) {
       auto const &remote_edge = recv_buf[i];
