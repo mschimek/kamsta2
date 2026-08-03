@@ -1,0 +1,144 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+
+#include <dstl/grid_comm.hpp>
+#include <dstl/tags.hpp>
+#include <kamping/communicator.hpp>
+#include <kamping/v2/comm_view_with_pool.hpp>
+#include <kamping/v2/type_pool.hpp>
+#include <mpi.h>
+
+#include "kamsta/utils/mpi_utils.hpp"
+
+namespace kamsta::mpi {
+
+/// @brief How the process grid is factored, see \ref GridSpec.
+///
+/// Lives here rather than next to `AlgoParameters` so that this header does not have to include
+/// `algorithms/parameters.hpp` — which would close an include cycle through `alltoall_dispatch.hpp`.
+enum class GridCommMode : std::uint8_t { topology_aware, balanced, manual };
+
+/// @brief Request to build a process grid over the global communicator.
+struct GridSpec {
+    GridCommMode mode = GridCommMode::topology_aware;
+    /// Ranks per compute node, i.e. the size of the innermost (stride-1) dimension. Only read for
+    /// `GridCommMode::manual`, where it must divide the communicator size.
+    std::size_t innermost_communicator_size = 1;
+};
+
+/// @brief A process grid plus its two dimensions exposed as KaMPIng (v1) communicators.
+///
+/// `dstl::grid_comm` is row-major with `stride(k - 1) == 1`, so with `dims = {num_inter_node_comms,
+/// ranks_per_compute_node}` the two dimensions are:
+///   * `subcomm(0)` — stride `ranks_per_compute_node` — the strided *inter*-node group
+///     `{r % k, r % k + k, ...}`, one rank per compute node;
+///   * `subcomm(1)` — stride 1 — the consecutive *intra*-node group `[k * i, k * i + k)`.
+///
+/// The `dstl::grid_comm` owns the sub-communicator handles; the KaMPIng wrappers below borrow them.
+/// Only *complete* grids are supported — `dstl::grid_comm` rejects ragged grids at construction.
+class GridStorage {
+public:
+    using DstlGrid = dstl::grid_comm<dstl::execution_policy::par>;
+
+    GridStorage(MPI_Comm global, GridSpec const& spec, std::size_t num_threads);
+
+    GridStorage(GridStorage const&)                    = delete;
+    auto operator=(GridStorage const&) -> GridStorage& = delete;
+    GridStorage(GridStorage&&)                         = default;
+    auto operator=(GridStorage&&) -> GridStorage&      = default;
+    ~GridStorage()                                     = default;
+
+    [[nodiscard]] auto grid() const -> DstlGrid const&;
+    [[nodiscard]] auto inter_node_comm() const -> MultithreadComm const&;
+    [[nodiscard]] auto intra_node_comm() const -> MultithreadComm const&;
+    [[nodiscard]] auto ranks_per_compute_node() const -> std::size_t;
+    [[nodiscard]] auto num_inter_node_comms() const -> std::size_t;
+
+private:
+    DstlGrid        grid_;
+    MultithreadComm inter_node_comm_;
+    MultithreadComm intra_node_comm_;
+};
+
+class CommCtxView;
+
+/// @brief Owns everything a call site needs in order to communicate.
+///
+/// Built once per algorithm entry point and then only ever handed out as a \ref CommCtxView. Move-only,
+/// because both `kamping::v2::type_pool` and `dstl::grid_comm` are.
+///
+/// The KaMPIng v1 communicator is a *non-owning* wrapper over \p global, so constructing one is cheap
+/// and the caller keeps ownership of the handle.
+class CommCtx {
+public:
+    /// @param global      The global communicator. Not owned; must outlive this object.
+    /// @param num_threads Thread count used by the multi-threaded packing helpers.
+    /// @param grid_spec   If set, a process grid is built over \p global.
+    CommCtx(MPI_Comm global, std::size_t num_threads, std::optional<GridSpec> const& grid_spec);
+
+    CommCtx(CommCtx const&)                    = delete;
+    auto operator=(CommCtx const&) -> CommCtx& = delete;
+    CommCtx(CommCtx&&)                         = default;
+    auto operator=(CommCtx&&) -> CommCtx&      = default;
+    ~CommCtx()                                 = default;
+
+    [[nodiscard]] auto view() const -> CommCtxView;
+    [[nodiscard]] auto has_grid() const -> bool;
+
+private:
+    friend class CommCtxView;
+
+    MultithreadComm global_comm_;
+    /// Mutable through a const `CommCtx`: registering a datatype is a cache fill, not a state change
+    /// the caller observes. Mirrors `kamping::v2::comm_view_with_pool::pool()`.
+    mutable kamping::v2::type_pool pool_;
+    std::size_t                    num_threads_;
+    std::optional<GridStorage>     grid_;
+};
+
+/// @brief Non-owning view of a \ref CommCtx — three pointers and a thread count.
+///
+/// Cheap to copy: pass it **by value**, like `kamping::v2::comm_view_with_pool`. The referenced
+/// `CommCtx` must outlive every view taken from it.
+class CommCtxView {
+public:
+    /// The KaMPIng v1 communicator, for everything that is not a grid alltoallv.
+    [[nodiscard]] auto comm() const -> MultithreadComm const&;
+    /// The KaMPIng v2 entry point: communicator plus the datatype pool.
+    [[nodiscard]] auto v2() const -> kamping::v2::comm_view_with_pool;
+    [[nodiscard]] auto pool() const -> kamping::v2::type_pool&;
+    [[nodiscard]] auto num_threads() const -> std::size_t;
+
+    [[nodiscard]] auto has_grid() const -> bool;
+    /// @pre `has_grid()`
+    [[nodiscard]] auto grid() const -> GridStorage const&;
+
+    /// @brief Views narrowed to the grid's two dimensions.
+    ///
+    /// These deliberately carry **no** grid: the two-level sample sort's exchanges on these
+    /// communicators already *are* the grid routing, so routing them again would be wrong.
+    /// @pre `has_grid()`
+    [[nodiscard]] auto inter_node() const -> CommCtxView;
+    /// @copydoc inter_node
+    [[nodiscard]] auto intra_node() const -> CommCtxView;
+
+private:
+    friend class CommCtx;
+
+    CommCtxView(
+        MultithreadComm const&  comm,
+        kamping::v2::type_pool& pool,
+        GridStorage const*      grid,
+        std::size_t             num_threads
+    ) noexcept;
+
+    MultithreadComm const*  comm_;
+    kamping::v2::type_pool* pool_;
+    GridStorage const*      grid_;
+    std::size_t             num_threads_;
+};
+
+} // namespace kamsta::mpi

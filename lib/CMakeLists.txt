@@ -12,12 +12,14 @@ target_sources(
           kamsta/algorithms/filter_substeps/edge_partitioning.cpp
           kamsta/algorithms/filter_substeps/rename_edges.cpp
           kamsta/utils/mpi/grid_communicators.cpp
+          kamsta/utils/mpi/comm_ctx.cpp
   PUBLIC FILE_SET HEADERS BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR} FILES)
 
 target_link_libraries(
   ${CMAKE_PROJECT_NAME}_mst_algorithms
   PUBLIC MPI::MPI_CXX
          kamping::kamping
+         dstl::dstl
          kassert::kassert
          fmt::fmt
          spdlog::spdlog

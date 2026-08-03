@@ -39,7 +39,16 @@ FetchContent_Declare(
 FetchContent_Declare(
   kamping
   GIT_REPOSITORY https://github.com/kamping-site/kamping.git
-  GIT_TAG 97387a6
+  # Must stay recent enough to share the `kamping-types` module with kamping_v2: kamping_v2's
+  # mpi-core includes <kamping/types/reduce_ops.hpp>, which redefines `kamping::ops::*` against
+  # any kamping older than the kamping-types split (e.g. the previous pin 97387a6 / v0.2.0).
+  GIT_TAG da23d31
+  SYSTEM EXCLUDE_FROM_ALL)
+
+FetchContent_Declare(
+  kamping_v2
+  GIT_REPOSITORY https://github.com/kamping-site/kamping-v2.git
+  GIT_TAG f8ebd20
   SYSTEM EXCLUDE_FROM_ALL)
 
 FetchContent_Declare(
@@ -54,7 +63,7 @@ FetchContent_Declare(
   GIT_TAG c891653
   SYSTEM EXCLUDE_FROM_ALL)
 
-FetchContent_MakeAvailable(kaval kamping kassert fmt spdlog bakward-mpi)
+FetchContent_MakeAvailable(kaval kamping kamping_v2 kassert fmt spdlog bakward-mpi)
 
 FetchContent_Declare(
   mlx
@@ -120,7 +129,7 @@ message(
 
 add_library(base_target INTERFACE)
 target_link_libraries(base_target INTERFACE tlx)
-target_link_libraries(base_target INTERFACE KaGen::KaGen kamping::kamping
+target_link_libraries(base_target INTERFACE KaGen::KaGen kamping::kamping kamping::v2
                                             kassert::kassert kadis parlay)
 target_include_directories(base_target
                            INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
