@@ -35,6 +35,25 @@ namespace kamsta {
 // #define REORDERING_BARRIER asm volatile("" ::: "memory");
 
 namespace internal {
+
+/// Logs the global graph size before a Boruvka round. \p recursion_level is the filter-Boruvka
+/// recursion path, so it yields the same indentation and label as the surrounding recursion log lines.
+inline void log_boruvka_round(std::string const& recursion_level, std::size_t iteration, GlobalGraphSize global) {
+    auto logger = spdlog::get("root");
+    if (!logger) {
+        return;
+    }
+    SPDLOG_LOGGER_INFO(
+        logger,
+        "{}[{}] boruvka round {}: {:>12} vertices, {:>12} edges",
+        std::string(recursion_level.size() * 2, ' '),
+        recursion_level.empty() ? "root" : recursion_level,
+        iteration,
+        global.num_vertices,
+        global.num_edges
+    );
+}
+
 template <typename Graph>
 auto boruvka_step(
     Graph&                            graph,
@@ -250,7 +269,9 @@ inline auto boruvka_core(
     // some boilerplate for running one boruvka step/round
     VertexLookupTable vertex_table;
     auto              do_boruvka_step_with_graph = [&](auto& graph) {
-        bool const stop_boruvka = stop_distributed_boruvka(graph, ctx.comm(), algo_params);
+        auto const global = global_graph_size(graph, ctx.comm());
+        internal::log_boruvka_round(recursion_level, stats.distributed_boruvka_iterations, global);
+        bool const stop_boruvka = stop_distributed_boruvka(global.num_vertices, algo_params);
         if (stop_boruvka) {
             vertex_table    = CompactVertices::execute(graph, ctx, algo_params.alltoall_config);
             augmented_edges = std::move(graph.edges());

@@ -1,5 +1,8 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
+
 #include <ips4o/ips4o.hpp>
 #include <kamping/collectives/allgather.hpp>
 #include <kamping/collectives/allreduce.hpp>
@@ -10,12 +13,23 @@
 #include "kamsta/utils/mpi/comm_ctx.hpp"
 
 namespace kamsta {
+
+struct GlobalGraphSize {
+    std::size_t num_vertices;
+    std::size_t num_edges;
+};
+
+/// @brief Global vertex and edge counts, obtained in a single allreduce.
 template <typename Graph, typename Communicator>
-inline bool stop_distributed_boruvka(Graph const& graph, Communicator const& comm, AlgoParameters const& params) {
+auto global_graph_size(Graph const& graph, Communicator const& comm) -> GlobalGraphSize {
     using namespace kamping::params;
-    std::size_t global_num_vertices = comm.allreduce_single(send_buf(graph.local_n()), op(kamping::ops::plus<>{}));
-    bool const  stop_boruvka        = global_num_vertices <= params.distributed_boruvka_vertex_threshold;
-    return stop_boruvka;
+    std::array<std::size_t, 2> const local{graph.local_n(), graph.edges().size()};
+    auto const                       global = comm.allreduce(send_buf(local), op(kamping::ops::plus<>{}));
+    return {global[0], global[1]};
+}
+
+inline bool stop_distributed_boruvka(std::size_t global_num_vertices, AlgoParameters const& params) {
+    return global_num_vertices <= params.distributed_boruvka_vertex_threshold;
 }
 
 template <typename WEdgeId>
