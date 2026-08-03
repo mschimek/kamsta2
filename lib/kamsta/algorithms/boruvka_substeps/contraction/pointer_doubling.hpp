@@ -36,14 +36,14 @@ struct Request {
 } // namespace contraction::utils
 
 /// @brief Performs simple direct pointer doubling on non final representatives
-template <typename Graph, typename Communicator>
+template <typename Graph>
 class PointerDoubling {
 public:
     PointerDoubling(
         default_init_vector<std::size_t>&& unfinished_vertices,
         VertexRepresentatives&             vertex_representatives,
         Graph const&                       graph,
-        Communicator const&                comm,
+        mpi::CommCtxView                   ctx,
         std::size_t                        num_threads,
         AlltoallConfig const&              alltoall_config,
         bool                               local_preprocessing = false
@@ -52,7 +52,7 @@ public:
           unfinished_vertices_swap_(unfinished_vertices_.size()),
           vertex_representatives_{vertex_representatives},
           graph_{graph},
-          comm_{comm},
+          ctx_{ctx},
           num_threads_{num_threads},
           alltoall_config_{alltoall_config},
           local_preprocessing_{local_preprocessing} {}
@@ -79,7 +79,7 @@ public:
 private:
     bool has_finished() {
         using namespace kamping;
-        return comm_.allreduce_single(send_buf(unfinished_vertices_.size()), op(ops::plus<>{})) == 0u;
+        return ctx_.comm().allreduce_single(send_buf(unfinished_vertices_.size()), op(ops::plus<>{})) == 0u;
     }
     auto send_requests() {
         using namespace kamping;
@@ -88,7 +88,7 @@ private:
             contraction::utils::Request req;
             req.local_v     = unfinished_vertex;
             req.predecessor = vertex_representatives_[unfinished_vertex].get_vertex_value();
-            req.rank_v      = comm_.rank_signed();
+            req.rank_v      = ctx_.comm().rank_signed();
             return req;
         };
 
@@ -97,9 +97,16 @@ private:
             return vertex_representatives_[unfinished_vertex].rank;
         };
 
-        auto [buffer, counts, displs] =
-            mpi::prepare_send_buf(unfinished_vertices_.size(), generate_request, destination, num_threads_, comm_);
-        return dispatch_alltoallv(alltoall_config_, comm_, send_buf(buffer), send_counts(counts), send_displs(displs));
+        auto [buffer, counts, displs] = mpi::
+            prepare_send_buf(unfinished_vertices_.size(), generate_request, destination, num_threads_, ctx_.comm());
+        // Requests carry `rank_v`, so replies are routed back explicitly and the recv order is irrelevant.
+        return dispatch_alltoallv(
+            alltoall_config_,
+            ctx_.comm(),
+            send_buf(buffer),
+            send_counts(counts),
+            send_displs(displs)
+        );
     }
 
     auto send_replies(std::span<contraction::utils::Request const> recv_requests) {
@@ -119,8 +126,14 @@ private:
         };
 
         auto [buffer, counts, displs] =
-            mpi::prepare_send_buf(recv_requests.size(), generate_reply, destination, num_threads_, comm_);
-        return dispatch_alltoallv(alltoall_config_, comm_, send_buf(buffer), send_counts(counts), send_displs(displs));
+            mpi::prepare_send_buf(recv_requests.size(), generate_reply, destination, num_threads_, ctx_.comm());
+        return dispatch_alltoallv(
+            alltoall_config_,
+            ctx_.comm(),
+            send_buf(buffer),
+            send_counts(counts),
+            send_displs(displs)
+        );
     }
 
     void process_replies(std::span<contraction::utils::Reply const> recv_replies) {
@@ -146,7 +159,7 @@ private:
     default_init_vector<std::size_t> unfinished_vertices_swap_;
     VertexRepresentatives&           vertex_representatives_;
     Graph const&                     graph_;
-    Communicator const&              comm_;
+    mpi::CommCtxView                 ctx_;
     std::size_t                      num_threads_;
     AlltoallConfig                   alltoall_config_;
     bool const                       local_preprocessing_;

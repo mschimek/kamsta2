@@ -66,7 +66,7 @@ struct VertexParent {
     VId parent;
 };
 
-auto generate_requests(DistributedArray<VId, mpi::MultithreadComm>& array) {
+auto generate_requests(DistributedArray<VId>& array) {
     auto const& local_array = array.get_local_array();
     auto        is_not_root =
         parlay::delayed_tabulate(local_array.size(), [&](std::size_t i) { return !is_root(local_array[i]); });
@@ -80,7 +80,7 @@ auto generate_requests(DistributedArray<VId, mpi::MultithreadComm>& array) {
     return requests;
 }
 
-void mark_roots(DistributedArray<VId, mpi::MultithreadComm>& array) {
+void mark_roots(DistributedArray<VId>& array) {
     auto& local_array = array.get_local_array();
     parallel_for(0ull, local_array.size(), [&](std::size_t i) {
         if (local_array[i] == i + array.begin()) {
@@ -89,7 +89,7 @@ void mark_roots(DistributedArray<VId, mpi::MultithreadComm>& array) {
     });
 }
 
-void reset_root_marks(DistributedArray<VId, mpi::MultithreadComm>& array) {
+void reset_root_marks(DistributedArray<VId>& array) {
     auto& local_array = array.get_local_array();
     parallel_for(0ULL, local_array.size(), [&](std::size_t i) { reset_mark(local_array[i]); });
 }
@@ -100,7 +100,7 @@ std::span<VertexParent> update_requests(std::span<VertexParent> prev_requests, s
     return prev_requests.subspan(0, unfinished_requests.size());
 }
 
-auto jump(DistributedArray<VId, mpi::MultithreadComm>& array, std::span<VertexParent> requests)
+auto jump(DistributedArray<VId>& array, std::span<VertexParent> requests)
     -> std::span<VertexParent> {
     auto extract_parent = [](VertexParent const& req) {
         return req.parent;
@@ -120,7 +120,7 @@ auto jump(DistributedArray<VId, mpi::MultithreadComm>& array, std::span<VertexPa
     return update_requests(requests, replies);
 }
 
-void pointer_jumping(DistributedArray<VId, mpi::MultithreadComm>& array, mpi::MultithreadComm const& comm) {
+void pointer_jumping(DistributedArray<VId>& array, mpi::MultithreadComm const& comm) {
     using namespace kamping;
     using namespace kamping::measurements;
 
@@ -148,15 +148,15 @@ void pointer_jumping(DistributedArray<VId, mpi::MultithreadComm>& array, mpi::Mu
 ParentArray::ParentArray(
     tree_rooting::TreeRootingConfig config,
     AlltoallConfig                  alltoall_config,
-    Communicator const&             comm,
+    mpi::CommCtxView                ctx,
     std::size_t                     n
 )
-    : comm_{&comm},
-      parents_{std::make_unique<DistributedArray<VId, typename Communicator::GlobalCommunicator>>(
-          n, [&](std::size_t i, std::size_t begin) { return i + begin; }, comm_->global_comm(), alltoall_config
+    : ctx_{ctx},
+      parents_{std::make_unique<DistributedArray<VId>>(
+          n, [&](std::size_t i, std::size_t begin) { return i + begin; }, ctx, alltoall_config
       )},
-      is_isolated_{std::make_unique<DistributedArray<std::uint8_t, typename Communicator::GlobalCommunicator>>(
-          n, [&](std::size_t /*i*/, std::size_t /*begin*/) { return false; }, comm_->global_comm(), alltoall_config
+      is_isolated_{std::make_unique<DistributedArray<std::uint8_t>>(
+          n, [&](std::size_t /*i*/, std::size_t /*begin*/) { return false; }, ctx, alltoall_config
       )},
       tree_rooting_config_{config},
       alltoall_config_{alltoall_config} {}
@@ -164,11 +164,11 @@ ParentArray::ParentArray(
 ParentArray::ParentArray(
     tree_rooting::TreeRootingConfig     config,
     AlltoallConfig                      alltoall_config,
-    Communicator const&                 comm,
+    mpi::CommCtxView                    ctx,
     std::span<IndexValue<std::uint8_t>> isolated_vertices,
     std::size_t                         n
 )
-    : ParentArray(config, alltoall_config, comm, n) {
+    : ParentArray(config, alltoall_config, ctx, n) {
     is_isolated_->set_values(isolated_vertices);
 }
 
@@ -186,7 +186,7 @@ auto ParentArray::global_num_vertices() const -> std::size_t {
         bool const is_isolated = is_isolated_->get_local_value(global_idx);
         return is_root && !is_isolated;
     });
-    return comm_->global_comm().allreduce_single(kamping::send_buf(num_roots), kamping::op(std::plus<>{}));
+    return ctx_.comm().allreduce_single(kamping::send_buf(num_roots), kamping::op(std::plus<>{}));
 }
 
 auto ParentArray::global_num_isolated_vertices() const -> std::size_t {
@@ -198,7 +198,7 @@ auto ParentArray::global_num_isolated_vertices() const -> std::size_t {
         bool const is_isolated = is_isolated_->get_local_value(global_idx);
         return is_isolated;
     });
-    return comm_->global_comm().allreduce_single(kamping::send_buf(num_isolated_vertices), kamping::op(std::plus<>{}));
+    return ctx_.comm().allreduce_single(kamping::send_buf(num_isolated_vertices), kamping::op(std::plus<>{}));
 }
 
 auto ParentArray::get_parents(std::span<VId const> vertices) const -> default_init_vector<IndexValue<VId>> {
@@ -212,11 +212,6 @@ void ParentArray::update(std::span<IndexedVId const> new_parents) {
 }
 void ParentArray::shortcut() {
     KASSERT(parents_->global_size() < (std::numeric_limits<VId>::max() >> 2), "Bit twiddling ...");
-    tree_rooting::pointer_jumping(
-        tree_rooting_config_,
-        alltoall_config_,
-        parents_->get_local_array(),
-        comm_->global_comm()
-    );
+    tree_rooting::pointer_jumping(tree_rooting_config_, alltoall_config_, parents_->get_local_array(), ctx_);
 }
 } // namespace kamsta

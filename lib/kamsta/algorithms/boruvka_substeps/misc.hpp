@@ -7,6 +7,7 @@
 
 #include "kamsta/algorithms/boruvka_substeps/component_root_computation.hpp"
 #include "kamsta/algorithms/parameters.hpp"
+#include "kamsta/utils/mpi/comm_ctx.hpp"
 
 namespace kamsta {
 template <typename Graph, typename Communicator>
@@ -97,30 +98,22 @@ private:
     default_init_vector<GlobalIdInterval> global_distribution_;
 };
 
-template <typename Communicator>
 class RedistributeMstEdges {
 public:
-    RedistributeMstEdges(Communicator const& comm, AlltoallConfig const& alltoall_config)
-        : comm_{comm},
+    RedistributeMstEdges(mpi::CommCtxView ctx, AlltoallConfig const& alltoall_config)
+        : ctx_{ctx},
           alltoall_config_{alltoall_config} {}
 
     template <typename WEdgeType>
     std::vector<WEdgeType>
-    execute(std::span<WEdgeType const> reference_edges, std::span<GlobalEdgeId const> mst_edge_global_ids) && {
-        using namespace kamping::params;
-        // compute global edge offsets
-        GlobalEdgeId min_id =
-            comm_.exscan_single(send_buf(reference_edges.size()), op(std::plus<>{}), values_on_rank_0(0ull));
-        GlobalEdgeId max_id = reference_edges.empty() ? GLOBAL_EDGEID_UNDEFINED : (min_id + reference_edges.size() - 1);
-        // send information about MST edge to rank originally owning the edge
-        auto const recv_mst_edge_ids = exchange_global_ids(max_id, mst_edge_global_ids);
-        return write_mst_edges(min_id, reference_edges, recv_mst_edge_ids);
-    }
+    execute(std::span<WEdgeType const> reference_edges, std::span<GlobalEdgeId const> mst_edge_global_ids) &&;
 
 private:
+    // `RedistributeMstEdges` is no longer a class template, so this deduced return type must already be
+    // known where `execute` (defined out of line below) calls it.
     auto exchange_global_ids(GlobalEdgeId max_id, std::span<GlobalEdgeId const> mst_edge_global_ids) const {
         using namespace kamping::params;
-        EdgeIndexLocator locator(max_id, comm_);
+        EdgeIndexLocator locator(max_id, ctx_.comm());
         auto             generate = [&](std::size_t index) {
             return mst_edge_global_ids[index];
         };
@@ -132,12 +125,13 @@ private:
             mst_edge_global_ids.size(),
             generate,
             get_destination,
-            comm_.thread_size(),
-            comm_
+            ctx_.num_threads(),
+            ctx_.comm()
         );
+        // Each received id is resolved against the local edge range, so the recv order is irrelevant.
         return dispatch_alltoallv(
             alltoall_config_,
-            comm_,
+            ctx_.comm(),
             send_buf(s_buffer),
             send_counts(s_counts),
             send_displs(s_displs)
@@ -162,8 +156,22 @@ private:
     }
 
 private:
-    Communicator const& comm_;
-    AlltoallConfig      alltoall_config_;
+    mpi::CommCtxView ctx_;
+    AlltoallConfig   alltoall_config_;
 };
+
+template <typename WEdgeType>
+std::vector<WEdgeType> RedistributeMstEdges::execute(
+    std::span<WEdgeType const> reference_edges, std::span<GlobalEdgeId const> mst_edge_global_ids
+) && {
+    using namespace kamping::params;
+    // compute global edge offsets
+    GlobalEdgeId min_id =
+        ctx_.comm().exscan_single(send_buf(reference_edges.size()), op(std::plus<>{}), values_on_rank_0(0ull));
+    GlobalEdgeId max_id = reference_edges.empty() ? GLOBAL_EDGEID_UNDEFINED : (min_id + reference_edges.size() - 1);
+    // send information about MST edge to rank originally owning the edge
+    auto const recv_mst_edge_ids = exchange_global_ids(max_id, mst_edge_global_ids);
+    return write_mst_edges(min_id, reference_edges, recv_mst_edge_ids);
+}
 
 } // namespace kamsta

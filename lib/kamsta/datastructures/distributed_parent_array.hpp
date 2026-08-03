@@ -4,17 +4,15 @@
 
 #include "kamsta/algorithms/tree_rooting/tree_rooting.hpp"
 #include "kamsta/utils/indexed_data.hpp"
-#include "kamsta/utils/mpi/grid_communicators.hpp"
+#include "kamsta/utils/mpi/comm_ctx.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
 
 namespace kamsta {
 
-template <typename T, typename Communicator>
+template <typename T>
 class DistributedArray;
 
 class ParentArray {
-    using Communicator = mpi::GridCommunicator<mpi::MultithreadComm>;
-
 public:
     using IndexedVId                                   = IndexValue<VId>;
     ParentArray(ParentArray const&)                    = delete;
@@ -22,13 +20,13 @@ public:
     ParentArray(
         tree_rooting::TreeRootingConfig config,
         AlltoallConfig                  alltoall_config,
-        Communicator const&             comm,
+        mpi::CommCtxView                ctx,
         std::size_t                     n
     );
     ParentArray(
         tree_rooting::TreeRootingConfig     config,
         AlltoallConfig                      alltoall_config,
-        Communicator const&                 comm,
+        mpi::CommCtxView                    ctx,
         std::span<IndexValue<std::uint8_t>> isolated_vertices,
         std::size_t                         n
     );
@@ -44,10 +42,10 @@ public:
     [[nodiscard]] auto global_num_isolated_vertices() const -> std::size_t;
 
 private:
-    Communicator const*                                                                        comm_;
-    std::unique_ptr<DistributedArray<VId, typename Communicator::GlobalCommunicator>>          parents_;
-    std::unique_ptr<DistributedArray<std::uint8_t, typename Communicator::GlobalCommunicator>> is_isolated_;
-    tree_rooting::TreeRootingConfig                                                            tree_rooting_config_;
-    AlltoallConfig                                                                             alltoall_config_;
+    mpi::CommCtxView                                   ctx_;
+    std::unique_ptr<DistributedArray<VId>>             parents_;
+    std::unique_ptr<DistributedArray<std::uint8_t>>    is_isolated_;
+    tree_rooting::TreeRootingConfig                    tree_rooting_config_;
+    AlltoallConfig                                     alltoall_config_;
 };
 } // namespace kamsta

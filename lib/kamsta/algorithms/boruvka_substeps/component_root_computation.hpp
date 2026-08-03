@@ -16,6 +16,7 @@
 
 #include "kamsta/definitions.hpp"
 #include "kamsta/utils/alltoall_dispatch.hpp"
+#include "kamsta/utils/mpi/comm_ctx.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
 #include "kamsta/utils/utils.hpp"
 
@@ -156,13 +157,13 @@ private:
   default_init_vector<Representative> representatives_;
 };
 
-template <typename Graph, typename Communicator> class ComputeComponentRoots {
+template <typename Graph> class ComputeComponentRoots {
 public:
   ComputeComponentRoots(default_init_vector<LocalEdgeId> const &min_edges,
-                        Graph const &graph, Communicator const &comm,
+                        Graph const &graph, mpi::CommCtxView ctx,
                         std::size_t num_threads,
                         AlltoallConfig const &alltoall_config)
-      : min_edges_{min_edges}, graph_{graph}, comm_{comm},
+      : min_edges_{min_edges}, graph_{graph}, ctx_{ctx},
         num_threads_{num_threads}, alltoall_config_{alltoall_config} {
     KASSERT(graph.local_n() == min_edges.size(),
             "There is not exactly one minimum weight edge for each vertex.");
@@ -220,19 +221,19 @@ private:
   set_split_vertices_as_roots(VertexRepresentatives &vertex_representatives) {
     auto const &vertex_locator = graph_.vertex_locator();
     if (graph_.local_n() != 0) {
-      VId const v_min = vertex_locator.get_v_min(comm_.rank_signed());
-      VId const v_max = vertex_locator.get_v_max(comm_.rank_signed());
+      VId const v_min = vertex_locator.get_v_min(ctx_.comm().rank_signed());
+      VId const v_max = vertex_locator.get_v_max(ctx_.comm().rank_signed());
       KASSERT(v_min != VID_UNDEFINED);
       KASSERT(v_max != VID_UNDEFINED);
       if (vertex_locator.is_vertex_split(v_min)) {
         VId const local_id = graph_.get_local_id(v_min);
         vertex_representatives.set_as_root(local_id, v_min,
-                                           comm_.rank_signed());
+                                           ctx_.comm().rank_signed());
       }
       if (vertex_locator.is_vertex_split(v_max)) {
         VId const local_id = graph_.get_local_id(v_max);
         vertex_representatives.set_as_root(local_id, v_max,
-                                           comm_.rank_signed());
+                                           ctx_.comm().rank_signed());
       }
     }
   }
@@ -248,7 +249,7 @@ private:
       if (!is_defined<LocalEdgeId>(min_edge_local_id)) {
         // mark isolated vertices as final
         vertex_representatives.set_as_isolated_vertex(
-            local_vertex_id, VID_UNDEFINED, comm_.rank_signed());
+            local_vertex_id, VID_UNDEFINED, ctx_.comm().rank_signed());
         return;
       }
       if (vertex_representatives.is_representative_final(local_vertex_id)) {
@@ -288,10 +289,13 @@ private:
       return Edge{graph_.get_global_id(static_cast<LocalVId>(i)),
                   vertex_representatives[i].v};
     };
-    auto [s_buffer, s_counts, s_displs] = kamsta::mpi::prepare_send_buf(
-        graph_.local_n(), elem_generator, get_destination, num_threads_, comm_);
+    auto [s_buffer, s_counts, s_displs] =
+        kamsta::mpi::prepare_send_buf(graph_.local_n(), elem_generator,
+                                      get_destination, num_threads_,
+                                      ctx_.comm());
+    // Each received edge names its own endpoints, so the recv order is irrelevant.
     auto recv_buf =
-        dispatch_alltoallv(alltoall_config_, comm_, send_buf(s_buffer),
+        dispatch_alltoallv(alltoall_config_, ctx_.comm(), send_buf(s_buffer),
                            send_counts(s_counts), send_displs(s_displs));
 
     parallel_for(0, recv_buf.size(), [&](std::size_t i) {
@@ -307,7 +311,7 @@ private:
       }
       if (is_local_src_root(local_edge, remote_edge)) {
         vertex_representatives.set_as_root(local_id, local_edge.get_src(),
-                                           comm_.rank_signed());
+                                           ctx_.comm().rank_signed());
       } else {
         vertex_representatives.set_as_final_representative(
             local_id, local_edge.get_dst(),
@@ -319,7 +323,7 @@ private:
 private:
   default_init_vector<LocalEdgeId> const &min_edges_;
   Graph const &graph_;
-  Communicator const &comm_;
+  mpi::CommCtxView ctx_;
   std::size_t const num_threads_;
   AlltoallConfig alltoall_config_;
 };

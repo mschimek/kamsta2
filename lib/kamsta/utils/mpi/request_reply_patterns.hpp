@@ -5,16 +5,21 @@
 #include <kamping/collectives/alltoall.hpp>
 
 #include "kamsta/utils/alltoall_dispatch.hpp"
+#include "kamsta/utils/mpi/comm_ctx.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
 namespace kamsta::mpi {
 
-template <typename Reply, typename Requests, typename GetTargetRankFn, typename MakeReplyFn, typename Communicator>
+/// @brief Sends each request to its target rank and returns the replies in the requests' order.
+///
+/// The reply exchange reuses the request exchange's recv counts/displs as its send counts/displs, so
+/// both exchanges must deliver the flat, source-ordered layout of an `MPI_Alltoallv`.
+template <typename Reply, typename Requests, typename GetTargetRankFn, typename MakeReplyFn>
 auto request_reply(
     Requests&              requests,
     GetTargetRankFn const& get_target_rank,
     MakeReplyFn const&     make_reply,
     std::size_t            num_threads,
-    Communicator const&    comm,
+    CommCtxView            ctx,
     AlltoallConfig const&  alltoall_config
 ) {
     namespace kmp = kamping::params;
@@ -25,10 +30,10 @@ auto request_reply(
         return get_target_rank(requests[idx]);
     };
     auto [send_buf, send_counts, send_displs] =
-        kamsta::mpi::prepare_send_buf(requests.size(), generate, destination, num_threads, comm);
+        kamsta::mpi::prepare_send_buf(requests.size(), generate, destination, num_threads, ctx.comm());
     auto [recv_requests, recv_counts, recv_displs] = dispatch_alltoallv(
         alltoall_config,
-        comm,
+        ctx.comm(),
         kmp::send_buf(send_buf),
         kmp::send_counts(send_counts),
         kmp::send_displs(send_displs),
@@ -40,7 +45,7 @@ auto request_reply(
     parallel_for(0, replies.size(), [&](std::size_t idx) { replies[idx] = make_reply(recv_requests[idx]); });
     auto recv_replies = dispatch_alltoallv(
         alltoall_config,
-        comm,
+        ctx.comm(),
         kmp::send_buf(replies),
         kmp::send_counts(recv_counts),
         kmp::send_displs(recv_displs)

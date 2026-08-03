@@ -22,9 +22,7 @@
 #include "kamping/collectives/exscan.hpp"
 #include "kamping/mpi_datatype.hpp"
 #include "kamsta/definitions.hpp"
-#include "kamsta/utils/alltoall_dispatch.hpp"
 #include "kamsta/utils/memory_monitoring.hpp"
-#include "kamsta/utils/mpi/grid_communicators.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
 
 namespace kamsta {
@@ -108,46 +106,6 @@ default_init_vector<T> compute_splitters(
     }
     SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "local splitters: {}", splitters);
     return comm.allgatherv(send_buf(splitters));
-}
-
-/// @check for elements for which no direct link to a proxy of second level
-/// exists
-template <typename T, typename Communicator>
-default_init_vector<T> intra_node_proxy_exchange(
-    std::span<T const>                         elements,
-    std::span<int>                             destinations,
-    mpi::GridCommunicator<Communicator> const& grid_comm,
-    AlltoallConfig const&                      alltoall_config
-) {
-    using namespace kamping;
-    auto generate = [&](std::size_t index) {
-        return elements[index];
-    };
-    auto destination = [&](std::size_t index) mutable {
-        if (destinations[index] >= grid_comm.inter_node_comm().size_signed()) {
-            destinations[index] = -1;
-            // send element to ranks [0, last-intra-node-communicator-size) in own
-            // intra-node-communicator
-            return static_cast<int>((grid_comm.intra_node_rank() + index) % grid_comm.last_intra_node_comm_size());
-        } else {
-            return -1;
-        }
-    };
-
-    auto [sbuf, scounts, sdispls] = mpi::prepare_send_buf(
-        elements.size(),
-        generate,
-        destination,
-        grid_comm.global_comm().thread_size(),
-        grid_comm.intra_node_comm()
-    );
-    return dispatch_alltoallv(
-        alltoall_config,
-        grid_comm.intra_node_comm(),
-        send_buf(sbuf),
-        send_counts(scounts),
-        send_displs(sdispls)
-    );
 }
 
 template <typename T, typename Communicator, typename Comp>

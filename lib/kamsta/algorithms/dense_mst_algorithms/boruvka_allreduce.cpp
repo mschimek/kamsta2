@@ -7,6 +7,8 @@ std::vector<WEdge> dense_boruvka_allreduce(AlgoParameters const &algo_params,
   using namespace kamping::params;
   mpi::MultithreadComm comm;
   comm.set_thread_size(algo_params.num_threads);
+  auto const comm_ctx = make_comm_ctx(algo_params, comm.mpi_communicator());
+  auto const ctx = comm_ctx.view();
   switch (algo_params.compression_level) {
   case CompressionLevel::do_not_compress: {
     UncompressedGraph<WEdge, WEdgeId> input_data(std::move(edges));
@@ -19,7 +21,7 @@ std::vector<WEdge> dense_boruvka_allreduce(AlgoParameters const &algo_params,
         send_buf(max_vertex + 1ull), op(kamping::ops::max<>{}));
     auto mst_edge_ids = dense_boruvka_allreduce(n, std::span{augmented_edges});
     auto input_edges = input_data.extract_wedges();
-    return RedistributeMstEdges{comm, algo_params.alltoall_config}.execute(
+    return RedistributeMstEdges{ctx, algo_params.alltoall_config}.execute(
         std::span<WEdge const>{input_edges},
         std::span<GlobalEdgeId const>{mst_edge_ids});
   }

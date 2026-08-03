@@ -41,14 +41,14 @@ private:
 
 class CompactVertices {
 public:
-  template <typename Graph, typename Communicator>
-  static auto execute(Graph &graph, Communicator const &comm,
+  template <typename Graph>
+  static auto execute(Graph &graph, mpi::CommCtxView ctx,
                       AlltoallConfig const &alltoall_config) {
     using namespace kamping;
     std::size_t const num_owned_vertices = graph.num_owned_vertices();
-    std::size_t const prefix =
-        comm.exscan_single(send_buf(num_owned_vertices), op(std::plus<>{}),
-                           values_on_rank_0(0ull));
+    std::size_t const prefix = ctx.comm().exscan_single(
+        send_buf(num_owned_vertices), op(std::plus<>{}),
+        values_on_rank_0(0ull));
 
     bool const owns_min_vertex = graph.owns_min_vertex();
     std::size_t const adjusted_prefix = [&]() {
@@ -64,10 +64,10 @@ public:
     default_init_vector<VId> compact_local_names(graph.local_n());
     parallel_init(compact_local_names,
                   [&](std::size_t index) { return adjusted_prefix + index; });
-    VertexLookupTable lookup_table(prefix, graph, comm);
+    VertexLookupTable lookup_table(prefix, graph, ctx.comm());
 
     auto remote_vertex_names =
-        ExchangeVertexNames{graph, comm, alltoall_config}.execute(
+        ExchangeVertexNames{graph, ctx, alltoall_config}.execute(
             compact_local_names);
     EdgeProcessor edge_processor{graph};
     edge_processor.rename_edges(compact_local_names, remote_vertex_names);

@@ -10,8 +10,7 @@
 namespace kamsta {
 inline std::pair<default_init_vector<WEdge>, default_init_vector<WEdge>>
 preprocessing_new(AlgoParameters const &algo_params,
-                  default_init_vector<WEdge> edges,
-                  mpi::MultithreadComm const &comm) {
+                  default_init_vector<WEdge> edges, mpi::CommCtxView ctx) {
   using namespace kamping::measurements;
   auto report_number_mst_edges = [](std::size_t num) {
     auto const agg_ops = {GlobalAggregationMode::sum,
@@ -46,7 +45,7 @@ preprocessing_new(AlgoParameters const &algo_params,
     auto vertex_range = edge_view.vertex_range();
     std::tie(edges, mst_edges) = local_vertex_contraction(
         std::move(edges), vertex_range,
-        algo_params.filtering_in_local_reduction, comm,
+        algo_params.filtering_in_local_reduction, ctx,
         algo_params.alltoall_config);
     break;
   }

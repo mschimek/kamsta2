@@ -54,10 +54,10 @@ flatten_vertex_parent_pairs(std::span<IndexValue<VId> const> vertex_parent_v,
 namespace kamsta {
 
 template <typename EdgeType>
-default_init_vector<EdgeType> rename_edges(
-    default_init_vector<EdgeType> edges, ParentArray const &parent_array,
-    mpi::GridCommunicator<mpi::MultithreadComm> const &grid_comm,
-    AlltoallConfig const &alltoall_config) {
+default_init_vector<EdgeType>
+rename_edges(default_init_vector<EdgeType> edges,
+             ParentArray const &parent_array, mpi::CommCtxView ctx,
+             AlltoallConfig const &alltoall_config) {
 
   constexpr bool compactify_vertices = false;
   DistributedGraph<WEdgeId, compactify_vertices> graph(std::move(edges));
@@ -66,8 +66,8 @@ default_init_vector<EdgeType> rename_edges(
   const auto vertex_representatives =
       internal::flatten_vertex_parent_pairs(v_parents, graph);
   auto remote_vertex_representatives =
-      ExchangeVertexNames{graph, grid_comm.global_comm(), alltoall_config}
-          .execute(vertex_representatives);
+      ExchangeVertexNames{graph, ctx, alltoall_config}.execute(
+          vertex_representatives);
   EdgeProcessor edge_processor{graph};
   edge_processor.rename_edges(vertex_representatives,
                               remote_vertex_representatives);

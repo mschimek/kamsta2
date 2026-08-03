@@ -11,11 +11,12 @@
 #include "kamsta/datastructures/growt.hpp"
 #include "kamsta/definitions.hpp"
 #include "kamsta/edge_comparators.hpp"
+#include "kamsta/utils/mpi/comm_ctx.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
 
 namespace kamsta {
 
-template <typename Graph, typename Communicator>
+template <typename Graph>
 class ExchangeVertexNames : public ConstructOnly {
   using EdgeType = typename Graph::EdgeType;
   struct Message {
@@ -27,9 +28,9 @@ class ExchangeVertexNames : public ConstructOnly {
   };
 
 public:
-  ExchangeVertexNames(Graph &graph, Communicator const &comm,
+  ExchangeVertexNames(Graph &graph, mpi::CommCtxView ctx,
                       AlltoallConfig const &alltoall_config)
-      : graph_{graph}, comm_{comm}, alltoall_config_{alltoall_config} {}
+      : graph_{graph}, ctx_{ctx}, alltoall_config_{alltoall_config} {}
 
   auto execute(VertexRepresentatives const &vertex_representatives) && {
     auto get_vertex_representative = [&](std::size_t local_id) {
@@ -65,7 +66,7 @@ private:
     }
     kamping::measurements::timer().stop_and_append();
     kamping::measurements::timer().start("sort_edges_for_deduplication");
-    parallel_for(0, comm_.thread_size(), [&](std::size_t thread_index) {
+    parallel_for(0, ctx_.num_threads(), [&](std::size_t thread_index) {
       auto const [edges_chunk, ranks_chunk] =
           create_task(thread_index, destination_ranks);
       compute_destination_ranks(edges_chunk, ranks_chunk);
@@ -81,10 +82,11 @@ private:
     auto destination = [&](std::size_t i) { return destination_ranks[i]; };
     auto [buffer, counts, displs] =
         mpi::prepare_send_buf(graph_.edges().size(), generate_msg, destination,
-                              comm_.thread_size(), comm_);
+                              ctx_.num_threads(), ctx_.comm());
 
     kamping::measurements::timer().synchronize_and_start("do_exchange");
-    auto recv_buf = dispatch_alltoallv(alltoall_config_, comm_,
+    // The received names go straight into a hash map, so the recv order is irrelevant.
+    auto recv_buf = dispatch_alltoallv(alltoall_config_, ctx_.comm(),
                                        send_buf(buffer), send_counts(counts),
                                        send_displs(displs));
     kamping::measurements::timer().stop_and_append();
@@ -105,16 +107,16 @@ private:
   create_task(std::size_t task_index,
               default_init_vector<PEID> &destination_ranks) {
     std::size_t const size = graph_.edges().size();
-    std::size_t const chunk_size = size / comm_.thread_size();
-    std::size_t const remainder = size % comm_.thread_size();
-    bool const is_last_task = comm_.thread_size() == (1 + task_index);
+    std::size_t const chunk_size = size / ctx_.num_threads();
+    std::size_t const remainder = size % ctx_.num_threads();
+    bool const is_last_task = ctx_.num_threads() == (1 + task_index);
     std::size_t const actual_chunk_size =
         chunk_size + (is_last_task ? remainder : 0ull);
     std::int64_t const begin_offset =
         static_cast<std::int64_t>(task_index * chunk_size);
     SPDLOG_DEBUG(
         "size: {}, chunk_size {}, remainder {}, is_last_task {}, threads: {}",
-        size, chunk_size, remainder, is_last_task, comm_.thread_size());
+        size, chunk_size, remainder, is_last_task, ctx_.num_threads());
     auto edge_chunk =
         std::span(graph_.edges().begin() + begin_offset, actual_chunk_size);
     auto destination_rank_chunk =
@@ -152,7 +154,7 @@ private:
       Edge const back_edge = flip_edge(get_unweighted_edge(cur_edge));
       const PEID rank = graph_.vertex_locator().get_min_pe(back_edge);
       bool const is_duplicate_or_local_edge =
-          prev_rank == rank || rank == comm_.rank_signed();
+          prev_rank == rank || rank == ctx_.comm().rank_signed();
       if (is_duplicate_or_local_edge)
         destination_rank[i] = sentinel;
       else
@@ -164,7 +166,7 @@ private:
 
 private:
   Graph &graph_;
-  Communicator const &comm_;
+  mpi::CommCtxView ctx_;
   AlltoallConfig alltoall_config_;
 };
 } // namespace kamsta

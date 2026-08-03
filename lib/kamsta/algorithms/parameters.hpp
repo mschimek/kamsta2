@@ -1,13 +1,16 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 
 #include <kamping/communicator.hpp>
 #include <kassert/kassert.hpp>
+#include <mpi.h>
 
 #include "kamsta/algorithms/tree_rooting/tree_rooting.hpp"
 #include "kamsta/utils/alltoall_dispatch.hpp"
 #include "kamsta/utils/memory_monitoring.hpp"
+#include "kamsta/utils/mpi/comm_ctx.hpp"
 
 #if defined(__GNUC__) || defined(__clang__)
     #pragma GCC diagnostic push
@@ -28,7 +31,9 @@ enum class LocalReductionLevel : std::uint8_t {
     local_contraction_then_kruskal
 };
 enum class VertexCompactificationLevel { do_not_compact_in_first_round, compact_in_first_round };
-enum class GridCommMode : std::uint8_t { topology_aware, balanced, manual };
+/// How the process grid is factored. Defined next to the grid itself; re-exported here because
+/// `AlgoParameters` (and the benchmark CLI) name it unqualified.
+using mpi::GridCommMode;
 
 struct FilterBoruvkaParamters {
     double      basecase_degree_threshold             = 6.0;
@@ -59,4 +64,25 @@ struct AlgoParameters {
     tree_rooting::TreeRootingConfig tree_rooting_config;
     AlltoallConfig                  alltoall_config;
 };
+
+/// @brief Builds the communication context for a run.
+///
+/// Lives here rather than in `comm_ctx.hpp` because `mpi::CommCtx` deliberately does not know about
+/// `AlgoParameters` — letting it include `parameters.hpp` would close an include cycle through
+/// `alltoall_dispatch.hpp`.
+///
+/// A grid is built unless the run neither routes its alltoallvs over one nor sorts in two levels. The
+/// latter matters because the two-level sample sort exchanges on the grid's two dimensions regardless
+/// of `AlltoallMode`.
+inline auto make_comm_ctx(AlgoParameters const& algo_params, MPI_Comm comm) -> mpi::CommCtx {
+    std::optional<mpi::GridSpec> const grid_spec{
+        mpi::GridSpec{algo_params.grid_comm_mode, algo_params.innermost_communicator_size}
+    };
+    KASSERT(
+        algo_params.alltoall_config.mode != AlltoallMode::grid || grid_spec.has_value(),
+        "AlltoallMode::grid was requested but no process grid is being built",
+        kamping::assert::light
+    );
+    return mpi::CommCtx{comm, algo_params.num_threads, grid_spec};
+}
 } // namespace kamsta

@@ -12,12 +12,12 @@
 #include "kamsta/algorithms/tree_rooting/tree_rooting.hpp"
 
 namespace kamsta {
-template <typename Graph, typename Communicator>
+template <typename Graph>
 void compute_representatives(
     AlgoParameters const&  params,
     Graph const&           graph_,
     VertexRepresentatives& vertex_representatives_,
-    Communicator const&    comm_
+    mpi::CommCtxView       ctx
 ) {
     kamping::measurements::timer().synchronize_and_start("compute_non_final_representatives");
     default_init_vector<tree_rooting::parent_rank_t> parents_with_rank(vertex_representatives_.size());
@@ -37,7 +37,7 @@ void compute_representatives(
         parents_with_rank,
         is_finished,
         graph_.local_vertex_handler(),
-        comm_
+        ctx
     );
     kamping::measurements::timer().stop_and_append();
     parallel_for(0, parents_with_rank.size(), [&](std::size_t idx) {

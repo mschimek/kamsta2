@@ -35,11 +35,11 @@ namespace kamsta {
 // #define REORDERING_BARRIER asm volatile("" ::: "memory");
 
 namespace internal {
-template <typename Graph, typename Comm>
+template <typename Graph>
 auto boruvka_step(
     Graph&                            graph,
     default_init_vector<GlobalEdgeId> mst_edge_ids,
-    Comm const&                       grid_comm,
+    mpi::CommCtxView                  ctx,
     ParentArray*                      parent_array,
     AlgoParameters const&             algo_params,
     stats::BoruvkaStats&              stats
@@ -65,7 +65,7 @@ auto boruvka_step(
             ComputeComponentRoots{
                 min_edge_idxs,
                 graph,
-                grid_comm.global_comm(),
+                ctx,
                 algo_params.num_threads,
                 algo_params.alltoall_config
             }
@@ -85,7 +85,7 @@ auto boruvka_step(
 
         timer().synchronize_and_start("contract_components");
         SPDLOG_DEBUG("contract components");
-        compute_representatives(algo_params, graph, vertex_representatives, grid_comm.global_comm());
+        compute_representatives(algo_params, graph, vertex_representatives, ctx);
 
         SPDLOG_LOGGER_DEBUG(
             spdlog::get("gather"),
@@ -123,9 +123,7 @@ auto boruvka_step(
         SPDLOG_DEBUG("before exchange component roots");
         {
             auto remote_vertex_representatives =
-                ExchangeVertexNames{graph, grid_comm.global_comm(), algo_params.alltoall_config}.execute(
-                    vertex_representatives
-                );
+                ExchangeVertexNames{graph, ctx, algo_params.alltoall_config}.execute(vertex_representatives);
             timer().stop_and_append();
 
             timer().synchronize_and_start("rename_edges");
@@ -149,7 +147,7 @@ auto boruvka_step(
     SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("before sort: {}"), graph.edges());
     auto recv_edges = sorting::sort_dispatch(
         std::move(graph.edges()),
-        grid_comm,
+        ctx,
         SrcDstWeightIdOrder<WEdgeId>{},
         algo_params.twolevel_sorting_threshold,
         algo_params.alltoall_config,
@@ -158,13 +156,13 @@ auto boruvka_step(
 
     log_memory(algo_params.memory_log_level, "after global sorting", get_max_memory_mb());
     SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("after sort: {}"), recv_edges);
-    KASSERT(is_sorted(std::span<WEdgeId const>{recv_edges}, grid_comm.global_comm(), SrcDstWeightIdOrder<WEdgeId>{}));
+    KASSERT(is_sorted(std::span<WEdgeId const>{recv_edges}, ctx.comm(), SrcDstWeightIdOrder<WEdgeId>{}));
     stats.num_edges_after_redistribution.push_back(recv_edges.size());
     timer().stop_and_append();
 
     timer().synchronize_and_start("duplicate_removal");
     SPDLOG_DEBUG("before duplicate removal");
-    recv_edges = DuplicateRemoval::execute(std::span<WEdgeId const>{recv_edges}, grid_comm.global_comm());
+    recv_edges = DuplicateRemoval::execute(std::span<WEdgeId const>{recv_edges}, ctx.comm());
     SPDLOG_DEBUG("num_edges after duplicate {}", recv_edges.size());
     SPDLOG_DEBUG("after duplicate removal");
     stats.num_edges_after_duplicate_removal.push_back(recv_edges.size());
@@ -235,12 +233,12 @@ inline auto construct_graph_and_run_step(
 }
 
 inline auto boruvka_core(
-    AlgoParameters const&                              algo_params,
-    default_init_vector<WEdgeId>                       augmented_edges,
-    default_init_vector<GlobalEdgeId>                  mst_edge_ids,
-    ParentArray*                                       parent_array,
-    mpi::GridCommunicator<mpi::MultithreadComm> const& grid_comm,
-    std::string                                        recursion_level = ""
+    AlgoParameters const&             algo_params,
+    default_init_vector<WEdgeId>      augmented_edges,
+    default_init_vector<GlobalEdgeId> mst_edge_ids,
+    ParentArray*                      parent_array,
+    mpi::CommCtxView                  ctx,
+    std::string                       recursion_level = ""
 ) -> default_init_vector<GlobalEdgeId> {
     using namespace kamping;
     using namespace kamping::measurements;
@@ -251,14 +249,14 @@ inline auto boruvka_core(
     // some boilerplate for running one boruvka step/round
     VertexLookupTable vertex_table;
     auto              do_boruvka_step_with_graph = [&](auto& graph) {
-        bool const stop_boruvka = stop_distributed_boruvka(graph, grid_comm.global_comm(), algo_params);
+        bool const stop_boruvka = stop_distributed_boruvka(graph, ctx.comm(), algo_params);
         if (stop_boruvka) {
-            vertex_table = CompactVertices::execute(graph, grid_comm.global_comm(), algo_params.alltoall_config);
+            vertex_table    = CompactVertices::execute(graph, ctx, algo_params.alltoall_config);
             augmented_edges = std::move(graph.edges());
             return false;
         }
         std::tie(augmented_edges, mst_edge_ids) =
-            internal::boruvka_step(graph, std::move(mst_edge_ids), grid_comm, parent_array, algo_params, stats);
+            internal::boruvka_step(graph, std::move(mst_edge_ids), ctx, parent_array, algo_params, stats);
         return true;
     };
 
@@ -277,49 +275,44 @@ inline auto boruvka_core(
             break;
         }
     }
-    mst_edge_ids = internal::boruvka_basecase(
-        augmented_edges,
-        std::move(mst_edge_ids),
-        parent_array,
-        vertex_table,
-        grid_comm.global_comm()
-    );
+    mst_edge_ids =
+        internal::boruvka_basecase(augmented_edges, std::move(mst_edge_ids), parent_array, vertex_table, ctx.comm());
     stats.commit();
     return mst_edge_ids;
 }
 
 } // namespace internal
 inline auto boruvka_core(
-    AlgoParameters const&                              algo_params,
-    default_init_vector<WEdgeId>                       augmented_edges,
-    default_init_vector<GlobalEdgeId>                  mst_edge_ids,
-    mpi::GridCommunicator<mpi::MultithreadComm> const& grid_comm,
-    std::string                                        recursion_level = ""
+    AlgoParameters const&             algo_params,
+    default_init_vector<WEdgeId>      augmented_edges,
+    default_init_vector<GlobalEdgeId> mst_edge_ids,
+    mpi::CommCtxView                  ctx,
+    std::string                       recursion_level = ""
 ) -> default_init_vector<GlobalEdgeId> {
     return internal::boruvka_core(
         algo_params,
         std::move(augmented_edges),
         std::move(mst_edge_ids),
         nullptr,
-        grid_comm,
+        ctx,
         recursion_level
     );
 }
 
 inline auto boruvka_core(
-    AlgoParameters const&                              algo_params,
-    default_init_vector<WEdgeId>                       augmented_edges,
-    default_init_vector<GlobalEdgeId>                  mst_edge_ids,
-    ParentArray&                                       parent_array,
-    mpi::GridCommunicator<mpi::MultithreadComm> const& grid_comm,
-    std::string                                        recursion_level = ""
+    AlgoParameters const&             algo_params,
+    default_init_vector<WEdgeId>      augmented_edges,
+    default_init_vector<GlobalEdgeId> mst_edge_ids,
+    ParentArray&                      parent_array,
+    mpi::CommCtxView                  ctx,
+    std::string                       recursion_level = ""
 ) -> default_init_vector<GlobalEdgeId> {
     return internal::boruvka_core(
         algo_params,
         std::move(augmented_edges),
         std::move(mst_edge_ids),
         &parent_array,
-        grid_comm,
+        ctx,
         recursion_level
     );
 }

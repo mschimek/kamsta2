@@ -22,6 +22,7 @@
 #include "kamsta/datastructures/compression/uncompressed_graph_data.hpp"
 #include "kamsta/datastructures/distributed_graph.hpp"
 #include "kamsta/definitions.hpp"
+#include "kamsta/utils/mpi/comm_ctx.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
 #include "kamsta/utils/statistics.hpp"
 
@@ -34,16 +35,19 @@ auto boruvka_impl(AlgoParameters const& algo_params, std::vector<WEdge>&& edges,
     auto gather_root_logger = spdlog::get("gather");
     using namespace kamping;
     using namespace kamping::measurements;
+    comm.set_thread_size(algo_params.num_threads);
     timer().synchronize_and_start("make_grid_comm");
-    auto grid_comm = mpi::make_grid_comm(comm, algo_params);
-    kamping::measurements::counter().append(
-          "intra-comm-size",
-          static_cast<std::int64_t>(grid_comm.intra_node_comm().size()),
-          {kamping::measurements::GlobalAggregationMode::min,
-           kamping::measurements::GlobalAggregationMode::max});
+    auto const comm_ctx = make_comm_ctx(algo_params, comm.mpi_communicator());
+    auto const ctx_view = comm_ctx.view();
+    if (ctx_view.has_grid()) {
+        kamping::measurements::counter().append(
+            "intra-comm-size",
+            static_cast<std::int64_t>(ctx_view.grid().intra_node_comm().size()),
+            {kamping::measurements::GlobalAggregationMode::min, kamping::measurements::GlobalAggregationMode::max}
+        );
+    }
     timer().stop_and_append();
 
-    comm.set_thread_size(algo_params.num_threads);
     timer().synchronize_and_start("local_converting");
     default_init_vector<WEdge> d_edges(edges.size());
     parallel_for(0u, edges.size(), [&](std::size_t i) { d_edges[i] = std::move(edges[i]); });
@@ -53,13 +57,13 @@ auto boruvka_impl(AlgoParameters const& algo_params, std::vector<WEdge>&& edges,
     timer().stop_and_append();
 
     timer().synchronize_and_start("local_graph_reduction");
-    auto [reduced_edges, mst_edges] = preprocessing_new(algo_params, std::move(d_edges), comm);
+    auto [reduced_edges, mst_edges] = preprocessing_new(algo_params, std::move(d_edges), ctx_view);
     timer().stop_and_append();
 
     timer().synchronize_and_start("redistribute-edges");
     reduced_edges = sorting::sort_dispatch(
         std::move(reduced_edges),
-        grid_comm,
+        ctx_view,
         SrcDstIdOrder<WEdge>{},
         algo_params.twolevel_sorting_threshold,
         algo_params.alltoall_config,
@@ -79,10 +83,10 @@ auto boruvka_impl(AlgoParameters const& algo_params, std::vector<WEdge>&& edges,
             timer().synchronize_and_start("boruvka_core");
             default_init_vector<GlobalEdgeId> mst_edge_ids;
             mst_edge_ids =
-                boruvka_core(algo_params, input_data.get_wedges_with_id(), std::move(mst_edge_ids), grid_comm);
+                boruvka_core(algo_params, input_data.get_wedges_with_id(), std::move(mst_edge_ids), ctx_view);
             timer().stop_and_append();
             auto input_edges        = input_data.extract_wedges();
-            result_object.mst_edges = RedistributeMstEdges{comm, algo_params.alltoall_config}.execute(
+            result_object.mst_edges = RedistributeMstEdges{ctx_view, algo_params.alltoall_config}.execute(
                 std::span<WEdge const>{input_edges},
                 std::span<GlobalEdgeId const>{mst_edge_ids}
             );

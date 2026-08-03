@@ -148,12 +148,12 @@ auto stop_right_recursion(
 }
 
 Result recursive_call(
-    AlgoParameters const&                              algo_params,
-    GraphParams const&                                 graph_params,
-    default_init_vector<WEdgeId>                       edges,
-    default_init_vector<GlobalEdgeId>                  mst_edge_ids,
-    ParentArray&                                       parent_array,
-    mpi::GridCommunicator<mpi::MultithreadComm> const& grid_comm
+    AlgoParameters const&             algo_params,
+    GraphParams const&                graph_params,
+    default_init_vector<WEdgeId>      edges,
+    default_init_vector<GlobalEdgeId> mst_edge_ids,
+    ParentArray&                      parent_array,
+    mpi::CommCtxView                  ctx
 ) {
     using namespace kamping;
     using namespace kamping::measurements;
@@ -163,7 +163,7 @@ Result recursive_call(
     counter().add("edges--" + recursion_tracker.get_path(), static_cast<std::int64_t>(edges.size()), agg_ops);
 
     auto [stop, global_edges, stop_reason] =
-        stop_recursion(algo_params, graph_params, edges.size(), grid_comm.global_comm());
+        stop_recursion(algo_params, graph_params, edges.size(), ctx.comm());
 
     log_recursion(
         recursion_tracker,
@@ -187,7 +187,7 @@ Result recursive_call(
                 std::move(edges),
                 std::move(mst_edge_ids),
                 parent_array,
-                grid_comm,
+                ctx,
                 recursion_tracker.get_path()
             ),
             .leftover_edges = {}
@@ -196,7 +196,7 @@ Result recursive_call(
         return r;
     }
 
-    auto [light_edges, heavy_edges] = partition_edges(std::move(edges), grid_comm.global_comm());
+    auto [light_edges, heavy_edges] = partition_edges(std::move(edges), ctx.comm());
 
     counter()
         .add("light_edges--" + recursion_tracker.get_path(), static_cast<std::int64_t>(light_edges.size()), agg_ops);
@@ -205,7 +205,7 @@ Result recursive_call(
 
     {
         std::size_t const global_heavy =
-            grid_comm.global_comm().allreduce_single(send_buf(heavy_edges.size()), op(std::plus<>{}));
+            ctx.comm().allreduce_single(send_buf(heavy_edges.size()), op(std::plus<>{}));
         log_recursion(
             recursion_tracker,
             fmt::format("Partitioned edges into  L:{} H:{}", global_edges - global_heavy, global_heavy)
@@ -220,7 +220,7 @@ Result recursive_call(
         std::move(light_edges),
         std::move(mst_edge_ids),
         parent_array,
-        grid_comm
+        ctx
     );
     recursion_tracker.return_back();
     timer().stop_and_append();
@@ -234,7 +234,7 @@ Result recursive_call(
     heavy_edges =
         do_global_edge_filtering(
             parent_array,
-            grid_comm,
+            ctx,
             std::move(heavy_edges),
             std::move(result.leftover_edges),
             algo_params.alltoall_config
@@ -253,7 +253,7 @@ Result recursive_call(
     }
 
     auto [stop_right, global_heavy_filtered] =
-        stop_right_recursion(algo_params, heavy_edges.size(), grid_comm.global_comm());
+        stop_right_recursion(algo_params, heavy_edges.size(), ctx.comm());
 
     if (!stop_right) {
         timer().synchronize_and_start("filter-boruvka-right");
@@ -261,7 +261,7 @@ Result recursive_call(
             timer().synchronize_and_start("redistribute-edges-before-recursion");
             heavy_edges = sorting::sort_dispatch(
                 std::move(heavy_edges),
-                grid_comm,
+                ctx,
                 SrcDstWeightIdOrder<WEdgeId>{},
                 algo_params.twolevel_sorting_threshold,
                 algo_params.alltoall_config,
@@ -276,7 +276,7 @@ Result recursive_call(
             std::move(heavy_edges),
             std::move(result.mst_edge_ids),
             parent_array,
-            grid_comm
+            ctx
         );
         recursion_tracker.return_back();
         timer().stop_and_append();
@@ -334,23 +334,15 @@ auto filter_boruvka_impl(
     AlgoParameters const&             algo_params,
     default_init_vector<WEdgeId>      augmented_edges,
     default_init_vector<GlobalEdgeId> mst_edge_ids,
-    mpi::MultithreadComm const&       comm
+    mpi::CommCtxView                  ctx
 ) {
     using namespace kamping;
     using namespace kamping::measurements;
-    timer().synchronize_and_start("make_grid_comm");
-    auto grid_comm = mpi::make_grid_comm(comm, algo_params);
-    kamping::measurements::counter().append(
-        "intra-comm-size",
-        static_cast<std::int64_t>(grid_comm.intra_node_comm().size()),
-        {kamping::measurements::GlobalAggregationMode::min, kamping::measurements::GlobalAggregationMode::max}
-    );
-    timer().stop_and_append();
 
-    GraphParams const graph_params{get_num_local_vertices(augmented_edges), augmented_edges.size(), comm};
+    GraphParams const graph_params{get_num_local_vertices(augmented_edges), augmented_edges.size(), ctx.comm()};
 
     auto              gather_root_logger = spdlog::get("gather");
-    std::size_t const global_n           = global_number_vertices(grid_comm.global_comm(), augmented_edges);
+    std::size_t const global_n           = global_number_vertices(ctx.comm(), augmented_edges);
     auto              isolated_vertices  = compute_isolated_vertices(augmented_edges);
 
     counter().add(
@@ -361,7 +353,7 @@ auto filter_boruvka_impl(
     ParentArray parent_array(
         algo_params.tree_rooting_config,
         algo_params.alltoall_config,
-        grid_comm,
+        ctx,
         isolated_vertices,
         global_n
     );
@@ -372,16 +364,16 @@ auto filter_boruvka_impl(
         std::move(augmented_edges),
         std::move(mst_edge_ids),
         parent_array,
-        grid_comm
+        ctx
     );
     std::size_t const global_num_leftover_edges =
-        grid_comm.global_comm().allreduce_single(send_buf(r.leftover_edges.size()), op(std::plus{}));
+        ctx.comm().allreduce_single(send_buf(r.leftover_edges.size()), op(std::plus{}));
     if (global_num_leftover_edges > 0u) {
         timer().synchronize_and_start("leftover-mst-call");
         timer().synchronize_and_start("redistribute-edges");
         r.leftover_edges = sorting::sort_dispatch(
             std::move(r.leftover_edges),
-            grid_comm,
+            ctx,
             SrcDstWeightIdOrder<WEdgeId>{},
             algo_params.twolevel_sorting_threshold,
             algo_params.alltoall_config,
@@ -389,7 +381,7 @@ auto filter_boruvka_impl(
         );
         timer().stop_and_append();
 
-        r.mst_edge_ids = boruvka_core(algo_params, std::move(r.leftover_edges), std::move(r.mst_edge_ids), grid_comm);
+        r.mst_edge_ids = boruvka_core(algo_params, std::move(r.leftover_edges), std::move(r.mst_edge_ids), ctx);
         timer().stop_and_append();
     }
     return r.mst_edge_ids;
@@ -400,6 +392,18 @@ filter_boruvka_setup(AlgoParameters const& algo_params, std::vector<WEdge>&& edg
     using namespace kamping;
     using namespace kamping::measurements;
     comm.set_thread_size(algo_params.num_threads);
+    timer().synchronize_and_start("make_grid_comm");
+    auto const comm_ctx = make_comm_ctx(algo_params, comm.mpi_communicator());
+    auto const ctx      = comm_ctx.view();
+    if (ctx.has_grid()) {
+        kamping::measurements::counter().append(
+            "intra-comm-size",
+            static_cast<std::int64_t>(ctx.grid().intra_node_comm().size()),
+            {kamping::measurements::GlobalAggregationMode::min, kamping::measurements::GlobalAggregationMode::max}
+        );
+    }
+    timer().stop_and_append();
+
     timer().synchronize_and_start("local_converting");
     default_init_vector<WEdge> d_edges(edges.size());
     parallel_for(0u, edges.size(), [&](std::size_t i) { d_edges[i] = std::move(edges[i]); });
@@ -408,7 +412,7 @@ filter_boruvka_setup(AlgoParameters const& algo_params, std::vector<WEdge>&& edg
     timer().stop_and_append();
 
     timer().synchronize_and_start("local_graph_reduction");
-    auto [reduced_edges, mst_edges] = preprocessing_new(algo_params, std::move(d_edges), comm);
+    auto [reduced_edges, mst_edges] = preprocessing_new(algo_params, std::move(d_edges), ctx);
     timer().stop_and_append();
 
     BoruvkaResult result_object;
@@ -422,10 +426,10 @@ filter_boruvka_setup(AlgoParameters const& algo_params, std::vector<WEdge>&& edg
             timer().synchronize_and_start("filter_boruvka_core");
             default_init_vector<GlobalEdgeId> mst_edge_ids;
             mst_edge_ids =
-                filter_boruvka_impl(algo_params, input_data.get_wedges_with_id(), std::move(mst_edge_ids), comm);
+                filter_boruvka_impl(algo_params, input_data.get_wedges_with_id(), std::move(mst_edge_ids), ctx);
             timer().stop_and_append();
             auto input_edges        = input_data.extract_wedges();
-            result_object.mst_edges = RedistributeMstEdges{comm, algo_params.alltoall_config}.execute(
+            result_object.mst_edges = RedistributeMstEdges{ctx, algo_params.alltoall_config}.execute(
                 std::span<WEdge const>{input_edges},
                 std::span<GlobalEdgeId const>{mst_edge_ids}
             );

@@ -3,6 +3,7 @@
 #include "kamsta/definitions.hpp"
 #include "kamsta/utils/alltoall_dispatch.hpp"
 #include "kamsta/utils/indexed_data.hpp"
+#include "kamsta/utils/mpi/comm_ctx.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
 
 #include <kamping/collectives/alltoall.hpp>
@@ -30,7 +31,11 @@ public:
   T payload;
 };
 
-template <typename T, typename Communicator> class DistributedArray {
+/// @brief An array distributed as evenly as possible across the ranks of the global communicator.
+///
+/// Holds the communication context rather than a bare communicator so that the (index, value)
+/// exchanges below can be routed over the process grid; everything else uses `ctx_.comm()`.
+template <typename T> class DistributedArray {
 public:
   /**
    * @brief Distributes `n` elements as evenly as possible across all MPI
@@ -53,22 +58,22 @@ public:
    * - Process 2 gets 3 elements (indices 8-10).
    * - Process 3 gets 3 elements (indices 11-13).
    */
-  DistributedArray(std::size_t n, Communicator const &comm,
+  DistributedArray(std::size_t n, mpi::CommCtxView ctx,
                    AlltoallConfig const &alltoall_config)
-      : comm_{&comm}, alltoall_config_{alltoall_config}, n_{n},
-        remainder_{n_ % comm_->size()},
-        small_slice_size_{n_ / comm_->size()} {
-    begin_ = (comm_->rank() * small_slice_size_) +
-             std::min(comm_->rank(), remainder_);
+      : ctx_{ctx}, alltoall_config_{alltoall_config}, n_{n},
+        remainder_{n_ % ctx_.comm().size()},
+        small_slice_size_{n_ / ctx_.comm().size()} {
+    begin_ = (ctx_.comm().rank() * small_slice_size_) +
+             std::min(ctx_.comm().rank(), remainder_);
     end_ = begin_ + small_slice_size_ +
-           static_cast<std::size_t>(comm_->rank() < remainder_);
+           static_cast<std::size_t>(ctx_.comm().rank() < remainder_);
     data_.resize(end_ - begin_);
   }
 
   template <typename Init>
-  DistributedArray(std::size_t n, Init &&init, Communicator const &comm,
+  DistributedArray(std::size_t n, Init &&init, mpi::CommCtxView ctx,
                    AlltoallConfig const &alltoall_config)
-      : DistributedArray(n, comm, alltoall_config) {
+      : DistributedArray(n, ctx, alltoall_config) {
     parallel_init(data_, [&](std::size_t i) { return init(i, begin_); });
   }
 
@@ -97,7 +102,7 @@ public:
     auto destination = [&](const std::size_t i) {
       auto const &[index, value] = index_values[i];
       std::size_t const dest_rank = get_rank(index);
-      if (dest_rank == comm_->rank()) {
+      if (dest_rank == ctx_.comm().rank()) {
         get_local_value(index) = value;
         return mpi::NO_TARGET_RANK;
       }
@@ -106,8 +111,9 @@ public:
     auto generate = [&](std::size_t i) { return index_values[i]; };
     auto [sbuf, scounts, sdispls] =
         mpi::prepare_send_buf(index_values.size(), generate, destination,
-                              comm_->thread_size(), *comm_);
-    auto rbuf = dispatch_alltoallv(alltoall_config_, *comm_, send_buf(sbuf),
+                              ctx_.num_threads(), ctx_.comm());
+    // Each element carries its own index, so the recv order is irrelevant.
+    auto rbuf = dispatch_alltoallv(alltoall_config_, ctx_.comm(), send_buf(sbuf),
                                    send_counts(scounts), send_displs(sdispls));
     parallel_for(0, rbuf.size(), [&](std::size_t i) {
       auto const &[index, value] = rbuf[i];
@@ -124,7 +130,7 @@ public:
     auto do_request = [&]() {
       auto generate_req = [&](std::size_t i) {
         auto env = Envelope<Request>{requests[i]};
-        env.set_sender(comm_->rank());
+        env.set_sender(ctx_.comm().rank());
         return env;
       };
       auto destination_req = [&](std::size_t i) {
@@ -132,8 +138,10 @@ public:
       };
       auto [sbuf, scounts, sdispls] =
           mpi::prepare_send_buf(requests.size(), generate_req, destination_req,
-                                comm_->thread_size(), *comm_);
-      return dispatch_alltoallv(alltoall_config_, *comm_, send_buf(sbuf),
+                                ctx_.num_threads(), ctx_.comm());
+      // The envelope carries the sender, so the reply below is routed back
+      // explicitly and neither exchange depends on the recv order.
+      return dispatch_alltoallv(alltoall_config_, ctx_.comm(), send_buf(sbuf),
                                 send_counts(scounts), send_displs(sdispls));
     };
     auto rbuf_req = do_request();
@@ -147,9 +155,9 @@ public:
       };
       auto [sbuf, scounts, sdispls] = mpi::prepare_send_buf(
           rbuf_req.size(), generate_reply, destination_reply,
-          comm_->thread_size(), *comm_);
+          ctx_.num_threads(), ctx_.comm());
       dump(std::move(rbuf_req));
-      return dispatch_alltoallv(alltoall_config_, *comm_, send_buf(sbuf),
+      return dispatch_alltoallv(alltoall_config_, ctx_.comm(), send_buf(sbuf),
                                 send_counts(scounts), send_displs(sdispls));
     };
 
@@ -185,7 +193,7 @@ private:
   }
 
 private:
-  Communicator const *comm_;
+  mpi::CommCtxView ctx_;
   AlltoallConfig alltoall_config_;
   std::size_t n_;
   std::size_t remainder_;
