@@ -1,9 +1,9 @@
 #include <vector>
 
+#include <fmt/ranges.h>
 #include <kamping/collectives/allreduce.hpp>
 #include <kamping/measurements/counter.hpp>
 #include <kamping/measurements/timer.hpp>
-#include <fmt/ranges.h>
 
 #include "kamsta/algorithms/boruvka_core.hpp"
 #include "kamsta/algorithms/boruvka_substeps/misc.hpp"
@@ -11,11 +11,11 @@
 #include "kamsta/algorithms/filter_substeps/filtering.hpp"
 #include "kamsta/algorithms/local_preprocessing/dispatcher.hpp"
 #include "kamsta/algorithms/mst_algorithms.hpp"
-#include "kamsta/utils/measurements.hpp"
 #include "kamsta/datastructures/compression/uncompressed_graph_data.hpp"
 #include "kamsta/datastructures/distributed_parent_array.hpp"
 #include "kamsta/datastructures/edge_view.hpp"
 #include "kamsta/parlay/warnings_guard/hash_table.hpp"
+#include "kamsta/utils/measurements.hpp"
 
 namespace kamsta {
 
@@ -162,8 +162,7 @@ Result recursive_call(
 
     counter().add("edges--" + recursion_tracker.get_path(), static_cast<std::int64_t>(edges.size()), agg_ops);
 
-    auto [stop, global_edges, stop_reason] =
-        stop_recursion(algo_params, graph_params, edges.size(), ctx.comm());
+    auto [stop, global_edges, stop_reason] = stop_recursion(algo_params, graph_params, edges.size(), ctx.comm());
 
     log_recursion(
         recursion_tracker,
@@ -203,25 +202,36 @@ Result recursive_call(
     counter()
         .add("heavy_edges--" + recursion_tracker.get_path(), static_cast<std::int64_t>(heavy_edges.size()), agg_ops);
 
-    {
-        std::size_t const global_heavy =
-            ctx.comm().allreduce_single(send_buf(heavy_edges.size()), op(std::plus<>{}));
-        log_recursion(
-            recursion_tracker,
-            fmt::format("Partitioned edges into  L:{} H:{}", global_edges - global_heavy, global_heavy)
-        );
+    std::size_t const global_heavy = ctx.comm().allreduce_single(send_buf(heavy_edges.size()), op(std::plus<>{}));
+    log_recursion(
+        recursion_tracker,
+        fmt::format("Partitioned edges into  L:{} H:{}", global_edges - global_heavy, global_heavy)
+    );
+
+    if (global_heavy == 0U) {
+        // The pivot is the largest remaining weight, so every edge is light and the left recursion
+        // would re-enter with an identical edge set.
+        log_recursion(recursion_tracker, "weight partition made no progress -> basecase");
+        timer().synchronize_and_start("basecase-dist-boruvka");
+        Result r{
+            .mst_edge_ids = boruvka_core(
+                algo_params,
+                std::move(light_edges),
+                std::move(mst_edge_ids),
+                parent_array,
+                ctx,
+                recursion_tracker.get_path()
+            ),
+            .leftover_edges = {}
+        };
+        timer().stop_and_append();
+        return r;
     }
 
     timer().synchronize_and_start("filter-boruvka-left");
     recursion_tracker.descend_left();
-    Result result = recursive_call(
-        algo_params,
-        graph_params,
-        std::move(light_edges),
-        std::move(mst_edge_ids),
-        parent_array,
-        ctx
-    );
+    Result result =
+        recursive_call(algo_params, graph_params, std::move(light_edges), std::move(mst_edge_ids), parent_array, ctx);
     recursion_tracker.return_back();
     timer().stop_and_append();
 
@@ -231,14 +241,13 @@ Result recursive_call(
         static_cast<std::int64_t>(result.leftover_edges.size()),
         agg_ops
     );
-    heavy_edges =
-        do_global_edge_filtering(
-            parent_array,
-            ctx,
-            std::move(heavy_edges),
-            std::move(result.leftover_edges),
-            algo_params.alltoall_config
-        );
+    heavy_edges = do_global_edge_filtering(
+        parent_array,
+        ctx,
+        std::move(heavy_edges),
+        std::move(result.leftover_edges),
+        algo_params.alltoall_config
+    );
     result.leftover_edges.clear();
     timer().stop_and_append();
     std::size_t global_num_vertices = parent_array.global_num_vertices();
@@ -252,8 +261,7 @@ Result recursive_call(
         }
     }
 
-    auto [stop_right, global_heavy_filtered] =
-        stop_right_recursion(algo_params, heavy_edges.size(), ctx.comm());
+    auto [stop_right, global_heavy_filtered] = stop_right_recursion(algo_params, heavy_edges.size(), ctx.comm());
 
     if (!stop_right) {
         timer().synchronize_and_start("filter-boruvka-right");
@@ -351,13 +359,8 @@ auto filter_boruvka_impl(
         static_cast<std::int64_t>(isolated_vertices.size()),
         measurements::min_max_sum_agg_ops()
     );
-    ParentArray parent_array(
-        algo_params.tree_rooting_config,
-        algo_params.alltoall_config,
-        ctx,
-        isolated_vertices,
-        global_n
-    );
+    ParentArray
+        parent_array(algo_params.tree_rooting_config, algo_params.alltoall_config, ctx, isolated_vertices, global_n);
 
     Result r = recursive_call(
         algo_params,
