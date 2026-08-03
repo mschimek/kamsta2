@@ -65,6 +65,19 @@ FetchContent_Declare(
 
 FetchContent_MakeAvailable(kaval kamping kamping_v2 kassert fmt spdlog bakward-mpi)
 
+# TODO fix in kamping_v2: mpi-core defines KAMPING_ASSERT_ASSERTION_LEVEL as a fallback for being used
+# without kamping v1, but does not guard it on kamping v1 being absent. We link both, so both values
+# reach the command line and which one wins depends on target traversal order. Workaround: drop the
+# fallback here.
+if (TARGET mpi_core)
+  get_target_property(_mpi_core_defs mpi_core INTERFACE_COMPILE_DEFINITIONS)
+  if (_mpi_core_defs)
+    list(FILTER _mpi_core_defs EXCLUDE REGEX "KAMPING_ASSERT_ASSERTION_LEVEL")
+    set_property(TARGET mpi_core PROPERTY INTERFACE_COMPILE_DEFINITIONS "${_mpi_core_defs}")
+  endif ()
+  unset(_mpi_core_defs)
+endif ()
+
 FetchContent_Declare(
   mlx
   GIT_REPOSITORY https://github.com/mschimek/mlx.git

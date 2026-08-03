@@ -11,6 +11,7 @@ auto sort_dispatch(
     default_init_vector<T>&&  elements,
     mpi::CommCtxView          ctx,
     Comp&&                    comp,
+    bool                      enable_multilevel_sorting,
     std::size_t               avg_elemes_threshold,
     AlltoallConfig const&     alltoall_config,
     MemoryConsumptionLogLevel memory_log_level = MemoryConsumptionLogLevel::none
@@ -18,7 +19,7 @@ auto sort_dispatch(
     std::size_t const total_num_elems =
         ctx.comm().allreduce_single(kamping::send_buf(elements.size()), kamping::op(std::plus<>{}));
     std::size_t const avg_num_elems = total_num_elems / ctx.comm().size();
-    if (avg_num_elems >= avg_elemes_threshold) {
+    if (!enable_multilevel_sorting || avg_num_elems >= avg_elemes_threshold) {
         return sorting::onelevel::sort(
             std::move(elements),
             ctx,

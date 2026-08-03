@@ -67,8 +67,7 @@ class CommCtxView;
 
 /// @brief Owns everything a call site needs in order to communicate.
 ///
-/// Built once per algorithm entry point and then only ever handed out as a \ref CommCtxView. Move-only,
-/// because both `kamping::v2::type_pool` and `dstl::grid_comm` are.
+/// Built once per algorithm entry point and then only ever handed out as a \ref CommCtxView.
 ///
 /// The KaMPIng v1 communicator is a *non-owning* wrapper over \p global, so constructing one is cheap
 /// and the caller keeps ownership of the handle.
@@ -79,10 +78,12 @@ public:
     /// @param grid_spec   If set, a process grid is built over \p global.
     CommCtx(MPI_Comm global, std::size_t num_threads, std::optional<GridSpec> const& grid_spec);
 
+    // Immovable: a `CommCtxView` points into the members below, so moving would dangle every view
+    // taken so far. Returning one by value still works via guaranteed copy elision.
     CommCtx(CommCtx const&)                    = delete;
     auto operator=(CommCtx const&) -> CommCtx& = delete;
-    CommCtx(CommCtx&&)                         = default;
-    auto operator=(CommCtx&&) -> CommCtx&      = default;
+    CommCtx(CommCtx&&)                         = delete;
+    auto operator=(CommCtx&&) -> CommCtx&      = delete;
     ~CommCtx()                                 = default;
 
     [[nodiscard]] auto view() const -> CommCtxView;

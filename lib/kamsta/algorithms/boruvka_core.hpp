@@ -149,6 +149,7 @@ auto boruvka_step(
         std::move(graph.edges()),
         ctx,
         SrcDstWeightIdOrder<WEdgeId>{},
+        algo_params.enable_multilevel_sorting,
         algo_params.twolevel_sorting_threshold,
         algo_params.alltoall_config,
         algo_params.memory_log_level

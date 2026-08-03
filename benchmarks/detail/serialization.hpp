@@ -37,7 +37,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(AlltoallConfig, algorithm,
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     AlgoParameters, distributed_boruvka_vertex_threshold, compression_level,
     local_reduction_level, local_reduction_edge_threshold,
-    vertex_compaction_level, twolevel_sorting_threshold, filter_parameters,
+    vertex_compaction_level, enable_multilevel_sorting,
+    twolevel_sorting_threshold, filter_parameters,
     memory_log_level, tree_rooting_config, grid_comm_mode,
     innermost_communicator_size, alltoall_config)
 

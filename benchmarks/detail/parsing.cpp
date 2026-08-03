@@ -153,6 +153,12 @@ Parameters parse(std::span<char*> args) {
         ->transform(
             CLI::CheckedTransformer(string_map<kamsta::AlltoallAlgorithm>(), CLI::ignore_case, normalize_hyphens)
         );
+    app.add_flag(
+        "--disable-multilevel-sorting{false}",
+        params.algo_params.enable_multilevel_sorting,
+        "Always sort in one level, regardless of --sorting-threshold. Also skips building the process "
+        "grid unless the alltoallv mode needs it."
+    );
     app.add_option(
         "--sorting-threshold",
         params.algo_params.twolevel_sorting_threshold,

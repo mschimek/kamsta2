@@ -263,6 +263,7 @@ Result recursive_call(
                 std::move(heavy_edges),
                 ctx,
                 SrcDstWeightIdOrder<WEdgeId>{},
+                algo_params.enable_multilevel_sorting,
                 algo_params.twolevel_sorting_threshold,
                 algo_params.alltoall_config,
                 algo_params.memory_log_level
@@ -375,6 +376,7 @@ auto filter_boruvka_impl(
             std::move(r.leftover_edges),
             ctx,
             SrcDstWeightIdOrder<WEdgeId>{},
+            algo_params.enable_multilevel_sorting,
             algo_params.twolevel_sorting_threshold,
             algo_params.alltoall_config,
             algo_params.memory_log_level

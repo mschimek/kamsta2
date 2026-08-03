@@ -65,6 +65,7 @@ auto boruvka_impl(AlgoParameters const& algo_params, std::vector<WEdge>&& edges,
         std::move(reduced_edges),
         ctx_view,
         SrcDstIdOrder<WEdge>{},
+        algo_params.enable_multilevel_sorting,
         algo_params.twolevel_sorting_threshold,
         algo_params.alltoall_config,
         algo_params.memory_log_level
