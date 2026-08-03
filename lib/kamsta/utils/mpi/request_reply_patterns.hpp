@@ -35,7 +35,9 @@ auto request_reply(
 
     default_init_vector<Reply> replies(recv_requests.size());
     parallel_for(0, replies.size(), [&](std::size_t idx) { replies[idx] = make_reply(recv_requests[idx]); });
-    auto recv_replies = dispatch_alltoallv(alltoall_config, ctx, replies, recv_counts, recv_displs);
+    // The caller indexes the replies positionally via the request `send_displs`, so this exchange must
+    // deliver the flat, source-ordered layout too — an unordered exchange would scramble them.
+    auto recv_replies = dispatch_alltoallv_with_layout(alltoall_config, ctx, replies, recv_counts, recv_displs).data;
 
     // send_displs (for requests) have to be same as recv_displs for replies
     return std::make_pair(std::move(recv_replies), std::move(send_displs));

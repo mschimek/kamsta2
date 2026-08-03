@@ -11,6 +11,7 @@
 #include "kamsta/definitions.hpp"
 #include "kamsta/utils/alltoall_dispatch.hpp"
 #include "kamsta/utils/mpi/comm_ctx.hpp"
+#include "kamsta/utils/mpi/request_reply_patterns.hpp"
 
 using kamsta::AlltoallAlgorithm;
 using kamsta::AlltoallConfig;
@@ -60,8 +61,8 @@ auto sorted(default_init_vector<int> const& v) -> std::vector<int> {
     return out;
 }
 
-auto as_vector(default_init_vector<int> const& v) -> std::vector<int> {
-    return {v.begin(), v.end()};
+auto as_vector(std::ranges::range auto const& v) -> std::vector<int> {
+    return {std::ranges::begin(v), std::ranges::end(v)};
 }
 
 } // namespace
@@ -143,6 +144,53 @@ TEST_F(AlltoallDispatchTest, grid_with_layout_is_identical_to_direct) {
     EXPECT_EQ(as_vector(direct.data), as_vector(grid.data));
     EXPECT_EQ(as_vector(direct.recv_counts), as_vector(grid.recv_counts));
     EXPECT_EQ(as_vector(direct.recv_displs), as_vector(grid.recv_displs));
+}
+
+// `mpi::request_reply` hands the replies back positionally — the caller locates each destination's
+// block via the returned send_displs — so *both* of its exchanges must reproduce the flat layout.
+// Routing the reply through an unordered exchange scrambles it and silently corrupts tree rooting.
+TEST_F(AlltoallDispatchTest, request_reply_grid_matches_direct) {
+    CommCtx const ctx  = grid_ctx();
+    int const     rank = world.rank_signed();
+    int const     size = world.size_signed();
+
+    auto make_requests = [&] {
+        default_init_vector<int> reqs;
+        for (int i = 0; i < 3 * size; ++i) {
+            reqs.push_back(rank * 1000 + i);
+        }
+        return reqs;
+    };
+    // Spread the requests over all ranks so every source contributes to every destination's block.
+    auto get_target_rank = [&](int const& req) {
+        return (req * 7 + req / 3) % size;
+    };
+    auto make_reply = [](int const& req) {
+        return req + 500000;
+    };
+
+    auto reqs_direct                     = make_requests();
+    auto [replies_direct, displs_direct] = kamsta::mpi::request_reply<int>(
+        reqs_direct,
+        get_target_rank,
+        make_reply,
+        num_threads,
+        ctx.view(),
+        AlltoallConfig{AlltoallAlgorithm::builtin, AlltoallMode::direct}
+    );
+
+    auto reqs_grid                   = make_requests();
+    auto [replies_grid, displs_grid] = kamsta::mpi::request_reply<int>(
+        reqs_grid,
+        get_target_rank,
+        make_reply,
+        num_threads,
+        ctx.view(),
+        AlltoallConfig{AlltoallAlgorithm::builtin, AlltoallMode::grid}
+    );
+
+    EXPECT_EQ(as_vector(displs_direct), as_vector(displs_grid));
+    EXPECT_EQ(as_vector(replies_direct), as_vector(replies_grid));
 }
 
 // Degenerate case: nobody sends anything.
