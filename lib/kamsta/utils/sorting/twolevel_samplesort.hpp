@@ -45,8 +45,9 @@ auto exchange_level_one_impl(
         return destinations[index];
     };
 
-    // The inter-node exchange is one dimension of the grid routing, so it must not be routed again.
-    auto const inter_node = ctx.inter_node();
+    // This exchange is one dimension of the grid routing, so it must not be routed over a grid again.
+    auto const            inter_node = ctx.inter_node();
+    AlltoallConfig const  flat_config{alltoall_config.algorithm, AlltoallMode::direct};
 
     kamping::measurements::timer().synchronize_and_start("prepare-send");
     auto [sbuf, scounts, sdispls] =
@@ -57,7 +58,7 @@ auto exchange_level_one_impl(
     release_cb();
     kamping::measurements::timer().stop_and_append();
     kamping::measurements::timer().synchronize_and_start("do-alltoallv");
-    auto res = dispatch_alltoallv(alltoall_config, inter_node, sbuf, scounts, sdispls);
+    auto res = dispatch_alltoallv(flat_config, inter_node, sbuf, scounts, sdispls);
     kamping::measurements::timer().stop_and_append();
     return res;
 }
@@ -110,14 +111,15 @@ auto exchange_level_two(
         return destinations[index];
     };
 
-    // The intra-node exchange is the other dimension of the grid routing, so it stays direct too.
-    auto const intra_node = ctx.intra_node();
+    // The other dimension of the grid routing, so likewise not routed over a grid again.
+    auto const           intra_node = ctx.intra_node();
+    AlltoallConfig const flat_config{alltoall_config.algorithm, AlltoallMode::direct};
 
     auto [sbuf, scounts, sdispls] =
         mpi::prepare_send_buf(elements.size(), generate, destination, ctx.num_threads(), intra_node.comm());
     dump(std::move(elements));
     dump(std::move(destinations));
-    return dispatch_alltoallv(alltoall_config, intra_node, sbuf, scounts, sdispls);
+    return dispatch_alltoallv(flat_config, intra_node, sbuf, scounts, sdispls);
 }
 
 template <typename T, typename Comp>

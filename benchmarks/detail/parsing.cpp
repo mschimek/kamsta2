@@ -153,6 +153,13 @@ Parameters parse(std::span<char*> args) {
         ->transform(
             CLI::CheckedTransformer(string_map<kamsta::AlltoallAlgorithm>(), CLI::ignore_case, normalize_hyphens)
         );
+    app.add_option(
+           "--alltoallv-mode",
+           params.algo_params.alltoall_config.mode,
+           "whether alltoallv exchanges are performed directly or routed over the process grid "
+           "[direct, grid]"
+    )
+        ->transform(CLI::CheckedTransformer(string_map<kamsta::AlltoallMode>(), CLI::ignore_case, normalize_hyphens));
     app.add_flag(
         "--disable-multilevel-sorting{false}",
         params.algo_params.enable_multilevel_sorting,

@@ -107,6 +107,18 @@ TEST_P(BoruvkaGraphTest, local_edge_reduction) {
     run_and_compare(params);
 }
 
+TEST_P(BoruvkaGraphTest, grid_alltoallv) {
+    auto params                     = make_params(kamsta::LocalReductionLevel::local_contraction);
+    params.alltoall_config.mode     = kamsta::AlltoallMode::grid;
+    run_and_compare(params);
+}
+
+TEST_P(BoruvkaGraphTest, pairwise_alltoallv) {
+    auto params                      = make_params(kamsta::LocalReductionLevel::local_contraction);
+    params.alltoall_config.algorithm = kamsta::AlltoallAlgorithm::pairwise;
+    run_and_compare(params);
+}
+
 std::string const kagen_small = "type=gnm-undirected;edgeweights_generator=uniform_random;"
                                 "edgeweights_range_begin=1;edgeweights_range_end=100000;N=10;M=13";
 

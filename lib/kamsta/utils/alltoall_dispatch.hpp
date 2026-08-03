@@ -6,7 +6,10 @@
 #include <span>
 #include <utility>
 
+#include <dstl/grid_alltoallv.hpp>
+#include <dstl/tags.hpp>
 #include <kamping/mpi_datatype.hpp>
+#include <kamping/v2/views.hpp>
 #include <kassert/kassert.hpp>
 #include <mlx/collectives/pairwise_alltoallv.hpp>
 #include <mpi.h>
@@ -51,35 +54,85 @@ inline auto exclusive_scan(std::span<int const> counts) -> default_init_vector<i
     return displs;
 }
 
-} // namespace internal
-
-/// @brief Performs an alltoallv exchange using the algorithm selected by \p config, returning the
-/// received elements along with their per-source counts and displacements.
-///
-/// The recv counts are obtained via an alltoall of \p send_counts and the displacements as exclusive
-/// prefix sums, i.e. the result is packed in increasing source-rank order.
-///
-/// TODO: `AlltoallConfig::mode` is not interpreted yet; routing over `ctx.grid()` comes next.
-template <std::ranges::contiguous_range SendBuf>
-auto dispatch_alltoallv_with_layout(
-    AlltoallConfig const& config,
-    mpi::CommCtxView      ctx,
-    SendBuf const&        send_buf,
-    std::span<int const>  send_counts,
-    std::span<int const>  send_displs
-) -> AlltoallvResult<std::ranges::range_value_t<SendBuf>> {
-    using T          = std::ranges::range_value_t<SendBuf>;
-    auto const& comm = ctx.comm();
-    KASSERT(send_displs.size() >= comm.size(), "Send displs buffer is not large enough.", kamping::assert::light);
-
+/// Recv counts, displacements and a correctly sized recv buffer for a flat exchange.
+template <typename T>
+auto make_result(std::span<int const> send_counts, mpi::MultithreadComm const& comm) -> AlltoallvResult<T> {
     AlltoallvResult<T> result;
-    result.recv_counts = internal::exchange_send_counts(send_counts, comm);
-    result.recv_displs = internal::exclusive_scan(result.recv_counts);
+    result.recv_counts = exchange_send_counts(send_counts, comm);
+    result.recv_displs = exclusive_scan(result.recv_counts);
     result.data.resize(
         static_cast<std::size_t>(result.recv_displs.back()) + static_cast<std::size_t>(result.recv_counts.back())
     );
+    return result;
+}
+
+/// The send side of a grid exchange: the flat per-destination counts fully determine the routing.
+template <std::ranges::contiguous_range SendBuf>
+auto grid_send_view(SendBuf const& send_buf, std::span<int const> send_counts, std::span<int const> send_displs,
+                    MPI_Datatype dt) {
+    namespace v2views = kamping::v2::views;
+    using T           = std::ranges::range_value_t<SendBuf>;
+    return std::span<T const>{std::ranges::data(send_buf), std::ranges::size(send_buf)} | v2views::with_type(dt)
+           | v2views::with_counts(send_counts) | v2views::with_displs(send_displs);
+}
+
+/// Routes the exchange over the grid. The recv buffer sizes itself, so unlike the flat path no
+/// exchange of the send counts is needed.
+///
+/// \tparam Layout `dstl::layout::ordered_by_source` reproduces the layout of a flat alltoallv and fills
+/// in the returned counts and displacements; `dstl::layout::unordered` only guarantees the correct
+/// multiset — that is where the grid's speedup lives — and leaves them empty.
+template <typename Layout, std::ranges::contiguous_range SendBuf>
+auto grid_exchange(
+    mpi::CommCtxView ctx, SendBuf const& send_buf, std::span<int const> send_counts, std::span<int const> send_displs
+) -> AlltoallvResult<std::ranges::range_value_t<SendBuf>> {
+    namespace v2views = kamping::v2::views;
+    using T           = std::ranges::range_value_t<SendBuf>;
 
     MPI_Datatype const dt = kamping::mpi_datatype<T>();
+    AlltoallvResult<T> result;
+    auto               send_view = grid_send_view(send_buf, send_counts, send_displs, dt);
+
+    if constexpr (std::is_same_v<Layout, dstl::layout::ordered_by_source>) {
+        // Ordered output is a genuine alltoallv, so it needs a *variadic* recv buffer to carry the
+        // per-source counts; `auto_recv_v` both sizes the buffer and fills them in.
+        auto exchanged = dstl::grid_alltoallv(
+            send_view,
+            result.data | v2views::with_type(dt) | v2views::auto_recv_v,
+            ctx.grid().grid(),
+            Layout{}
+        );
+        auto const& counts = ::mpi::experimental::counts(exchanged.recv);
+        auto const& displs = ::mpi::experimental::displs(exchanged.recv);
+        result.recv_counts.assign(std::ranges::begin(counts), std::ranges::end(counts));
+        result.recv_displs.assign(std::ranges::begin(displs), std::ranges::end(displs));
+    } else {
+        // Unordered has no per-source layout, so a plain resizable recv buffer is both sufficient and
+        // required — `auto_recv_v` is rejected by dstl on this path.
+        dstl::grid_alltoallv(
+            send_view,
+            result.data | v2views::with_type(dt) | v2views::resize,
+            ctx.grid().grid(),
+            Layout{}
+        );
+    }
+    return result;
+}
+
+/// Performs a flat (single-step) exchange into the already sized \p result.
+template <std::ranges::contiguous_range SendBuf>
+void flat_exchange(
+    AlltoallConfig const&                                 config,
+    mpi::CommCtxView                                      ctx,
+    SendBuf const&                                        send_buf,
+    std::span<int const>                                  send_counts,
+    std::span<int const>                                  send_displs,
+    AlltoallvResult<std::ranges::range_value_t<SendBuf>>& result
+) {
+    using T                 = std::ranges::range_value_t<SendBuf>;
+    auto const&        comm = ctx.comm();
+    MPI_Datatype const dt   = kamping::mpi_datatype<T>();
+
     switch (config.algorithm) {
         case AlltoallAlgorithm::builtin: {
             comm.mpi_error_hook(
@@ -96,7 +149,7 @@ auto dispatch_alltoallv_with_layout(
                 ),
                 "MPI_Alltoallv"
             );
-            return result;
+            return;
         }
         case AlltoallAlgorithm::pairwise: {
             comm.mpi_error_hook(
@@ -113,13 +166,48 @@ auto dispatch_alltoallv_with_layout(
                 ),
                 "mlx::pairwise_alltoallv"
             );
-            return result;
+            return;
         }
     }
     std::unreachable();
 }
 
+} // namespace internal
+
+/// @brief Performs an alltoallv exchange using the algorithm selected by \p config, returning the
+/// received elements along with their per-source counts and displacements.
+///
+/// The recv counts are obtained via an alltoall of \p send_counts and the displacements as exclusive
+/// prefix sums, i.e. the result is packed in increasing source-rank order. Grid routing therefore uses
+/// `ordered_by_source`, which costs an extra source label per element and a final local sort — use
+/// \ref dispatch_alltoallv unless the layout is actually needed.
+template <std::ranges::contiguous_range SendBuf>
+auto dispatch_alltoallv_with_layout(
+    AlltoallConfig const& config,
+    mpi::CommCtxView      ctx,
+    SendBuf const&        send_buf,
+    std::span<int const>  send_counts,
+    std::span<int const>  send_displs
+) -> AlltoallvResult<std::ranges::range_value_t<SendBuf>> {
+    using T = std::ranges::range_value_t<SendBuf>;
+    KASSERT(
+        send_displs.size() >= ctx.comm().size(),
+        "Send displs buffer is not large enough.",
+        kamping::assert::light
+    );
+    if (config.mode == AlltoallMode::grid) {
+        KASSERT(ctx.has_grid(), "AlltoallMode::grid requires a process grid.", kamping::assert::light);
+        return internal::grid_exchange<dstl::layout::ordered_by_source>(ctx, send_buf, send_counts, send_displs);
+    }
+    auto result = internal::make_result<T>(send_counts, ctx.comm());
+    internal::flat_exchange(config, ctx, send_buf, send_counts, send_displs, result);
+    return result;
+}
+
 /// @brief \ref dispatch_alltoallv_with_layout for callers that only need the received elements.
+///
+/// Because the recv layout is not observed, grid routing may deliver the elements grouped by routing
+/// path (`dstl::layout::unordered`) rather than by source rank.
 template <std::ranges::contiguous_range SendBuf>
 auto dispatch_alltoallv(
     AlltoallConfig const& config,
@@ -128,7 +216,20 @@ auto dispatch_alltoallv(
     std::span<int const>  send_counts,
     std::span<int const>  send_displs
 ) -> default_init_vector<std::ranges::range_value_t<SendBuf>> {
-    return dispatch_alltoallv_with_layout(config, ctx, send_buf, send_counts, send_displs).data;
+    using T = std::ranges::range_value_t<SendBuf>;
+    KASSERT(
+        send_displs.size() >= ctx.comm().size(),
+        "Send displs buffer is not large enough.",
+        kamping::assert::light
+    );
+    if (config.mode == AlltoallMode::grid) {
+        KASSERT(ctx.has_grid(), "AlltoallMode::grid requires a process grid.", kamping::assert::light);
+        return std::move(internal::grid_exchange<dstl::layout::unordered>(ctx, send_buf, send_counts, send_displs).data
+        );
+    }
+    auto result = internal::make_result<T>(send_counts, ctx.comm());
+    internal::flat_exchange(config, ctx, send_buf, send_counts, send_displs, result);
+    return std::move(result.data);
 }
 
 } // namespace kamsta
