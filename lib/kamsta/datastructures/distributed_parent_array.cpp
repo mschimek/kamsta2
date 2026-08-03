@@ -65,91 +65,10 @@ struct VertexParent {
     VId vertex;
     VId parent;
 };
-
-auto generate_requests(DistributedArray<VId>& array) {
-    auto const& local_array = array.get_local_array();
-    auto        is_not_root =
-        parlay::delayed_tabulate(local_array.size(), [&](std::size_t i) { return !is_root(local_array[i]); });
-    auto                              non_roots = pack_index(is_not_root);
-    default_init_vector<VertexParent> requests(non_roots.size());
-    parallel_for(0ull, non_roots.size(), [&](std::size_t i) {
-        requests[i].vertex = non_roots[i] + array.begin();
-        requests[i].parent = local_array[non_roots[i]];
-        reset_mark(requests[i].parent);
-    });
-    return requests;
-}
-
-void mark_roots(DistributedArray<VId>& array) {
-    auto& local_array = array.get_local_array();
-    parallel_for(0ull, local_array.size(), [&](std::size_t i) {
-        if (local_array[i] == i + array.begin()) {
-            mark_as_root(local_array[i]);
-        }
-    });
-}
-
-void reset_root_marks(DistributedArray<VId>& array) {
-    auto& local_array = array.get_local_array();
-    parallel_for(0ULL, local_array.size(), [&](std::size_t i) { reset_mark(local_array[i]); });
-}
-
-std::span<VertexParent> update_requests(std::span<VertexParent> prev_requests, std::span<VertexParent> replies) {
-    auto unfinished_requests = parlay::filter(replies, [&](VertexParent const& req) { return !is_root(req.parent); });
-    parallel_for(0, unfinished_requests.size(), [&](std::size_t i) { prev_requests[i] = unfinished_requests[i]; });
-    return prev_requests.subspan(0, unfinished_requests.size());
-}
-
-auto jump(DistributedArray<VId>& array, std::span<VertexParent> requests)
-    -> std::span<VertexParent> {
-    auto extract_parent = [](VertexParent const& req) {
-        return req.parent;
-    };
-    auto construct_reply = [](VertexParent const& req, VId const& value) {
-        VertexParent reply;
-        reply.vertex = req.vertex;
-        reply.parent = value;
-        return reply;
-    };
-    auto replies = array.get_values(requests | std::ranges::views::as_const, extract_parent, construct_reply);
-    // update parent with grandparent in distributed array
-    parallel_for(0, replies.size(), [&](std::size_t i) {
-        auto const& [vertex, grandparent] = replies[i];
-        array.get_local_value(vertex)     = grandparent;
-    });
-    return update_requests(requests, replies);
-}
-
-void pointer_jumping(DistributedArray<VId>& array, mpi::MultithreadComm const& comm) {
-    using namespace kamping;
-    using namespace kamping::measurements;
-
-    timer().synchronize_and_start("pointer-jumping-mark-roots");
-    mark_roots(array);
-    timer().stop_and_append();
-    timer().synchronize_and_start("pointer-jumping-generate-requests");
-    auto requests = generate_requests(array);
-    timer().stop_and_append();
-    std::span<VertexParent> requests_view = requests;
-    do {
-        counter().append(
-            "parent-array-pointer-jumping-requests",
-            static_cast<std::int64_t>(requests_view.size()),
-            kamsta::measurements::min_max_sum_agg_ops()
-        );
-        timer().synchronize_and_start("pointer-jumping-jump");
-        requests_view = jump(array, requests_view);
-        timer().stop_and_append();
-    } while (comm.allreduce_single(send_buf(requests_view.size()), kamping::op(kamping::ops::max<>())) > 0ull);
-    reset_root_marks(array);
-}
 } // namespace
 
 ParentArray::ParentArray(
-    tree_rooting::TreeRootingConfig config,
-    AlltoallConfig                  alltoall_config,
-    mpi::CommCtxView                ctx,
-    std::size_t                     n
+    tree_rooting::TreeRootingConfig config, AlltoallConfig alltoall_config, mpi::CommCtxView ctx, std::size_t n
 )
     : ctx_{ctx},
       parents_{std::make_unique<DistributedArray<VId>>(
