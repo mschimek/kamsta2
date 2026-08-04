@@ -32,7 +32,7 @@ NLOHMANN_JSON_SERIALIZE_ENUM(AlltoallMode,
                               {AlltoallMode::grid, "grid"}})
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(AlltoallConfig, algorithm,
-                                                  mode)
+                                                  mode, grid_threshold)
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     AlgoParameters, distributed_boruvka_vertex_threshold, compression_level,

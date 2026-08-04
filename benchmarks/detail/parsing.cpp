@@ -160,6 +160,13 @@ Parameters parse(std::span<char*> args) {
            "[direct, grid]"
     )
         ->transform(CLI::CheckedTransformer(string_map<kamsta::AlltoallMode>(), CLI::ignore_case, normalize_hyphens));
+    app.add_option(
+        "--alltoallv-grid-threshold",
+        params.algo_params.alltoall_config.grid_threshold,
+        "Bytes exchanged per MPI process (total bytes of an exchange divided by the number of "
+        "processes) above which --alltoallv-mode=grid exchanges directly instead. Determining the "
+        "volume costs an allreduce per exchange; the default never falls back and skips it."
+    );
     app.add_flag(
         "--disable-multilevel-sorting{false}",
         params.algo_params.enable_multilevel_sorting,

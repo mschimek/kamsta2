@@ -113,7 +113,7 @@ auto exchange_level_two(
 
     // The other dimension of the grid routing, so likewise not routed over a grid again.
     auto const           intra_node = ctx.intra_node();
-    AlltoallConfig const flat_config{alltoall_config.algorithm, AlltoallMode::direct};
+    AlltoallConfig const flat_config{.algorithm=alltoall_config.algorithm, .mode=AlltoallMode::direct};
 
     auto [sbuf, scounts, sdispls] =
         mpi::prepare_send_buf(elements.size(), generate, destination, ctx.num_threads(), intra_node.comm());
