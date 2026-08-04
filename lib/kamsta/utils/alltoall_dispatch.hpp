@@ -8,6 +8,7 @@
 
 #include <dstl/grid_alltoallv.hpp>
 #include <dstl/tags.hpp>
+#include <spdlog/spdlog.h>
 #include <kamping/mpi_datatype.hpp>
 #include <kamping/v2/views.hpp>
 #include <kassert/kassert.hpp>

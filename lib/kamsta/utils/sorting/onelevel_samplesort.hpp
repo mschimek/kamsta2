@@ -48,6 +48,7 @@ auto exchange(
         return mlx::destination_t::to(destinations[index]);
     };
 
+    kamping::measurements::timer().start("pack_by_rank");
     auto packed = mlx::pack_by_rank(
         par_exec(num_threads),
         elements.size(),
@@ -57,9 +58,13 @@ auto exchange(
         mlx::recompute_destinations,
         default_init_allocator<T>{}
     );
+    kamping::measurements::timer().stop_and_append();
     dump(std::move(elements));
     dump(std::move(destinations));
-    return dispatch_alltoallv(alltoall_config, ctx, packed.data, packed.counts, packed.displs);
+    kamping::measurements::timer().synchronize_and_start("alltoall");
+    auto recv_data = dispatch_alltoallv(alltoall_config, ctx, packed.data, packed.counts, packed.displs);
+    kamping::measurements::timer().stop_and_append();
+    return recv_data;
 }
 template <typename Container, typename Comp>
 auto sort_impl(
@@ -76,13 +81,8 @@ auto sort_impl(
     log_memory(memory_log_level, "after partition level 1", get_max_memory_mb());
     kamping::measurements::timer().stop_and_append();
     kamping::measurements::timer().synchronize_and_start("exchange");
-    auto recv_elements = exchange(
-        std::forward<Container>(elements),
-        std::move(partitions),
-        ctx,
-        ctx.num_threads(),
-        alltoall_config
-    );
+    auto recv_elements =
+        exchange(std::forward<Container>(elements), std::move(partitions), ctx, ctx.num_threads(), alltoall_config);
 
     log_memory(memory_log_level, "after exchange", get_max_memory_mb());
     kamping::measurements::timer().stop_and_append();
