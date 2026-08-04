@@ -4,8 +4,11 @@
 #include <iostream>
 #include <limits>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
+
+#include <kassert/kassert.hpp>
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
@@ -132,6 +135,92 @@ struct WEdgeId {
   }
 };
 
+/// Largest vertex id representable in \ref SmallWEdgeId. `LOCAL_VID_UNDEFINED` stays reserved.
+constexpr VId SMALL_VID_MAX = LOCAL_VID_MAX;
+
+/// @brief 20-byte counterpart of \ref WEdgeId for graphs whose vertex ids fit into 32 bits.
+///
+/// The global edge id keeps its full 64-bit range but is stored as two 32-bit halves, so the
+/// struct needs no padding: 5 * 4 bytes instead of the 32 bytes of \ref WEdgeId. Vertex ids are
+/// widened on read and truncated on write; writing an id above \ref SMALL_VID_MAX is a bug and
+/// caught by the assertions below.
+struct SmallWEdgeId {
+    std::uint32_t src_;
+    std::uint32_t dst_;
+    Weight        weight_;
+    std::uint32_t global_id_lo_;
+    std::uint32_t global_id_hi_;
+
+    Weight get_weight() const {
+        return weight_;
+    }
+    void set_weight(Weight weight) {
+        weight_ = weight;
+    }
+    VId get_src() const {
+        return src_;
+    }
+    void set_src(VId src) {
+        KASSERT(src <= SMALL_VID_MAX, "source vertex id " << src << " does not fit into SmallWEdgeId");
+        src_ = static_cast<std::uint32_t>(src);
+    }
+    VId get_dst() const {
+        return dst_;
+    }
+    void set_dst(VId dst) {
+        KASSERT(dst <= SMALL_VID_MAX, "destination vertex id " << dst << " does not fit into SmallWEdgeId");
+        dst_ = static_cast<std::uint32_t>(dst);
+    }
+    GlobalEdgeId get_global_id() const {
+        return (static_cast<GlobalEdgeId>(global_id_hi_) << 32) | static_cast<GlobalEdgeId>(global_id_lo_);
+    }
+    void set_global_id(GlobalEdgeId global_id) {
+        global_id_lo_ = static_cast<std::uint32_t>(global_id & 0xFFFF'FFFFu);
+        global_id_hi_ = static_cast<std::uint32_t>(global_id >> 32);
+    }
+    void set_weight_and_edge_id(uint64_t weight, uint64_t id) {
+        weight_ = static_cast<Weight>(weight);
+        set_global_id(id);
+    }
+    std::uint64_t get_edge_id() const {
+        return get_global_id();
+    }
+
+    SmallWEdgeId() noexcept = default;
+    SmallWEdgeId(VId src, VId dst, Weight weight, GlobalEdgeId global_id) noexcept {
+        set_src(src);
+        set_dst(dst);
+        set_weight(weight);
+        set_global_id(global_id);
+    }
+    SmallWEdgeId(WEdge const& edge, GlobalEdgeId global_id) noexcept
+        : SmallWEdgeId(edge.get_src(), edge.get_dst(), edge.get_weight(), global_id) {}
+
+    friend std::ostream& operator<<(std::ostream& out, SmallWEdgeId const& edge) {
+        return out << "(" << edge.get_src() << ", " << edge.get_dst() << ", " << edge.get_weight() << ", "
+                   << edge.get_global_id() << ")";
+    }
+};
+
+static_assert(sizeof(SmallWEdgeId) == 20);
+static_assert(alignof(SmallWEdgeId) == 4);
+static_assert(std::is_trivially_copyable_v<SmallWEdgeId>);
+static_assert(std::is_trivially_default_constructible_v<SmallWEdgeId>);
+
+/// @brief Value range an edge type can represent. Used to pick the edge type for a run.
+template <typename EdgeType>
+struct edge_type_limits;
+
+template <>
+struct edge_type_limits<WEdgeId> {
+    static constexpr VId max_vertex_id = VID_MAX;
+};
+
+template <>
+struct edge_type_limits<SmallWEdgeId> {
+    static constexpr VId max_vertex_id = SMALL_VID_MAX;
+};
+
 struct LocalWEdgeId {
   LocalVId src_;
   LocalVId dst_;
@@ -224,6 +313,18 @@ inline bool operator==(WEdge const &lhs, WEdge const &rhs) {
 inline bool operator<(WEdgeId const &lhs, WEdgeId const &rhs) {
   return std::tie(lhs.src_, lhs.dst_, lhs.weight_, lhs.global_id_) <
          std::tie(rhs.src_, rhs.dst_, rhs.weight_, rhs.global_id_);
+}
+inline bool operator<(SmallWEdgeId const &lhs, SmallWEdgeId const &rhs) {
+  return std::make_tuple(lhs.get_src(), lhs.get_dst(), lhs.get_weight(),
+                         lhs.get_global_id()) <
+         std::make_tuple(rhs.get_src(), rhs.get_dst(), rhs.get_weight(),
+                         rhs.get_global_id());
+}
+inline bool operator==(SmallWEdgeId const &lhs, SmallWEdgeId const &rhs) {
+  return std::make_tuple(lhs.get_src(), lhs.get_dst(), lhs.get_weight(),
+                         lhs.get_global_id()) ==
+         std::make_tuple(rhs.get_src(), rhs.get_dst(), rhs.get_weight(),
+                         rhs.get_global_id());
 }
 
 template <typename EdgeType>
@@ -463,6 +564,8 @@ struct parallel {};
 
 template <> struct fmt::formatter<kamsta::WEdge> : fmt::ostream_formatter {};
 template <> struct fmt::formatter<kamsta::WEdgeId> : fmt::ostream_formatter {};
+template <>
+struct fmt::formatter<kamsta::SmallWEdgeId> : fmt::ostream_formatter {};
 template <> struct fmt::formatter<kamsta::Edge> : fmt::ostream_formatter {};
 template <>
 struct fmt::formatter<kamsta::LocalWEdgeId> : fmt::ostream_formatter {};

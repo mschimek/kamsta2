@@ -1,0 +1,191 @@
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <numeric>
+#include <random>
+#include <vector>
+
+#include <gmock/gmock.h>
+#include <gtest/gtest.h>
+#include <kamping/collectives/allgather.hpp>
+#include <mpi.h>
+
+#include "kamsta/definitions.hpp"
+#include "kamsta/edge_comparators.hpp"
+#include "kamsta/utils/is_sorted.hpp"
+#include "kamsta/utils/mpi/comm_ctx.hpp"
+#include "kamsta/utils/sorting/sorting.hpp"
+
+using kamsta::AlltoallConfig;
+using kamsta::default_init_vector;
+using kamsta::GlobalEdgeId;
+using kamsta::MemoryConsumptionLogLevel;
+using kamsta::SMALL_VID_MAX;
+using kamsta::SmallWEdgeId;
+using kamsta::SrcDstWeightIdOrder;
+using kamsta::VId;
+using kamsta::Weight;
+using kamsta::WEdgeId;
+using kamsta::mpi::CommCtx;
+using kamsta::mpi::GridCommMode;
+using kamsta::mpi::GridSpec;
+
+namespace {
+
+constexpr std::size_t num_threads = 1;
+
+/// Vertex ids, weights and edge ids that a `SmallWEdgeId` must represent exactly. The edge ids
+/// straddle the 2^32 boundary of the lo/hi split.
+struct EdgeFields {
+    VId          src;
+    VId          dst;
+    Weight       weight;
+    GlobalEdgeId id;
+};
+
+auto const& test_fields() {
+    static std::vector<EdgeFields> const fields{
+        {0, 0, 0, 0},
+        {0, 1, 7, 1},
+        {1, 0, 7, 0xFFFF'FFFFull},
+        {1, 0, 7, 0x1'0000'0000ull},
+        {2, 3, 4, 0x1'0000'0007ull},
+        {SMALL_VID_MAX, 0, 1, 0x100'0000'3039ull},
+        {0, SMALL_VID_MAX, kamsta::WEIGHT_MAX, kamsta::GLOBAL_EDGEID_MAX},
+    };
+    return fields;
+}
+
+auto make_small(EdgeFields const& f) -> SmallWEdgeId {
+    return SmallWEdgeId{f.src, f.dst, f.weight, f.id};
+}
+
+auto make_wide(EdgeFields const& f) -> WEdgeId {
+    return WEdgeId{f.src, f.dst, f.weight, f.id};
+}
+
+/// Rank-local edges with globally unique edge ids, so the sorted output can be checked for being a
+/// permutation of the input.
+auto generate_edges(std::size_t num_edges_per_rank, int rank) -> default_init_vector<SmallWEdgeId> {
+    std::mt19937_64                              gen(static_cast<std::uint64_t>(rank) + 42u);
+    std::uniform_int_distribution<std::uint32_t> vertex_dist(0, 50);
+    std::uniform_int_distribution<std::uint32_t> weight_dist(0, 20);
+
+    default_init_vector<SmallWEdgeId> edges(num_edges_per_rank);
+    for (std::size_t i = 0; i < num_edges_per_rank; ++i) {
+        GlobalEdgeId const id = static_cast<GlobalEdgeId>(rank) * num_edges_per_rank + i;
+        edges[i]              = SmallWEdgeId{vertex_dist(gen), vertex_dist(gen), weight_dist(gen), id};
+    }
+    return edges;
+}
+
+void expect_sorted_permutation(default_init_vector<SmallWEdgeId> const& sorted, std::size_t num_edges_per_rank) {
+    using namespace kamping;
+    auto const comm = kamsta::mpi::MultithreadComm{};
+
+    EXPECT_TRUE(kamsta::is_sorted(std::span<SmallWEdgeId const>{sorted}, comm, SrcDstWeightIdOrder<SmallWEdgeId>{}));
+
+    std::vector<GlobalEdgeId> local_ids;
+    local_ids.reserve(sorted.size());
+    for (auto const& edge: sorted) {
+        local_ids.push_back(edge.get_global_id());
+    }
+    auto const                gathered = comm.allgatherv(send_buf(local_ids));
+    std::vector<GlobalEdgeId> all_ids(gathered.begin(), gathered.end());
+    std::ranges::sort(all_ids);
+
+    std::vector<GlobalEdgeId> expected_ids(num_edges_per_rank * comm.size());
+    std::iota(expected_ids.begin(), expected_ids.end(), GlobalEdgeId{0});
+    EXPECT_EQ(all_ids, expected_ids);
+}
+
+TEST(SmallWEdgeId, is_smaller_than_wedge_id) {
+    EXPECT_EQ(sizeof(SmallWEdgeId), 20u);
+    EXPECT_LT(sizeof(SmallWEdgeId), sizeof(WEdgeId));
+}
+
+TEST(SmallWEdgeId, fields_round_trip) {
+    for (auto const& f: test_fields()) {
+        auto const edge = make_small(f);
+        EXPECT_EQ(edge.get_src(), f.src);
+        EXPECT_EQ(edge.get_dst(), f.dst);
+        EXPECT_EQ(edge.get_weight(), f.weight);
+        EXPECT_EQ(edge.get_global_id(), f.id);
+        EXPECT_EQ(edge.get_edge_id(), f.id);
+    }
+}
+
+TEST(SmallWEdgeId, setters_round_trip) {
+    SmallWEdgeId edge{};
+    for (auto const& f: test_fields()) {
+        edge.set_src(f.src);
+        edge.set_dst(f.dst);
+        edge.set_weight_and_edge_id(f.weight, f.id);
+        EXPECT_EQ(edge.get_src(), f.src);
+        EXPECT_EQ(edge.get_dst(), f.dst);
+        EXPECT_EQ(edge.get_weight(), f.weight);
+        EXPECT_EQ(edge.get_global_id(), f.id);
+    }
+}
+
+TEST(SmallWEdgeId, constructing_from_wedge_keeps_endpoints) {
+    kamsta::WEdge const wedge{17u, 4u, 9u};
+    SmallWEdgeId const  edge{wedge, 0x1'0000'0000ull};
+    EXPECT_EQ(edge.get_src(), wedge.get_src());
+    EXPECT_EQ(edge.get_dst(), wedge.get_dst());
+    EXPECT_EQ(edge.get_weight(), wedge.get_weight());
+    EXPECT_EQ(edge.get_global_id(), 0x1'0000'0000ull);
+}
+
+TEST(SmallWEdgeId, ordering_agrees_with_wedge_id) {
+    auto const& fields = test_fields();
+    for (auto const& lhs: fields) {
+        for (auto const& rhs: fields) {
+            EXPECT_EQ(
+                SrcDstWeightIdOrder<SmallWEdgeId>{}(make_small(lhs), make_small(rhs)),
+                SrcDstWeightIdOrder<WEdgeId>{}(make_wide(lhs), make_wide(rhs))
+            ) << "lhs: " << make_small(lhs) << " rhs: " << make_small(rhs);
+            EXPECT_EQ(make_small(lhs) < make_small(rhs), make_wide(lhs) < make_wide(rhs));
+            EXPECT_EQ(make_small(lhs) == make_small(rhs), make_wide(lhs) == make_wide(rhs));
+        }
+    }
+}
+
+/// The 20-byte struct has to survive the MPI datatype construction in the sample sorts (kamping,
+/// mlx packing and KaDiS `RQuick`), which so far only ever saw 8-byte-aligned edge types.
+TEST(SmallWEdgeIdSorting, onelevel_sample_sort) {
+    constexpr std::size_t num_edges_per_rank = 500;
+    CommCtx const         ctx{MPI_COMM_WORLD, num_threads, std::nullopt};
+
+    auto sorted = kamsta::sorting::sort_dispatch(
+        generate_edges(num_edges_per_rank, ctx.view().comm().rank_signed()),
+        ctx.view(),
+        SrcDstWeightIdOrder<SmallWEdgeId>{},
+        /*enable_multilevel_sorting=*/false,
+        /*avg_message_size_threshold=*/0u,
+        AlltoallConfig{},
+        MemoryConsumptionLogLevel::none
+    );
+
+    expect_sorted_permutation(sorted, num_edges_per_rank);
+}
+
+TEST(SmallWEdgeIdSorting, twolevel_sample_sort) {
+    constexpr std::size_t num_edges_per_rank = 500;
+    CommCtx const         ctx{MPI_COMM_WORLD, num_threads, std::optional<GridSpec>{GridSpec{GridCommMode::balanced, 1}}
+    };
+
+    auto sorted = kamsta::sorting::sort_dispatch(
+        generate_edges(num_edges_per_rank, ctx.view().comm().rank_signed()),
+        ctx.view(),
+        SrcDstWeightIdOrder<SmallWEdgeId>{},
+        /*enable_multilevel_sorting=*/true,
+        /*avg_message_size_threshold=*/std::numeric_limits<std::size_t>::max(),
+        AlltoallConfig{},
+        MemoryConsumptionLogLevel::none
+    );
+
+    expect_sorted_permutation(sorted, num_edges_per_rank);
+}
+
+} // namespace
