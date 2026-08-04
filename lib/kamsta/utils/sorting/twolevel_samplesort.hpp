@@ -23,6 +23,7 @@
 #include "kamsta/utils/mpi/comm_ctx.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
 #include "kamsta/utils/sorting/utils.hpp"
+#include "kamsta/utils/utils.hpp"
 
 namespace kamsta::sorting::twolevel {
 /// The grid is complete, so every rank has a direct level-two partner in its own intra-node

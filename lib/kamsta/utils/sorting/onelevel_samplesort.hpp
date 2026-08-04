@@ -27,6 +27,7 @@
 #include "kamsta/utils/mpi/comm_ctx.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
 #include "kamsta/utils/sorting/utils.hpp"
+#include "kamsta/utils/utils.hpp"
 
 namespace kamsta::sorting::onelevel {
 /// The single exchange runs on the global communicator, so it takes the full context and can be
