@@ -178,8 +178,15 @@ public:
             idx_t succ;
         };
 
-        auto request_map    = make_aggregated_requests(root_array, local_request_array);
+        kamping::measurements::timer().synchronize_and_start("make-aggregated-requests");
+        auto request_map = make_aggregated_requests(root_array, local_request_array);
+        kamping::measurements::timer().stop_and_append();
         auto request_buffer = request_map.entries();
+        kamping::measurements::counter().append(
+            "parent-array-pointer-jumping-actual-requests",
+            static_cast<std::int64_t>(request_buffer.size()),
+            kamsta::measurements::min_max_sum_agg_ops()
+        );
 
         auto get_target_rank = [](idx_t const& request) {
             return static_cast<PEID>(rank64::get_rank(request));
@@ -191,18 +198,19 @@ public:
             return Reply{.req_succ = rank64::clear_rank(request), .succ = rank64::store_rank(parent, parent_rank)};
         };
 
-        auto const ctx = this->ctx_;
-        auto [replies, _] =
-            kamsta::mpi::request_reply<Reply>(
-                request_buffer,
-                get_target_rank,
-                make_reply,
-                ctx.num_threads(),
-                ctx,
-                this->alltoall_config_
-            );
+        auto const ctx    = this->ctx_;
+        auto [replies, _] = kamsta::mpi::request_reply<Reply>(
+            request_buffer,
+            get_target_rank,
+            make_reply,
+            ctx.num_threads(),
+            ctx,
+            this->alltoall_config_
+        );
 
+        kamping::measurements::timer().start("update-via-lookup");
         std::size_t const num_remaining_elems = update_via_lookup(replies, root_array, local_request_array);
+        kamping::measurements::timer().stop_and_append();
         return local_request_array.first(num_remaining_elems);
     }
 };
@@ -229,16 +237,15 @@ public:
             return rank64::store_rank(parent, parent_rank);
         };
 
-        auto const ctx = this->ctx_;
-        auto [replies, write_offsets] =
-            kamsta::mpi::request_reply<idx_t>(
-                request_buffer,
-                get_target_rank,
-                make_reply,
-                ctx.num_threads(),
-                ctx,
-                this->alltoall_config_
-            );
+        auto const ctx                = this->ctx_;
+        auto [replies, write_offsets] = kamsta::mpi::request_reply<idx_t>(
+            request_buffer,
+            get_target_rank,
+            make_reply,
+            ctx.num_threads(),
+            ctx,
+            this->alltoall_config_
+        );
 
         std::size_t const num_remaining_elems =
             update_via_read_offsets(replies, root_array, local_request_array, write_offsets, ctx.num_threads());
