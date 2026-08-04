@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <limits>
 #include <numeric>
 #include <ranges>
 #include <span>
@@ -76,9 +75,9 @@ auto make_result(std::span<int const> send_counts, mpi::MultithreadComm const& c
     return result;
 }
 
-/// The bytes exchanged by all PEs together, divided by the number of PEs.
+/// The bytes exchanged by all PEs together, divided by p^2, i.e. the average point-to-point message.
 template <typename T>
-auto bytes_per_pe(std::span<int const> send_counts, mpi::MultithreadComm const& comm) -> std::size_t {
+auto bytes_per_message(std::span<int const> send_counts, mpi::MultithreadComm const& comm) -> std::size_t {
     KASSERT(send_counts.size() >= comm.size(), "Send counts buffer is not large enough.", kamping::assert::light);
     auto const local_elements = std::accumulate(
         send_counts.begin(),
@@ -88,20 +87,21 @@ auto bytes_per_pe(std::span<int const> send_counts, mpi::MultithreadComm const& 
     );
     std::size_t const local_bytes = local_elements * sizeof(T);
     auto const        total_bytes = comm.allreduce_single(kamping::send_buf(local_bytes), kamping::op(std::plus<>{}));
-    return total_bytes / comm.size();
+    return total_bytes / (comm.size() * comm.size());
 }
 
-/// Whether the exchange is routed over the grid: grid mode and a volume at or below the threshold.
+/// Whether the exchange is routed over the grid: grid mode and a message size at or below the
+/// threshold. A threshold of zero disables the check, i.e. grid mode always routes over the grid.
 template <typename T>
 auto route_over_grid(AlltoallConfig const& config, mpi::CommCtxView ctx, std::span<int const> send_counts) -> bool {
     if (config.mode != AlltoallMode::grid) {
         return false;
     }
     KASSERT(ctx.has_grid(), "AlltoallMode::grid requires a process grid.", kamping::assert::light);
-    if (config.grid_threshold == std::numeric_limits<std::size_t>::max()) {
+    if (config.grid_threshold == 0U) {
         return true;
     }
-    return bytes_per_pe<T>(send_counts, ctx.comm()) <= config.grid_threshold;
+    return bytes_per_message<T>(send_counts, ctx.comm()) <= config.grid_threshold;
 }
 
 /// The send side of a grid exchange: the flat per-destination counts fully determine the routing.

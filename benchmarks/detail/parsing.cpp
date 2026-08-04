@@ -163,9 +163,9 @@ Parameters parse(std::span<char*> args) {
     app.add_option(
         "--alltoallv-grid-threshold",
         params.algo_params.alltoall_config.grid_threshold,
-        "Bytes exchanged per MPI process (total bytes of an exchange divided by the number of "
-        "processes) above which --alltoallv-mode=grid exchanges directly instead. Determining the "
-        "volume costs an allreduce per exchange; the default never falls back and skips it."
+        "Average point-to-point message size in bytes (total bytes of an exchange divided by p^2) "
+        "above which --alltoallv-mode=grid exchanges directly instead. Determining the volume costs "
+        "an allreduce per exchange; 0 disables the check and skips it."
     );
     app.add_flag(
         "--disable-multilevel-sorting{false}",
@@ -176,7 +176,8 @@ Parameters parse(std::span<char*> args) {
     app.add_option(
         "--sorting-threshold",
         params.algo_params.twolevel_sorting_threshold,
-        "Avg elemens per MPI process below which two level sorting is used."
+        "Average point-to-point message size in bytes (total bytes to sort divided by p^2) below "
+        "which two level sorting is used."
     );
     app.add_option(
            "--debug-memory-consumption-level",
