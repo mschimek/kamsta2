@@ -230,12 +230,17 @@ auto dispatch_alltoallv_with_layout(
 ) -> AlltoallvResult<std::ranges::range_value_t<SendBuf>> {
     using T = std::ranges::range_value_t<SendBuf>;
     KASSERT(send_displs.size() >= ctx.comm().size(), "Send displs buffer is not large enough.", kamping::assert::light);
+    auto logger = spdlog::get("root");
     if (internal::route_over_grid<T>(config, ctx, send_counts)) {
-        SPDLOG_LOGGER_INFO(spdlog::get("root"), "grid exchange with info");
+        if (logger) {
+            SPDLOG_LOGGER_INFO(logger, "grid exchange with info");
+        }
         return internal::grid_exchange<dstl::layout::ordered_by_source>(ctx, send_buf, send_counts, send_displs);
     }
     auto result = internal::make_result<T>(send_counts, ctx.comm());
-    SPDLOG_LOGGER_INFO(spdlog::get("root"), "flat exchange with info");
+    if (logger) {
+        SPDLOG_LOGGER_INFO(logger, "flat exchange with info");
+    }
     internal::flat_exchange(config, ctx, send_buf, send_counts, send_displs, result);
     return result;
 }
@@ -254,13 +259,18 @@ auto dispatch_alltoallv(
 ) -> default_init_vector<std::ranges::range_value_t<SendBuf>> {
     using T = std::ranges::range_value_t<SendBuf>;
     KASSERT(send_displs.size() >= ctx.comm().size(), "Send displs buffer is not large enough.", kamping::assert::light);
+    auto logger = spdlog::get("root");
     if (internal::route_over_grid<T>(config, ctx, send_counts)) {
-        SPDLOG_LOGGER_INFO(spdlog::get("root"), "grid exchange");
+        if (logger) {
+            SPDLOG_LOGGER_INFO(logger, "grid exchange");
+        }
         return std::move(
             internal::grid_exchange<dstl::layout::unordered>(ctx, send_buf, send_counts, send_displs).data
         );
     }
-    SPDLOG_LOGGER_INFO(spdlog::get("root"), "flat exchange");
+    if (logger) {
+        SPDLOG_LOGGER_INFO(logger, "flat exchange");
+    }
     auto result = internal::make_result<T>(send_counts, ctx.comm());
     internal::flat_exchange(config, ctx, send_buf, send_counts, send_displs, result);
     return std::move(result.data);
