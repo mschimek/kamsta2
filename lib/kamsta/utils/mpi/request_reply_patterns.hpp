@@ -3,10 +3,13 @@
 #include <cstddef>
 
 #include <kamping/collectives/alltoall.hpp>
+#include <kamping/measurements/counter.hpp>
 
 #include "kamsta/utils/alltoall_dispatch.hpp"
 #include "kamsta/utils/mpi/comm_ctx.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
+#include "kamsta/utils/measurements.hpp"
+
 namespace kamsta::mpi {
 
 /// @brief Sends each request to its target rank and returns the replies in the requests' order.
@@ -38,6 +41,11 @@ auto request_reply(
     auto [recv_requests, recv_counts, recv_displs] =
         dispatch_alltoallv_with_layout(alltoall_config, ctx, send_buf, send_counts, send_displs);
     kamping::measurements::timer().stop_and_append();
+    kamping::measurements::counter().append(
+        "parent-array-pointer-jumping-actual-recv-requests",
+        static_cast<std::int64_t>(recv_requests.size()),
+        kamsta::measurements::min_max_sum_agg_ops()
+    );
 
     kamping::measurements::timer().start("make-replies");
     default_init_vector<Reply> replies(recv_requests.size());
