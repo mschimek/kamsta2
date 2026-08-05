@@ -45,7 +45,13 @@ std::uint64_t total_mst_weight(std::vector<kamsta::WEdge> const& mst_edges) {
     return comm_world().allreduce_single(send_buf(local_weight), op(ops::plus<std::uint64_t>{}));
 }
 
-struct BoruvkaGraphTest : ::testing::TestWithParam<std::string> {
+/// Both widths are forced explicitly: the test graphs are small enough that `EdgeWidth::adaptive`
+/// would always pick 32 bit, leaving the 64-bit path uncovered.
+using GraphAndWidth = std::tuple<std::string, kamsta::EdgeWidth>;
+
+using MstAlgorithm = std::vector<kamsta::WEdge> (*)(kamsta::AlgoParameters const&, std::vector<kamsta::WEdge>&&);
+
+struct BoruvkaGraphTest : ::testing::TestWithParam<GraphAndWidth> {
     kamsta::AlgoParameters make_params(
         kamsta::LocalReductionLevel         reduction = kamsta::LocalReductionLevel::local_contraction,
         kamsta::VertexCompactificationLevel compaction =
@@ -58,14 +64,15 @@ struct BoruvkaGraphTest : ::testing::TestWithParam<std::string> {
         params.local_reduction_edge_threshold       = 0.5;
         params.vertex_compaction_level              = compaction;
         params.distributed_boruvka_vertex_threshold = boruvka_threshold;
+        params.edge_width                           = std::get<1>(GetParam());
         return params;
     }
 
-    void run_and_compare(kamsta::AlgoParameters const& params) {
-        auto edges      = generate_graph(GetParam());
+    void run_and_compare(kamsta::AlgoParameters const& params, MstAlgorithm algorithm = kamsta::boruvka) {
+        auto edges      = generate_graph(std::get<0>(GetParam()));
         auto edges_copy = edges;
 
-        auto boruvka_mst  = kamsta::boruvka(params, std::move(edges));
+        auto boruvka_mst  = algorithm(params, std::move(edges));
         auto expected_mst = kamsta::gather_mst(std::span<kamsta::WEdge const>{edges_copy});
 
         auto boruvka_weight  = total_mst_weight(boruvka_mst);
@@ -119,14 +126,62 @@ TEST_P(BoruvkaGraphTest, pairwise_alltoallv) {
     run_and_compare(params);
 }
 
+TEST_P(BoruvkaGraphTest, filter_boruvka) {
+    auto params = make_params(kamsta::LocalReductionLevel::local_contraction);
+    run_and_compare(params, kamsta::filter_boruvka);
+}
+
+TEST_P(BoruvkaGraphTest, filter_boruvka_no_reduction) {
+    auto params = make_params(kamsta::LocalReductionLevel::none);
+    run_and_compare(params, kamsta::filter_boruvka);
+}
+
+TEST_P(BoruvkaGraphTest, filter_boruvka_low_threshold) {
+    auto params = make_params(
+        kamsta::LocalReductionLevel::local_contraction,
+        kamsta::VertexCompactificationLevel::do_not_compact_in_first_round,
+        std::max(static_cast<std::size_t>(1), 2 * kamping::world_size())
+    );
+    params.filter_parameters.local_edge_threshold_number           = 1;
+    params.filter_parameters.stop_right_recursion_threshold_per_pe = 1;
+    params.filter_parameters.basecase_degree_threshold             = 0.0;
+    run_and_compare(params, kamsta::filter_boruvka);
+}
+
 std::string const kagen_small = "type=gnm-undirected;edgeweights_generator=uniform_random;"
                                 "edgeweights_range_begin=1;edgeweights_range_end=100000;N=10;M=13";
 
 std::string const kagen_medium = "type=gnm-undirected;edgeweights_generator=uniform_random;"
                                  "edgeweights_range_begin=1;edgeweights_range_end=100000;N=15;M=18";
 
-INSTANTIATE_TEST_SUITE_P(SmallGraph, BoruvkaGraphTest, ::testing::Values(kagen_small));
+std::string const kagen_rmat = "type=rmat;edgeweights_generator=uniform_random;"
+                               "edgeweights_range_begin=1;edgeweights_range_end=100000;N=12;M=15";
 
-INSTANTIATE_TEST_SUITE_P(MediumGraph, BoruvkaGraphTest, ::testing::Values(kagen_medium));
+auto const edge_widths = ::testing::Values(kamsta::EdgeWidth::bits64, kamsta::EdgeWidth::bits32);
+
+auto const width_name = [](::testing::TestParamInfo<GraphAndWidth> const& info) -> std::string {
+    return std::get<1>(info.param) == kamsta::EdgeWidth::bits32 ? "bits32" : "bits64";
+};
+
+INSTANTIATE_TEST_SUITE_P(
+    SmallGraph,
+    BoruvkaGraphTest,
+    ::testing::Combine(::testing::Values(kagen_small), edge_widths),
+    width_name
+);
+
+INSTANTIATE_TEST_SUITE_P(
+    MediumGraph,
+    BoruvkaGraphTest,
+    ::testing::Combine(::testing::Values(kagen_medium), edge_widths),
+    width_name
+);
+
+INSTANTIATE_TEST_SUITE_P(
+    RmatGraph,
+    BoruvkaGraphTest,
+    ::testing::Combine(::testing::Values(kagen_rmat), edge_widths),
+    width_name
+);
 
 } // namespace

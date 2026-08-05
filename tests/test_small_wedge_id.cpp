@@ -10,6 +10,7 @@
 #include <kamping/collectives/allgather.hpp>
 #include <mpi.h>
 
+#include "kamsta/algorithms/edge_width.hpp"
 #include "kamsta/definitions.hpp"
 #include "kamsta/edge_comparators.hpp"
 #include "kamsta/utils/is_sorted.hpp"
@@ -149,6 +150,40 @@ TEST(SmallWEdgeId, ordering_agrees_with_wedge_id) {
             EXPECT_EQ(make_small(lhs) == make_small(rhs), make_wide(lhs) == make_wide(rhs));
         }
     }
+}
+
+TEST(EdgeWidth, selection_rules) {
+    using kamsta::EdgeWidth;
+    using kamsta::use_small_edge_type;
+    VId const fits      = SMALL_VID_MAX;
+    VId const too_large = SMALL_VID_MAX + 1;
+
+    EXPECT_TRUE(use_small_edge_type(EdgeWidth::adaptive, fits));
+    EXPECT_FALSE(use_small_edge_type(EdgeWidth::adaptive, too_large));
+    EXPECT_FALSE(use_small_edge_type(EdgeWidth::bits64, fits));
+    EXPECT_FALSE(use_small_edge_type(EdgeWidth::bits64, too_large));
+    EXPECT_TRUE(use_small_edge_type(EdgeWidth::bits32, fits));
+    // bits32 on ids that do not fit aborts by design; not exercised here because gtest death tests
+    // fork, which is not safe with MPI initialised.
+}
+
+TEST(EdgeWidth, global_max_vertex_id_spans_ranks_and_endpoints) {
+    kamsta::mpi::MultithreadComm const comm;
+    VId const                          rank = comm.rank();
+
+    // the maximum sits in a destination, not a source, and on the last rank
+    std::vector<kamsta::WEdge> const edges{
+        kamsta::WEdge{rank, 1'000 + rank * 10, 1},
+        kamsta::WEdge{7, 3, 2},
+    };
+    VId const expected = 1'000 + (comm.size() - 1) * 10;
+    EXPECT_EQ(kamsta::global_max_vertex_id(std::span<kamsta::WEdge const>{edges}, comm), expected);
+}
+
+TEST(EdgeWidth, global_max_vertex_id_of_empty_input_is_zero) {
+    kamsta::mpi::MultithreadComm const comm;
+    std::vector<kamsta::WEdge> const   edges;
+    EXPECT_EQ(kamsta::global_max_vertex_id(std::span<kamsta::WEdge const>{edges}, comm), 0u);
 }
 
 /// The 20-byte struct has to survive the MPI datatype construction in the sample sorts (kamping,
