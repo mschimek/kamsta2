@@ -9,10 +9,11 @@
 #include "kamsta/utils/sorting/twolevel_samplesort.hpp"
 
 namespace kamsta {
-auto inline do_global_edge_filtering(
+template <typename EdgeType>
+auto do_global_edge_filtering(
     ParentArray &parent_array, mpi::CommCtxView ctx,
-    default_init_vector<WEdgeId> heavy_edges,
-    default_init_vector<WEdgeId> leftover_edges,
+    default_init_vector<EdgeType> heavy_edges,
+    default_init_vector<EdgeType> leftover_edges,
     AlltoallConfig const &alltoall_config) {
   using namespace kamping::measurements;
   timer().synchronize_and_start("shortcut-parent-array");

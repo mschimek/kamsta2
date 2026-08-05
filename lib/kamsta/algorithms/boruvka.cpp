@@ -22,9 +22,12 @@
 #include "kamsta/datastructures/compression/uncompressed_graph_data.hpp"
 #include "kamsta/datastructures/distributed_graph.hpp"
 #include "kamsta/definitions.hpp"
+#include "kamsta/edge_comparators.hpp"
 #include "kamsta/utils/mpi/comm_ctx.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
+#include "kamsta/utils/sorting/sorting.hpp"
 #include "kamsta/utils/statistics.hpp"
+#include "kamsta/utils/utils.hpp"
 
 namespace kamsta {
 

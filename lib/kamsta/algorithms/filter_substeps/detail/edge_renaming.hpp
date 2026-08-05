@@ -60,7 +60,7 @@ rename_edges(default_init_vector<EdgeType> edges,
              AlltoallConfig const &alltoall_config) {
 
   constexpr bool compactify_vertices = false;
-  DistributedGraph<WEdgeId, compactify_vertices> graph(std::move(edges));
+  DistributedGraph<EdgeType, compactify_vertices> graph(std::move(edges));
   auto src_vertices = internal::get_src_vertices(std::span{graph.edges()});
   const auto v_parents = parent_array.get_parents(src_vertices);
   const auto vertex_representatives =

@@ -32,12 +32,12 @@ inline bool stop_distributed_boruvka(std::size_t global_num_vertices, AlgoParame
     return global_num_vertices <= params.distributed_boruvka_vertex_threshold;
 }
 
-template <typename WEdgeId>
+template <typename EdgeType>
 void add_mst_edges(
     default_init_vector<GlobalEdgeId>& mst_edges,
     VertexRepresentatives const&       vertex_representatives,
     std::span<LocalEdgeId const>       min_edge_idx,
-    std::span<WEdgeId const>           edges
+    std::span<EdgeType const>          edges
 ) {
     KASSERT(min_edge_idx.size() == vertex_representatives.size());
 
@@ -56,7 +56,7 @@ void add_mst_edges(
         if (incident_to_mst_edge(i)) {
             KASSERT(is_defined<LocalEdgeId>(min_edge_idx[i]));
             KASSERT(min_edge_idx[i] < edges.size());
-            WEdgeId const& mst_edge = edges[min_edge_idx[i]];
+            EdgeType const& mst_edge = edges[min_edge_idx[i]];
             mst_edges.push_back(mst_edge.get_edge_id());
         }
     }
