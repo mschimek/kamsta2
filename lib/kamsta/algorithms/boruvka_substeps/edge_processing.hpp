@@ -9,97 +9,82 @@
 #include <fmt/std.h>
 
 namespace kamsta {
-template <typename Graph> class EdgeProcessor {
-public:
-  EdgeProcessor(Graph &graph) : graph_{graph} {}
-  /// @brief Renames the edges e = (src, dst) in \ref graph_ with the new names
-  /// of src and dst given with \param local_vertex_representatives (for \c src
-  /// or \c dst) or \param remote_vertex_representatives (for \c dst).
-  template <typename Map>
-  void rename_edges(VertexRepresentatives &local_vertex_representatives,
-                    Map const &remote_vertex_representatives) {
-    auto get_vertex_representative = [&](std::size_t local_id) {
-      return local_vertex_representatives[local_id].get_vertex_value();
-    };
-    return rename_edges_impl(get_vertex_representative,
-                             remote_vertex_representatives);
-  }
+namespace edge_processing {
 
-  /// @brief Renames the edges e = (src, dst) in \ref graph_ with the new names
-  /// of src and dst given with \param local_vertex_representatives (for \c src
-  /// or \c dst) or \param remote_vertex_representatives (for \c dst).
-  template <typename Map>
-  void rename_edges(std::span<VId const> local_vertex_representatives,
-                    Map const &remote_vertex_representatives) {
-    auto get_vertex_representative = [&](std::size_t local_id) {
-      return local_vertex_representatives[local_id];
-    };
-    return rename_edges_impl(get_vertex_representative,
-                             remote_vertex_representatives);
-  }
-  /// @brief Renames the edges e = (src, dst) in \ref graph_ with the new names
-  /// of src and dst given with \param local_vertex_representatives (for \c src
-  /// or \c dst) or \param remote_vertex_representatives (for \c dst).
-  template <typename Map>
-  void
-  rename_edges(std::span<std::atomic<VId> const> local_vertex_representatives,
-               Map const &remote_vertex_representatives) {
-    auto get_vertex_representative = [&](std::size_t local_id) {
-      return local_vertex_representatives[local_id].load(
-          std::memory_order_relaxed);
-    };
-    return rename_edges_impl(get_vertex_representative,
-                             remote_vertex_representatives);
-  }
+namespace internal {
+inline VId get_vertex_representative(VertexRepresentatives const &representatives,
+                                     std::size_t local_id) {
+  return representatives[local_id].get_vertex_value();
+}
 
-  void remove_self_loops() {
-    auto &edges = graph_.edges();
-    // keep regular edges, i.e. non self loops
-    auto predicate = [](auto const &edge) {
-      return edge.get_src() != edge.get_dst();
-    };
-    auto num = parlay::count_if(edges, predicate);
-    default_init_vector<typename Graph::EdgeType> regular_edges(num);
-    parlay::filter_into_uninitialized(edges, regular_edges, predicate);
-    KASSERT(regular_edges.size() <= edges.size());
-    parallel_for(0, regular_edges.size(),
-                 [&](auto const &i) { edges[i] = regular_edges[i]; });
-    edges.resize(regular_edges.size());
-  }
+inline VId get_vertex_representative(std::span<VId const> representatives,
+                                     std::size_t local_id) {
+  return representatives[local_id];
+}
 
-private:
-  template <typename Op, typename Map>
-  void rename_edges_impl(Op &&get_local_vertex_representative,
-                         Map const &remote_vertex_representatives) {
-    SPDLOG_DEBUG("before renaming {}", graph_.edges());
-    parallel_for(0, graph_.edges().size(), [&](std::size_t i) {
-      auto &edge = graph_.edges()[i];
-      VId const src = edge.get_src();
-      VId const dst = edge.get_dst();
-      LocalVId const src_local_id = graph_.get_local_id(src);
-      VId const src_new_name = get_local_vertex_representative(src_local_id);
-      edge.set_src(src_new_name);
-      if (graph_.is_local(dst)) {
-        LocalVId const dst_local_id = graph_.get_local_id(dst);
-        VId const dst_new_name = get_local_vertex_representative(dst_local_id);
-        edge.set_dst(dst_new_name);
-      } else {
-        auto it = remote_vertex_representatives.find(dst + 1);
-        // should only point to end if a parallel edge is split between two
-        // processor in this case the edge with the higher weight is not needed
-        // ==> set as self-loop
-        VId const dst_new_name = (it == remote_vertex_representatives.end())
-                                     ? src_new_name
-                                     : (*it).second;
-        edge.set_dst(dst_new_name);
-      }
-    });
-    SPDLOG_DEBUG("after renaming {}", graph_.edges());
-  }
+inline VId
+get_vertex_representative(std::span<std::atomic<VId> const> representatives,
+                          std::size_t local_id) {
+  return representatives[local_id].load(std::memory_order_relaxed);
+}
+} // namespace internal
 
-private:
-  Graph &graph_;
-};
+/// @brief Renames the edges e = (src, dst) in \param edges with the new names
+/// of src and dst given with \param local_vertex_representatives (for \c src
+/// or \c dst) or \param remote_vertex_representatives (for \c dst).
+/// \param vertices maps vertices to their local ids, i.e. \c get_local_id and
+/// \c get_vertex_range.
+template <typename EdgeType, typename VertexLocator, typename LocalRepresentatives,
+          typename Map>
+void rename_edges(std::span<EdgeType> edges, VertexLocator const &vertices,
+                  LocalRepresentatives const &local_vertex_representatives,
+                  Map const &remote_vertex_representatives) {
+  SPDLOG_DEBUG("before renaming {}", edges);
+  auto const &range = vertices.get_vertex_range();
+  parallel_for(0, edges.size(), [&](std::size_t i) {
+    auto &edge = edges[i];
+    VId const src = edge.get_src();
+    VId const dst = edge.get_dst();
+    LocalVId const src_local_id = vertices.get_local_id(src);
+    VId const src_new_name = internal::get_vertex_representative(
+        local_vertex_representatives, src_local_id);
+    edge.set_src(src_new_name);
+    if (range.is_contained(dst)) {
+      LocalVId const dst_local_id = vertices.get_local_id(dst);
+      VId const dst_new_name = internal::get_vertex_representative(
+          local_vertex_representatives, dst_local_id);
+      edge.set_dst(dst_new_name);
+    } else {
+      auto it = remote_vertex_representatives.find(dst + 1);
+      // should only point to end if a parallel edge is split between two
+      // processor in this case the edge with the higher weight is not needed
+      // ==> set as self-loop
+      VId const dst_new_name = (it == remote_vertex_representatives.end())
+                                   ? src_new_name
+                                   : (*it).second;
+      edge.set_dst(dst_new_name);
+    }
+  });
+  SPDLOG_DEBUG("after renaming {}", edges);
+}
+
+/// @brief Returns \param edges without the self loops.
+template <typename Edges>
+[[nodiscard]] Edges remove_self_loops(Edges edges) {
+  // keep regular edges, i.e. non self loops
+  auto predicate = [](auto const &edge) {
+    return edge.get_src() != edge.get_dst();
+  };
+  // filter_into_uninitialized materializes the flags itself, so the predicate
+  // is evaluated once; sizing the output with an upper bound avoids a separate
+  // counting pass and costs nothing, as default init touches no page
+  Edges regular_edges(edges.size());
+  auto const num_regular_edges =
+      parlay::filter_into_uninitialized(edges, regular_edges, predicate);
+  regular_edges.resize(num_regular_edges);
+  return regular_edges;
+}
+} // namespace edge_processing
 
 class DuplicateRemoval {
 public:

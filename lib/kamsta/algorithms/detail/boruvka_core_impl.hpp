@@ -151,15 +151,19 @@ auto boruvka_step(
             timer().stop_and_append();
 
             timer().synchronize_and_start("rename_edges");
-            EdgeProcessor edge_processor{graph};
-            edge_processor.rename_edges(vertex_representatives, remote_vertex_representatives);
+            edge_processing::rename_edges(
+                std::span{graph.edges()},
+                graph.local_vertex_handler(),
+                vertex_representatives,
+                remote_vertex_representatives
+            );
 
             log_memory(algo_params.memory_log_level, "before remove self loops", get_max_memory_mb());
             timer().stop_and_append();
 
             timer().synchronize_and_start("remove_self_loops");
             SPDLOG_DEBUG("before remove self loops");
-            edge_processor.remove_self_loops();
+            graph.edges() = edge_processing::remove_self_loops(std::move(graph.edges()));
             SPDLOG_DEBUG("after remove_self_loops");
             timer().stop_and_append();
             dump(std::move(vertex_representatives));

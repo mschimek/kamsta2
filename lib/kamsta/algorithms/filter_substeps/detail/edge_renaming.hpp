@@ -68,11 +68,11 @@ rename_edges(default_init_vector<EdgeType> edges,
   auto remote_vertex_representatives =
       ExchangeVertexNames{graph, ctx, alltoall_config}.execute(
           vertex_representatives);
-  EdgeProcessor edge_processor{graph};
-  edge_processor.rename_edges(vertex_representatives,
-                              remote_vertex_representatives);
-  edge_processor.remove_self_loops();
-  return std::move(graph.edges());
+  edge_processing::rename_edges(std::span{graph.edges()},
+                                graph.local_vertex_handler(),
+                                vertex_representatives,
+                                remote_vertex_representatives);
+  return edge_processing::remove_self_loops(std::move(graph.edges()));
 }
 
 } // namespace kamsta

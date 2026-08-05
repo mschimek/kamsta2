@@ -69,9 +69,11 @@ public:
     auto remote_vertex_names =
         ExchangeVertexNames{graph, ctx, alltoall_config}.execute(
             compact_local_names);
-    EdgeProcessor edge_processor{graph};
-    edge_processor.rename_edges(compact_local_names, remote_vertex_names);
-    edge_processor.remove_self_loops();
+    edge_processing::rename_edges(std::span{graph.edges()},
+                                  graph.local_vertex_handler(),
+                                  compact_local_names, remote_vertex_names);
+    graph.edges() =
+        edge_processing::remove_self_loops(std::move(graph.edges()));
     // std::size_t num_compact_vertices =
     //     comm.allreduce_single(send_buf(num_owned_vertices),
     //     op(std::plus<>{}));

@@ -164,9 +164,10 @@ auto local_vertex_contraction(default_init_vector<EdgeType> edges,
   timer().stop_and_append();
 
   timer().synchronize_and_start("rename");
-  EdgeProcessor edge_processor{graph};
-  edge_processor.rename_edges(parents, remote_vertex_representatives);
-  edge_processor.remove_self_loops();
+  edge_processing::rename_edges(std::span{graph.edges()},
+                                graph.local_vertex_handler(), parents,
+                                remote_vertex_representatives);
+  graph.edges() = edge_processing::remove_self_loops(std::move(graph.edges()));
   timer().stop_and_append();
 
   counter().append("num_edges_after_local_mst_before_deduplication",
