@@ -82,8 +82,11 @@ auto get_relevant_local_edges(
     return relevant_edges;
 }
 
-// edges leaving the local vertex range; dst is remote, so the endpoints stay
-// global and the edges are returned verbatim
+// Edges that are not strictly contained in the local vertex range, returned verbatim, i.e. with global endpoints.
+// As is_strictly_contained() excludes the boundary vertices, this keeps every edge incident to the first and the last
+// vertex of the range - also those with a local dst. ExchangeVertexNames relies on that: the retained edges span the
+// same min/max edge as the whole edge array, so both the vertex range and the vertex locator built from them are
+// unchanged, and no vertex name request is lost.
 template <typename EdgeType>
 auto get_edges_not_strictly_contained(EdgeView<EdgeType> view) {
     auto const& range     = view.vertex_range();
@@ -170,15 +173,14 @@ auto local_vertex_contraction(
     timer().synchronize_and_start("exchange_vertex_names");
     constexpr bool compact_vertices = false;
 
-    // TODO check whether this sort is really relevant, however, local preprocessing is only expected to be effective if
-    // there are many local edges, so this set should be quite small anyway
-    ips4o::parallel::sort(non_relevant_edges.begin(), non_relevant_edges.end(), SrcDstWeightOrder<EdgeType>{});
+    // no sort needed here: edges is sorted by (src, dst) above and filtering preserves that order
     DistributedGraph<EdgeType, compact_vertices> graph(std::move(non_relevant_edges));
     auto remote_vertex_representatives = ExchangeVertexNames{graph, ctx, alltoall_config}.execute(parents);
     timer().stop_and_append();
 
     timer().synchronize_and_start("rename");
-    TrivialVertexStorage vertex_handler(std::span<EdgeType const>{edges});
+    // parents is indexed relative to vertex_range, so the handler has to be built from it
+    TrivialVertexStorage vertex_handler{vertex_range};
     edge_processing::rename_edges(std::span{edges}, vertex_handler, parents, remote_vertex_representatives);
     edges = edge_processing::remove_self_loops(std::move(edges));
     timer().stop_and_append();
@@ -191,7 +193,7 @@ auto local_vertex_contraction(
     ips4o::parallel::sort(edges.begin(), edges.end(), SrcDstWeightOrder<EdgeType>{});
     timer().stop_and_append();
     timer().synchronize_and_start("remove_duplicates");
-    edges = DuplicateRemoval::execute(std::span<WEdge const>{edges}, ctx.comm());
+    edges = DuplicateRemoval::execute(std::span<EdgeType const>{edges}, ctx.comm());
     timer().stop_and_append();
     timer().stop_and_append();
     // return std::pair{std::move(combined_edges), std::move(mst_edges_)};

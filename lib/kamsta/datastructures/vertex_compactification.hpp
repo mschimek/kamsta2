@@ -18,6 +18,8 @@ public:
     template <typename EdgeType>
     TrivialVertexStorage(std::span<EdgeType const> edges) : vertex_range_{edges} {}
 
+    explicit TrivialVertexStorage(VertexRange vertex_range) : vertex_range_{vertex_range} {}
+
     LocalVId get_local_id(VId v) const {
         return static_cast<LocalVId>(v - vertex_range_.begin());
     }
