@@ -180,6 +180,14 @@ Parameters parse(std::span<char*> args) {
         "which two level sorting is used."
     );
     app.add_option(
+           "--edge-width",
+           params.algo_params.edge_width,
+           "Edge record used by the distributed phases [adaptive, bits32, bits64]. bits32 stores "
+           "vertex ids in 32 bits (20 byte edges instead of 32) and requires all vertex ids to fit; "
+           "adaptive picks it whenever the input allows."
+    )
+        ->transform(CLI::CheckedTransformer(string_map<kamsta::EdgeWidth>(), CLI::ignore_case, normalize_hyphens));
+    app.add_option(
            "--debug-memory-consumption-level",
            params.algo_params.memory_log_level,
            "Level of memory consumption logging [no, on_root, all]."
