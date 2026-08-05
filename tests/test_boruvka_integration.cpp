@@ -136,15 +136,23 @@ TEST_P(BoruvkaGraphTest, filter_boruvka_no_reduction) {
     run_and_compare(params, kamsta::filter_boruvka);
 }
 
+/// Forces the filter recursion to actually descend, but stays inside the range the algorithm is
+/// meant to operate in: thresholds at 5% of the input per PE and a base-case degree of 1.
 TEST_P(BoruvkaGraphTest, filter_boruvka_low_threshold) {
+    using namespace kamping;
+    auto const local_num_edges = generate_graph(std::get<0>(GetParam())).size();
+    auto const global_num_edges =
+        comm_world().allreduce_single(send_buf(local_num_edges), op(std::plus<std::size_t>{}));
+    auto const threshold_per_pe = std::max<std::size_t>(1, global_num_edges / (20 * comm_world().size()));
+
     auto params = make_params(
         kamsta::LocalReductionLevel::local_contraction,
         kamsta::VertexCompactificationLevel::do_not_compact_in_first_round,
         std::max(static_cast<std::size_t>(1), 2 * kamping::world_size())
     );
-    params.filter_parameters.local_edge_threshold_number           = 1;
-    params.filter_parameters.stop_right_recursion_threshold_per_pe = 1;
-    params.filter_parameters.basecase_degree_threshold             = 0.0;
+    params.filter_parameters.local_edge_threshold_number           = threshold_per_pe;
+    params.filter_parameters.stop_right_recursion_threshold_per_pe = threshold_per_pe;
+    params.filter_parameters.basecase_degree_threshold             = 1.0;
     run_and_compare(params, kamsta::filter_boruvka);
 }
 

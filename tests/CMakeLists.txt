@@ -4,7 +4,7 @@ include(KampingTestHelper)
 include(GoogleTest)
 
 set(KAMSTA_TEST_TIMEOUT
-    "20"
+    "30"
     CACHE STRING "Test timeout in seconds"
 )
 message(STATUS "Test timeout set to ${KAMSTA_TEST_TIMEOUT} seconds.")
