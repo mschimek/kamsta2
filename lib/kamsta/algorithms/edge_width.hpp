@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <ranges>
 #include <span>
 
 #include <kamping/collectives/allreduce.hpp>
@@ -28,14 +29,16 @@ namespace kamsta {
 /// into 32 bits. `adaptive` picks it whenever the input allows.
 enum class EdgeWidth : std::uint8_t { adaptive, bits32, bits64 };
 
-/// @brief Largest vertex id occurring in \p edges, over all ranks.
-template <typename Comm>
-auto global_max_vertex_id(std::span<WEdge const> edges, Comm const& comm) -> VId {
+/// @brief Largest vertex id occurring in \p edges, over all ranks. Considers both endpoints and
+/// makes no assumption about the order of \p edges.
+template <typename Edges, typename Comm>
+auto global_max_vertex_id(Edges const& edges, Comm const& comm) -> VId {
     using namespace kamping;
-    VId local_max = 0;
+    using EdgeType = std::ranges::range_value_t<Edges>;
+    VId local_max  = 0;
     if (!edges.empty()) {
-        auto const max_src = parlay::minmax_element(edges, SrcOrder<WEdge>{}).second;
-        auto const max_dst = parlay::minmax_element(edges, DstOrder<WEdge>{}).second;
+        auto const max_src = parlay::minmax_element(edges, SrcOrder<EdgeType>{}).second;
+        auto const max_dst = parlay::minmax_element(edges, DstOrder<EdgeType>{}).second;
         local_max          = std::max(max_src->get_src(), max_dst->get_dst());
     }
     return comm.allreduce_single(send_buf(local_max), op(ops::max<>{}));

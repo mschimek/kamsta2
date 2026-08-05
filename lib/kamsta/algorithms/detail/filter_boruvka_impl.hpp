@@ -10,6 +10,7 @@
 #include <kamping/measurements/timer.hpp>
 
 #include "kamsta/algorithms/boruvka_core.hpp"
+#include "kamsta/algorithms/edge_width.hpp"
 #include "kamsta/algorithms/filter_boruvka_core.hpp"
 #include "kamsta/algorithms/filter_substeps/edge_partitioning.hpp"
 #include "kamsta/algorithms/filter_substeps/filtering.hpp"
@@ -28,12 +29,11 @@ template <typename EdgeType, typename Comm>
 std::size_t global_number_vertices(Comm const& comm, std::span<EdgeType const> edges) {
     using namespace kamping;
 
-    VId max_vertex = edges.empty() ? 0u : edges.back().get_src();
     if (comm.allreduce_single(send_buf(edges.empty()), op(ops::logical_and<>{}))) {
         return 0;
     }
-    VId n = 1 + comm.allreduce_single(send_buf(max_vertex), op(ops::max<>{}));
-    return static_cast<std::size_t>(n);
+    // the input cannot be assumed to be ordered by src
+    return static_cast<std::size_t>(1 + global_max_vertex_id(edges, comm));
 }
 
 template <typename EdgeType>
