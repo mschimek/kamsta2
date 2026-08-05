@@ -10,6 +10,7 @@
 #include <kamping/measurements/timer.hpp>
 
 #include "kamsta/algorithms/boruvka_core.hpp"
+#include "kamsta/algorithms/filter_boruvka_core.hpp"
 #include "kamsta/algorithms/filter_substeps/edge_partitioning.hpp"
 #include "kamsta/algorithms/filter_substeps/filtering.hpp"
 #include "kamsta/algorithms/parameters.hpp"
@@ -346,7 +347,7 @@ auto compute_isolated_vertices(Edges const& edges) -> default_init_vector<IndexV
 }
 
 template <typename EdgeType>
-auto filter_boruvka_impl(
+auto filter_boruvka_core(
     AlgoParameters const&             algo_params,
     default_init_vector<EdgeType>     augmented_edges,
     default_init_vector<GlobalEdgeId> mst_edge_ids,

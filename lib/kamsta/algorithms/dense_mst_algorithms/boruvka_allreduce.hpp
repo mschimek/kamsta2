@@ -26,4 +26,12 @@ extern template std::vector<GlobalEdgeId> dense_boruvka_allreduce(std::size_t co
                                              ParentArray &parent_array,
                                              VertexLookupTable &vertex_table);
 
+extern template std::vector<GlobalEdgeId> dense_boruvka_allreduce(std::size_t const n,
+                                             std::span<SmallWEdgeId> edges);
+
+extern template std::vector<GlobalEdgeId> dense_boruvka_allreduce(std::size_t const n,
+                                             std::span<SmallWEdgeId> edges,
+                                             ParentArray &parent_array,
+                                             VertexLookupTable &vertex_table);
+
 } // namespace kamsta

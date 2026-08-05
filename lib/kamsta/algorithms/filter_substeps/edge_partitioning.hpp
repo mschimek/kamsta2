@@ -12,4 +12,9 @@ extern template std::pair<default_init_vector<WEdgeId>,
 partition_edges(default_init_vector<WEdgeId>edges,
                 mpi::MultithreadComm const &comm);
 
+extern template std::pair<default_init_vector<SmallWEdgeId>,
+                          default_init_vector<SmallWEdgeId>>
+partition_edges(default_init_vector<SmallWEdgeId>edges,
+                mpi::MultithreadComm const &comm);
+
 } // namespace kamsta

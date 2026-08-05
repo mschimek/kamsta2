@@ -18,6 +18,7 @@
 #endif
 
 #include "RQuick/RQuick.hpp"
+#include "kamping/collectives/allgather.hpp"
 #include "kamping/collectives/allreduce.hpp"
 #include "kamping/collectives/exscan.hpp"
 #include "kamping/mpi_datatype.hpp"

@@ -4,7 +4,7 @@
 #include <kamping/measurements/timer.hpp>
 
 #include "kamsta/algorithms/boruvka_substeps/misc.hpp"
-#include "kamsta/algorithms/detail/filter_boruvka_impl.hpp"
+#include "kamsta/algorithms/filter_boruvka_core.hpp"
 #include "kamsta/algorithms/local_preprocessing/dispatcher.hpp"
 #include "kamsta/algorithms/mst_algorithms.hpp"
 #include "kamsta/datastructures/compression/uncompressed_graph_data.hpp"
@@ -51,7 +51,7 @@ filter_boruvka_setup(AlgoParameters const& algo_params, std::vector<WEdge>&& edg
             timer().stop_and_append();
             timer().synchronize_and_start("filter_boruvka_core");
             default_init_vector<GlobalEdgeId> mst_edge_ids;
-            mst_edge_ids = internal::filter_boruvka_impl(
+            mst_edge_ids = internal::filter_boruvka_core(
                 algo_params,
                 input_data.get_wedges_with_id(),
                 std::move(mst_edge_ids),

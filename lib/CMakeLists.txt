@@ -4,7 +4,10 @@ target_sources(
   ${CMAKE_PROJECT_NAME}_mst_algorithms
   PRIVATE kamsta/algorithms/boruvka.cpp
           kamsta/algorithms/boruvka_core.cpp
+          kamsta/algorithms/boruvka_core_small.cpp
           kamsta/algorithms/filter_boruvka.cpp
+          kamsta/algorithms/filter_boruvka_core.cpp
+          kamsta/algorithms/filter_boruvka_core_small.cpp
           kamsta/algorithms/tree_rooting/pointer_doubling.cpp
           kamsta/datastructures/distributed_parent_array.cpp
           kamsta/algorithms/dense_mst_algorithms/boruvka_allreduce.cpp

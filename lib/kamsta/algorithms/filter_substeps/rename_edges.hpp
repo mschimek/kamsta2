@@ -20,4 +20,11 @@ extern template default_init_vector<WEdgeId> rename_edges(
     AlltoallConfig const&        alltoall_config
 );
 
+extern template default_init_vector<SmallWEdgeId> rename_edges(
+    default_init_vector<SmallWEdgeId> edges,
+    ParentArray const&                parent_array,
+    mpi::CommCtxView                  ctx,
+    AlltoallConfig const&             alltoall_config
+);
+
 } // namespace kamsta
