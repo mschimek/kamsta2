@@ -59,15 +59,17 @@ filter_boruvka_setup(AlgoParameters const& algo_params, std::vector<WEdge>&& edg
     }
     timer().stop_and_append();
 
-    timer().synchronize_and_start("local_converting");
-    default_init_vector<WEdge> d_edges(edges.size());
-    parallel_for(0u, edges.size(), [&](std::size_t i) { d_edges[i] = std::move(edges[i]); });
-    edges.clear();
-    dump(std::move(edges));
+    timer().synchronize_and_start("local_graph_reduction");
+    // the input edges are reduced in place, only the returned prefix remains
+    auto [remaining_edges, mst_edges] = preprocessing_inplace(algo_params, std::span{edges}, ctx);
     timer().stop_and_append();
 
-    timer().synchronize_and_start("local_graph_reduction");
-    auto [reduced_edges, mst_edges] = preprocessing_new(algo_params, std::move(d_edges), ctx);
+    // only the reduced edges have to be converted into the container the following phases work on
+    timer().synchronize_and_start("local_converting");
+    default_init_vector<WEdge> reduced_edges(remaining_edges.size());
+    parallel_for(0u, reduced_edges.size(), [&](std::size_t i) { reduced_edges[i] = remaining_edges[i]; });
+    edges.clear();
+    dump(std::move(edges));
     timer().stop_and_append();
 
     timer().synchronize_and_start("select_edge_width");

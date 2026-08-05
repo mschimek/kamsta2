@@ -68,21 +68,40 @@ void rename_edges(std::span<EdgeType> edges, VertexLocator const &vertices,
   SPDLOG_DEBUG("after renaming {}", edges);
 }
 
+namespace internal {
+// keep regular edges, i.e. non self loops
+inline constexpr auto is_no_self_loop = [](auto const &edge) {
+  return edge.get_src() != edge.get_dst();
+};
+} // namespace internal
+
 /// @brief Returns \param edges without the self loops.
 template <typename Edges>
 [[nodiscard]] Edges remove_self_loops(Edges edges) {
-  // keep regular edges, i.e. non self loops
-  auto predicate = [](auto const &edge) {
-    return edge.get_src() != edge.get_dst();
-  };
   // filter_into_uninitialized materializes the flags itself, so the predicate
   // is evaluated once; sizing the output with an upper bound avoids a separate
   // counting pass and costs nothing, as default init touches no page
   Edges regular_edges(edges.size());
-  auto const num_regular_edges =
-      parlay::filter_into_uninitialized(edges, regular_edges, predicate);
+  auto const num_regular_edges = parlay::filter_into_uninitialized(
+      edges, regular_edges, internal::is_no_self_loop);
   regular_edges.resize(num_regular_edges);
   return regular_edges;
+}
+
+/// @brief Compacts \param edges to its self-loop free prefix and returns that prefix.
+///
+/// The retained edges are written back to \param edges, but a temporary buffer is still required:
+/// parlay cannot pack a range onto itself, as its blocks write into source ranges that other
+/// blocks are concurrently reading.
+template <typename EdgeType>
+[[nodiscard]] std::span<EdgeType>
+remove_self_loops_inplace(std::span<EdgeType> edges) {
+  default_init_vector<EdgeType> regular_edges(edges.size());
+  auto const num_regular_edges = parlay::filter_into_uninitialized(
+      edges, regular_edges, internal::is_no_self_loop);
+  parallel_for(0, num_regular_edges,
+               [&](std::size_t i) { edges[i] = regular_edges[i]; });
+  return edges.first(num_regular_edges);
 }
 } // namespace edge_processing
 
@@ -108,6 +127,17 @@ public:
                                  left_adj_edge, right_adj_edge);
     edges = exclude_split_duplicate_edges(left_adj_edge, right_adj_edge, edges);
     return filter_sorted_edges(edges);
+  }
+
+  /// @brief Compacts \param edges to its duplicate free prefix and returns that prefix. Needs a
+  /// temporary buffer for the same reason as \ref edge_processing::remove_self_loops_inplace.
+  template <typename Edge, typename Communicator>
+  [[nodiscard]] static std::span<Edge> execute_inplace(std::span<Edge> edges,
+                                                       Communicator const &comm) {
+    auto const unique_edges = execute(std::span<Edge const>{edges}, comm);
+    parallel_for(0, unique_edges.size(),
+                 [&](std::size_t i) { edges[i] = unique_edges[i]; });
+    return edges.first(unique_edges.size());
   }
 
 private:

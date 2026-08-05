@@ -8,9 +8,11 @@
 #include <kamping/measurements/counter.hpp>
 
 namespace kamsta {
-inline std::pair<default_init_vector<WEdge>, default_init_vector<WEdge>>
-preprocessing_new(AlgoParameters const &algo_params,
-                  default_init_vector<WEdge> edges, mpi::CommCtxView ctx) {
+/// @brief Applies the configured local reduction to \param edges in place. Returns the prefix of
+/// \param edges holding the remaining edges, plus the locally computed mst edges.
+inline std::pair<std::span<WEdge>, default_init_vector<WEdge>>
+preprocessing_inplace(AlgoParameters const &algo_params, std::span<WEdge> edges,
+                      mpi::CommCtxView ctx) {
   using namespace kamping::measurements;
   auto report_number_mst_edges = [](std::size_t num) {
     auto const agg_ops = {GlobalAggregationMode::sum,
@@ -24,16 +26,16 @@ preprocessing_new(AlgoParameters const &algo_params,
   default_init_vector<WEdge> mst_edges;
   if (algo_params.local_reduction_level == LocalReductionLevel::none) {
     report_number_mst_edges(0u);
-    return std::make_pair(std::move(edges), std::move(mst_edges));
+    return std::make_pair(edges, std::move(mst_edges));
   }
-  EdgeView<WEdge> edge_view(std::span{edges}, false);
+  EdgeView<WEdge> edge_view(std::span<WEdge const>{edges}, false);
   // execute local preprocessing only if the graph is sufficiently local
   auto const edge_stats = compute_edge_stats(
       edge_view.edges().size(), edge_view.get_num_strictly_contained_edges());
   if (edge_stats.local_edge_ratio() <
       algo_params.local_reduction_edge_threshold) {
     report_number_mst_edges(0u);
-    return std::make_pair(std::move(edges), std::move(mst_edges));
+    return std::make_pair(edges, std::move(mst_edges));
   }
 
   switch (algo_params.local_reduction_level) {
@@ -43,10 +45,12 @@ preprocessing_new(AlgoParameters const &algo_params,
   }
   case kamsta::LocalReductionLevel::local_contraction: {
     auto vertex_range = edge_view.vertex_range();
-    std::tie(edges, mst_edges) = local_vertex_contraction(
-        std::move(edges), vertex_range,
-        algo_params.filtering_in_local_reduction, ctx,
+    // edges is contracted in place, only its prefix remains
+    auto [remaining_edges, local_mst_edges] = local_vertex_contraction(
+        edges, vertex_range, algo_params.filtering_in_local_reduction, ctx,
         algo_params.alltoall_config);
+    edges = remaining_edges;
+    mst_edges = std::move(local_mst_edges);
     break;
   }
   case kamsta::LocalReductionLevel::local_contraction_then_kruskal: {
@@ -65,6 +69,6 @@ preprocessing_new(AlgoParameters const &algo_params,
     break;
   }
   report_number_mst_edges(mst_edges.size());
-  return std::make_pair(std::move(edges), std::move(mst_edges));
+  return std::make_pair(edges, std::move(mst_edges));
 }
 } // namespace kamsta

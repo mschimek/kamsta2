@@ -11,8 +11,8 @@ default_init_vector<EdgeType>
 discard_local_non_mst_edges(EdgeView<EdgeType> edges_view);
 
 template <typename EdgeType>
-std::pair<default_init_vector<EdgeType>, default_init_vector<EdgeType>>
-local_vertex_contraction(default_init_vector<EdgeType> edges,
+std::pair<std::span<EdgeType>, default_init_vector<EdgeType>>
+local_vertex_contraction(std::span<EdgeType> edges,
                          VertexRange vertex_range,
                          bool use_filtering, mpi::CommCtxView ctx,
                          AlltoallConfig const &alltoall_config);
@@ -21,8 +21,8 @@ local_vertex_contraction(default_init_vector<EdgeType> edges,
 extern template default_init_vector<WEdgeId>
     discard_local_non_mst_edges(EdgeView<WEdgeId>);
 
-extern template std::pair<default_init_vector<WEdge>, default_init_vector<WEdge>>
-local_vertex_contraction(default_init_vector<WEdge> edges,
+extern template std::pair<std::span<WEdge>, default_init_vector<WEdge>>
+local_vertex_contraction(std::span<WEdge> edges,
                          VertexRange vertex_range,
                          bool use_filtering, mpi::CommCtxView ctx,
                          AlltoallConfig const &alltoall_config);

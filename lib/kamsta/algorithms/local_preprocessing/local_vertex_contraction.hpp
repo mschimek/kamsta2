@@ -122,14 +122,16 @@ inline void shift_parent_array(std::span<std::atomic<VId>> parents, VertexRange 
 }
 } // namespace internal
 
+/// @brief Contracts the locally computable part of the MST. \param edges is renamed and compacted
+/// in place; the returned span is the prefix of \param edges holding the remaining edges.
 template <typename EdgeType>
 auto local_vertex_contraction(
-    default_init_vector<EdgeType> edges,
-    VertexRange                   vertex_range,
+    std::span<EdgeType> edges,
+    VertexRange         vertex_range,
     bool /*use_filtering*/,
     mpi::CommCtxView      ctx,
     AlltoallConfig const& alltoall_config
-) -> std::pair<default_init_vector<EdgeType>, default_init_vector<EdgeType>> {
+) -> std::pair<std::span<EdgeType>, default_init_vector<EdgeType>> {
     using namespace kamping::measurements;
     timer().synchronize_and_start("sorting");
     if (!parlay::is_sorted(edges, SrcDstOrder<EdgeType>{})) {
@@ -141,7 +143,7 @@ auto local_vertex_contraction(
     SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "edges: {}", edges);
     default_init_vector<std::atomic<VId>> parents(vertex_range.size());
     timer().synchronize_and_start("local_vertex_contraction_preprocessing");
-    EdgeView<EdgeType> edge_view(std::span{edges}, vertex_range, false);
+    EdgeView<EdgeType> edge_view(std::span<EdgeType const>{edges}, vertex_range, false);
     auto               min_cut_weights = compute_min_cut_weights(edge_view);
     timer().start("local_vertex_contraction_alternative_edges");
     auto relevant_edges     = get_relevant_local_edges(edge_view, min_cut_weights);
@@ -167,7 +169,7 @@ auto local_vertex_contraction(
     timer().start("local_reduction_write_mst_edges");
     internal::shift_parent_array(std::span{parents}, vertex_range);
     auto mst_edges_ =
-        internal::write_mst_edges(std::span{mst_edges_from_contraction}, std::span{edges}, shifted_vertex_range);
+        internal::write_mst_edges(std::span{mst_edges_from_contraction}, edges, shifted_vertex_range);
     timer().stop_and_append();
 
     timer().synchronize_and_start("exchange_vertex_names");
@@ -181,8 +183,8 @@ auto local_vertex_contraction(
     timer().synchronize_and_start("rename");
     // parents is indexed relative to vertex_range, so the handler has to be built from it
     TrivialVertexStorage vertex_handler{vertex_range};
-    edge_processing::rename_edges(std::span{edges}, vertex_handler, parents, remote_vertex_representatives);
-    edges = edge_processing::remove_self_loops(std::move(edges));
+    edge_processing::rename_edges(edges, vertex_handler, parents, remote_vertex_representatives);
+    edges = edge_processing::remove_self_loops_inplace(edges);
     timer().stop_and_append();
 
     counter()
@@ -193,11 +195,11 @@ auto local_vertex_contraction(
     ips4o::parallel::sort(edges.begin(), edges.end(), SrcDstWeightOrder<EdgeType>{});
     timer().stop_and_append();
     timer().synchronize_and_start("remove_duplicates");
-    edges = DuplicateRemoval::execute(std::span<EdgeType const>{edges}, ctx.comm());
+    edges = DuplicateRemoval::execute_inplace(edges, ctx.comm());
     timer().stop_and_append();
     timer().stop_and_append();
     // return std::pair{std::move(combined_edges), std::move(mst_edges_)};
-    return std::pair{std::move(edges), std::move(mst_edges_)};
+    return std::pair{edges, std::move(mst_edges_)};
 }
 
 } // namespace kamsta
