@@ -11,51 +11,58 @@ namespace kamsta {
 
 class VertexRange {
 public:
-  VertexRange() : _begin{VID_UNDEFINED}, _end{VID_UNDEFINED} {}
-  VertexRange(VId begin, VId end) : _begin{begin}, _end{end} {}
-  template <typename EdgeType>
-  VertexRange(std::span<EdgeType const> edges, bool is_sorted = false)
-      : _begin{VID_UNDEFINED}, _end{VID_UNDEFINED} {
-    if (!edges.empty()) {
-      auto min_it = edges.begin();
-      auto max_it = std::prev(edges.end());
-      if (!is_sorted) {
-        std::tie(min_it, max_it) = find_min_max(edges);
-      } else {
-        KASSERT(std::is_sorted(edges.begin(), edges.end(),
-                               SrcDstOrder<EdgeType>{}));
-      }
-      KASSERT(min_it != edges.end());
-      KASSERT(max_it != edges.end());
-      _begin = min_it->get_src();
-      _end = max_it->get_src() + 1;
+    VertexRange() : _begin{VID_UNDEFINED}, _end{VID_UNDEFINED} {}
+    VertexRange(VId begin, VId end) : _begin{begin}, _end{end} {}
+    template <typename EdgeType>
+    VertexRange(std::span<EdgeType const> edges, bool is_sorted = false) : _begin{VID_UNDEFINED},
+                                                                           _end{VID_UNDEFINED} {
+        if (!edges.empty()) {
+            auto min_it = edges.begin();
+            auto max_it = std::prev(edges.end());
+            if (!is_sorted) {
+                std::tie(min_it, max_it) = find_min_max(edges);
+            } else {
+                KASSERT(std::is_sorted(edges.begin(), edges.end(), SrcDstOrder<EdgeType>{}));
+            }
+            KASSERT(min_it != edges.end());
+            KASSERT(max_it != edges.end());
+            _begin = min_it->get_src();
+            _end   = max_it->get_src() + 1;
+        }
     }
-  }
-  VId begin() const { return _begin; }
-  VId end() const { return _end; }
-  std::size_t size() const { return _end - _begin; }
-  bool is_contained(VId v) const { return (begin() <= v) && (v < end()); }
-  bool is_strictly_contained(VId v) const {
-    return ((begin() < v) && ((v + 1) < end()));
-  }
-  template <typename Edge> bool is_strictly_contained(Edge const &e) const {
-    return is_strictly_contained(e.get_src()) &&
-           is_strictly_contained(e.get_dst());
-  }
-  VId to_local_index(VId v) const {
-    KASSERT(is_contained(v), "vertex " << v << " is not contained in range ["
-                                      << begin() << ", " << end() << "]");
-    return v - begin();
-  }
-  VId to_global_index(LocalVId v) const { return v + begin(); }
+    [[nodiscard]] auto begin() const -> VId {
+        return _begin;
+    }
+    [[nodiscard]] auto end() const -> VId {
+        return _end;
+    }
+    [[nodiscard]] auto size() const -> std::size_t {
+        return _end - _begin;
+    }
+    [[nodiscard]] auto is_contained(VId v) const -> bool {
+        return (begin() <= v) && (v < end());
+    }
+    [[nodiscard]] auto is_strictly_contained(VId v) const -> bool {
+        return ((begin() < v) && ((v + 1) < end()));
+    }
+    template <typename Edge>
+    auto is_strictly_contained(Edge const& edge) const -> bool {
+        return is_strictly_contained(edge.get_src()) && is_strictly_contained(edge.get_dst());
+    }
+    [[nodiscard]] auto to_local_index(VId v) const -> VId {
+        KASSERT(is_contained(v), "vertex " << v << " is not contained in range [" << begin() << ", " << end() << "]");
+        return v - begin();
+    }
+    [[nodiscard]] auto to_global_index(LocalVId v) const -> VId {
+        return v + begin();
+    }
 
-  friend std::ostream &operator<<(std::ostream &out, VertexRange const &range) {
-    return out << "[" << range.begin() << ", " << range.end() << ")";
-  }
+    friend auto operator<<(std::ostream& out, VertexRange const& range) -> std::ostream& {
+        return out << "[" << range.begin() << ", " << range.end() << ")";
+    }
 
 private:
-private:
-  VId _begin;
-  VId _end;
+    VId _begin;
+    VId _end;
 };
 } // namespace kamsta

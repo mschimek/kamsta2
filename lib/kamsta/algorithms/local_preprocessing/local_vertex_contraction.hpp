@@ -1,196 +1,201 @@
 #pragma once
 
+#include <kamping/measurements/counter.hpp>
+#include <kamping/measurements/timer.hpp>
+
 #include "kamsta/algorithms/boruvka_substeps/edge_processing.hpp"
 #include "kamsta/algorithms/boruvka_substeps/exchange_vertex_names.hpp"
 #include "kamsta/algorithms/local_preprocessing/local_reduction_boruvka.hpp"
 #include "kamsta/datastructures/distributed_graph.hpp"
 #include "kamsta/datastructures/edge_view.hpp"
-#include <kamping/measurements/counter.hpp>
-#include <kamping/measurements/timer.hpp>
 
 namespace kamsta {
 
 template <typename EdgeType>
-default_init_vector<std::atomic<EdgeIdWeight>>
-compute_min_cut_weights(EdgeView<EdgeType> edgeview) {
-  const auto comp = [](const EdgeIdWeight &lhs, const EdgeIdWeight &rhs) {
-    return std::tie(lhs.weight, lhs.edge_id) <
-           std::tie(rhs.weight, rhs.edge_id);
-  };
-  auto const &range = edgeview.vertex_range();
-  auto const &edges = edgeview.edges();
-  default_init_vector<std::atomic<EdgeIdWeight>> min_cut_weights(range.size());
-  parallel_for(0, range.size(), [&](size_t i) {
-    min_cut_weights[i] = EdgeIdWeight{LOCAL_EDGEID_UNDEFINED, WEIGHT_MAX};
-  });
+default_init_vector<std::atomic<EdgeIdWeight>> compute_min_cut_weights(EdgeView<EdgeType> edgeview) {
+    auto const comp = [](EdgeIdWeight const& lhs, EdgeIdWeight const& rhs) {
+        return std::tie(lhs.weight, lhs.edge_id) < std::tie(rhs.weight, rhs.edge_id);
+    };
+    auto const&                                    range = edgeview.vertex_range();
+    auto const&                                    edges = edgeview.edges();
+    default_init_vector<std::atomic<EdgeIdWeight>> min_cut_weights(range.size());
+    parallel_for(0, range.size(), [&](size_t i) {
+        min_cut_weights[i] = EdgeIdWeight{LOCAL_EDGEID_UNDEFINED, WEIGHT_MAX};
+    });
 
-  auto normalize = [&](VId v) { return range.to_local_index(v); };
+    auto normalize = [&](VId v) {
+        return range.to_local_index(v);
+    };
 
-  parallel_for(0, edges.size(), [&](std::size_t i) {
-    const auto &edge = edges[i];
-    if (range.is_strictly_contained(edge))
-      return;
-    const LocalEdgeId e_id = static_cast<LocalEdgeId>(i);
-    const EdgeIdWeight id_weight{e_id, edge.get_weight()};
-    min_cut_weight::write_min(min_cut_weights[normalize(edge.get_src())],
-                              id_weight, comp);
-  });
-  return min_cut_weights;
+    parallel_for(0, edges.size(), [&](std::size_t i) {
+        auto const& edge = edges[i];
+        if (range.is_strictly_contained(edge))
+            return;
+        LocalEdgeId const  e_id = static_cast<LocalEdgeId>(i);
+        EdgeIdWeight const id_weight{e_id, edge.get_weight()};
+        min_cut_weight::write_min(min_cut_weights[normalize(edge.get_src())], id_weight, comp);
+    });
+    return min_cut_weights;
 }
 
 template <typename EdgeType>
-auto get_relevant_local_edges_(
-    EdgeView<EdgeType> view,
-    std::span<std::atomic<EdgeIdWeight>> min_cut_weights, bool compact = true) {
-  auto const &range = view.vertex_range();
-  auto normalize = [&](VId v) { return range.to_local_index(v); };
-  auto predicate = [&](auto const &edge) {
-    if (!range.is_strictly_contained(edge) ||
-        (edge.get_src() > edge.get_dst())) {
-      return false;
-    }
-    const auto w = edge.get_weight();
-    const bool is_heavier_than_cut_edge_src =
-        min_cut_weights[normalize(edge.get_src())]
-            .load(std::memory_order::relaxed)
-            .weight < w;
-    const bool is_heavier_than_cut_edge_dst =
-        min_cut_weights[normalize(edge.get_dst())]
-            .load(std::memory_order::relaxed)
-            .weight < w;
-    const bool is_not_heavier_than_cut_edges =
-        !is_heavier_than_cut_edge_src || !is_heavier_than_cut_edge_dst;
-    return is_not_heavier_than_cut_edges;
-  };
-  // default_init_vector<std::uint8_t> boolean_seq(view.edges().size());
-  // parallel_for(0, boolean_seq.size(), [&](std::size_t i) {
-  //   boolean_seq[i] = predicate(view.edges()[i]);
-  // });
-  auto boolean_seq =
-      parlay::delayed_tabulate(view.edges().size(), [&](std::size_t i) {
-        return predicate(view.edges()[i]);
-      });
-  auto indices = parlay::pack_index<std::uint32_t>(boolean_seq);
-  default_init_vector<LocalWEdgeId> relevant_edges(indices.size());
-  parallel_for(0u, relevant_edges.size(), [&](std::size_t i) {
-    const auto index = indices[i];
-    const auto &edge = view.edges()[index];
-    if (compact) {
-      relevant_edges[i].set_src(range.to_local_index(edge.get_src()));
-      relevant_edges[i].set_dst(range.to_local_index(edge.get_dst()));
-    } else {
-      relevant_edges[i].set_src(edge.get_src());
-      relevant_edges[i].set_dst(edge.get_dst());
-    }
-    relevant_edges[i].set_weight(edge.get_weight());
-    relevant_edges[i].set_edge_id(index);
-  });
-  return relevant_edges;
+auto get_relevant_local_edges(
+    EdgeView<EdgeType> view, std::span<std::atomic<EdgeIdWeight>> min_cut_weights, bool compact = true
+) {
+    auto const& range     = view.vertex_range();
+    auto        normalize = [&](VId v) {
+        return range.to_local_index(v);
+    };
+    auto predicate = [&](auto const& edge) {
+        if (!range.is_strictly_contained(edge) || (edge.get_src() > edge.get_dst())) {
+            return false;
+        }
+        auto const w = edge.get_weight();
+        bool const is_heavier_than_cut_edge_src =
+            min_cut_weights[normalize(edge.get_src())].load(std::memory_order::relaxed).weight < w;
+        bool const is_heavier_than_cut_edge_dst =
+            min_cut_weights[normalize(edge.get_dst())].load(std::memory_order::relaxed).weight < w;
+        bool const is_not_heavier_than_cut_edges = !is_heavier_than_cut_edge_src || !is_heavier_than_cut_edge_dst;
+        return is_not_heavier_than_cut_edges;
+    };
+    // default_init_vector<std::uint8_t> boolean_seq(view.edges().size());
+    // parallel_for(0, boolean_seq.size(), [&](std::size_t i) {
+    //   boolean_seq[i] = predicate(view.edges()[i]);
+    // });
+    auto boolean_seq =
+        parlay::delayed_tabulate(view.edges().size(), [&](std::size_t i) { return predicate(view.edges()[i]); });
+    auto                              indices = parlay::pack_index<std::uint32_t>(boolean_seq);
+    default_init_vector<LocalWEdgeId> relevant_edges(indices.size());
+    parallel_for(0u, relevant_edges.size(), [&](std::size_t i) {
+        auto const  index = indices[i];
+        auto const& edge  = view.edges()[index];
+        if (compact) {
+            relevant_edges[i].set_src(range.to_local_index(edge.get_src()));
+            relevant_edges[i].set_dst(range.to_local_index(edge.get_dst()));
+        } else {
+            relevant_edges[i].set_src(edge.get_src());
+            relevant_edges[i].set_dst(edge.get_dst());
+        }
+        relevant_edges[i].set_weight(edge.get_weight());
+        relevant_edges[i].set_edge_id(index);
+    });
+    return relevant_edges;
+}
+
+// edges leaving the local vertex range; dst is remote, so the endpoints stay
+// global and the edges are returned verbatim
+template <typename EdgeType>
+auto get_edges_not_strictly_contained(EdgeView<EdgeType> view) {
+    auto const& range     = view.vertex_range();
+    auto        predicate = [&](auto const& edge) {
+        return !range.is_strictly_contained(edge);
+    };
+    // filter_into_uninitialized materializes the flags internally, so the predicate is evaluated once; sizing the
+    // output with an upper bound avoids a separate counting pass and costs nothing, as default init touches no page
+    default_init_vector<EdgeType> cut_edges(view.edges().size());
+    auto const                    num_cut_edges = parlay::filter_into_uninitialized(view.edges(), cut_edges, predicate);
+    cut_edges.resize(num_cut_edges);
+    return cut_edges;
 }
 
 namespace internal {
 template <typename EdgeType>
-auto write_mst_edges(std::span<GlobalEdgeId> mst_ids, std::span<EdgeType> edges,
-                     VertexRange vertex_range) {
-  default_init_vector<EdgeType> mst(mst_ids.size());
-  parallel_for(0u, mst_ids.size(), [&](std::size_t i) {
-    const auto index = mst_ids[i];
-    KASSERT(index < edges.size());
-    mst[i] = edges[index];
-  });
-  return mst;
+auto write_mst_edges(std::span<GlobalEdgeId> mst_ids, std::span<EdgeType> edges, VertexRange vertex_range) {
+    default_init_vector<EdgeType> mst(mst_ids.size());
+    parallel_for(0u, mst_ids.size(), [&](std::size_t i) {
+        auto const index = mst_ids[i];
+        KASSERT(index < edges.size());
+        mst[i] = edges[index];
+    });
+    return mst;
 }
 
-inline void shift_parent_array(std::span<std::atomic<VId>> parents,
-                               VertexRange vertex_range) {
-  parallel_for(0, parents.size(), [&](std::size_t i) {
-    auto value = parents[i].load(std::memory_order_relaxed);
-    value = vertex_range.to_global_index(static_cast<LocalVId>(value));
-    parents[i].store(value, std::memory_order_relaxed);
-  });
+inline void shift_parent_array(std::span<std::atomic<VId>> parents, VertexRange vertex_range) {
+    parallel_for(0, parents.size(), [&](std::size_t i) {
+        auto value = parents[i].load(std::memory_order_relaxed);
+        value      = vertex_range.to_global_index(static_cast<LocalVId>(value));
+        parents[i].store(value, std::memory_order_relaxed);
+    });
 }
 } // namespace internal
 
 template <typename EdgeType>
-auto local_vertex_contraction(default_init_vector<EdgeType> edges,
-                              VertexRange vertex_range, bool /*use_filtering*/,
-                              mpi::CommCtxView ctx,
-                              AlltoallConfig const &alltoall_config)
-    -> std::pair<default_init_vector<EdgeType>, default_init_vector<EdgeType>> {
-  using namespace kamping::measurements;
-  timer().synchronize_and_start("sorting");
-  if (!parlay::is_sorted(edges, SrcDstOrder<EdgeType>{})) {
-    ips4o::parallel::sort(edges.begin(), edges.end(),
-                          SrcDstIdOrder<EdgeType>{});
-  }
-  timer().stop_and_append();
-  auto const agg_ops = {GlobalAggregationMode::sum, GlobalAggregationMode::max,
-                        GlobalAggregationMode::min};
+auto local_vertex_contraction(
+    default_init_vector<EdgeType> edges,
+    VertexRange                   vertex_range,
+    bool /*use_filtering*/,
+    mpi::CommCtxView      ctx,
+    AlltoallConfig const& alltoall_config
+) -> std::pair<default_init_vector<EdgeType>, default_init_vector<EdgeType>> {
+    using namespace kamping::measurements;
+    timer().synchronize_and_start("sorting");
+    if (!parlay::is_sorted(edges, SrcDstOrder<EdgeType>{})) {
+        ips4o::parallel::sort(edges.begin(), edges.end(), SrcDstIdOrder<EdgeType>{});
+    }
+    timer().stop_and_append();
+    auto const agg_ops = {GlobalAggregationMode::sum, GlobalAggregationMode::max, GlobalAggregationMode::min};
 
-  SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "edges: {}", edges);
-  default_init_vector<std::atomic<VId>> parents(vertex_range.size());
-  timer().synchronize_and_start("local_vertex_contraction_preprocessing");
-  EdgeView<EdgeType> edge_view(std::span{edges}, vertex_range, false);
-  auto min_cut_weights = compute_min_cut_weights(edge_view);
-  timer().start("local_vertex_contraction_alternative_edges");
-  auto relevant_edges = get_relevant_local_edges_(edge_view, min_cut_weights);
-  timer().stop_and_append();
-  timer().stop_and_append();
-  timer().synchronize_and_start("local_vertex_contraction_boruvka");
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "edges: {}", edges);
+    default_init_vector<std::atomic<VId>> parents(vertex_range.size());
+    timer().synchronize_and_start("local_vertex_contraction_preprocessing");
+    EdgeView<EdgeType> edge_view(std::span{edges}, vertex_range, false);
+    auto               min_cut_weights = compute_min_cut_weights(edge_view);
+    timer().start("local_vertex_contraction_alternative_edges");
+    auto relevant_edges     = get_relevant_local_edges(edge_view, min_cut_weights);
+    auto non_relevant_edges = get_edges_not_strictly_contained(edge_view);
+    timer().stop_and_append();
+    timer().stop_and_append();
+    timer().synchronize_and_start("local_vertex_contraction_boruvka");
 
-  VertexRange shifted_vertex_range{0u, vertex_range.size()};
-  constexpr bool use_global_id = true;
-  auto run_local_boruvka = [&]() {
-    // TODO adapt filter boruvka to new behavior and re-enable
-    return boruvka_respecting_cutedges<use_global_id>(
-        std::span{relevant_edges}, shifted_vertex_range, min_cut_weights,
-        std::span{parents});
-  };
-  auto mst_edges_from_contraction = run_local_boruvka();
+    VertexRange    shifted_vertex_range{0u, vertex_range.size()};
+    constexpr bool use_global_id     = true;
+    auto           run_local_boruvka = [&]() {
+        // TODO adapt filter boruvka to new behavior and re-enable
+        return boruvka_respecting_cutedges<use_global_id>(
+            std::span{relevant_edges},
+            shifted_vertex_range,
+            min_cut_weights,
+            std::span{parents}
+        );
+    };
+    auto mst_edges_from_contraction = run_local_boruvka();
 
-  timer().stop_and_append();
-  timer().start("local_reduction_write_mst_edges");
-  internal::shift_parent_array(std::span{parents}, vertex_range);
-  auto mst_edges_ =
-      internal::write_mst_edges(std::span{mst_edges_from_contraction},
-                                std::span{edges}, shifted_vertex_range);
-  timer().stop_and_append();
+    timer().stop_and_append();
+    timer().start("local_reduction_write_mst_edges");
+    internal::shift_parent_array(std::span{parents}, vertex_range);
+    auto mst_edges_ =
+        internal::write_mst_edges(std::span{mst_edges_from_contraction}, std::span{edges}, shifted_vertex_range);
+    timer().stop_and_append();
 
-  timer().synchronize_and_start("exchange_vertex_names");
-  constexpr bool compact_vertices = false;
-  DistributedGraph<WEdge, compact_vertices> graph(std::move(edges));
-  auto remote_vertex_representatives =
-      ExchangeVertexNames{graph, ctx, alltoall_config}.execute(parents);
-  timer().stop_and_append();
+    timer().synchronize_and_start("exchange_vertex_names");
+    constexpr bool compact_vertices = false;
 
-  timer().synchronize_and_start("rename");
-  edge_processing::rename_edges(std::span{graph.edges()},
-                                graph.local_vertex_handler(), parents,
-                                remote_vertex_representatives);
-  graph.edges() = edge_processing::remove_self_loops(std::move(graph.edges()));
-  timer().stop_and_append();
+    // TODO check whether this sort is really relevant, however, local preprocessing is only expected to be effective if
+    // there are many local edges, so this set should be quite small anyway
+    ips4o::parallel::sort(non_relevant_edges.begin(), non_relevant_edges.end(), SrcDstWeightOrder<EdgeType>{});
+    DistributedGraph<EdgeType, compact_vertices> graph(std::move(non_relevant_edges));
+    auto remote_vertex_representatives = ExchangeVertexNames{graph, ctx, alltoall_config}.execute(parents);
+    timer().stop_and_append();
 
-  counter().append("num_edges_after_local_mst_before_deduplication",
-                   static_cast<std::int64_t>(graph.edges().size()), agg_ops);
+    timer().synchronize_and_start("rename");
+    TrivialVertexStorage vertex_handler(std::span<EdgeType const>{edges});
+    edge_processing::rename_edges(std::span{edges}, vertex_handler, parents, remote_vertex_representatives);
+    edges = edge_processing::remove_self_loops(std::move(edges));
+    timer().stop_and_append();
 
-  timer().synchronize_and_start("duplicate_removal");
-  timer().start("sorting_graph_edges");
-  ips4o::parallel::sort(graph.edges().begin(), graph.edges().end(),
-                        SrcDstWeightOrder<EdgeType>{});
-  timer().stop_and_append();
-  timer().synchronize_and_start("remove_duplicates");
-  graph.edges() = DuplicateRemoval::execute(
-      std::span<WEdge const>{graph.edges()}, ctx.comm());
-  timer().stop_and_append();
-  timer().stop_and_append();
+    counter()
+        .append("num_edges_after_local_mst_before_deduplication", static_cast<std::int64_t>(edges.size()), agg_ops);
 
-  timer().start("sort_combined");
-  // ips4o::parallel::sort(combined_edges.begin(), combined_edges.end(),
-  //                       SrcDstWeightOrder<EdgeType>{});
-
-  timer().stop_and_append();
-  // return std::pair{std::move(combined_edges), std::move(mst_edges_)};
-  return std::pair{std::move(graph.edges()), std::move(mst_edges_)};
+    timer().synchronize_and_start("duplicate_removal");
+    timer().start("sorting_graph_edges");
+    ips4o::parallel::sort(edges.begin(), edges.end(), SrcDstWeightOrder<EdgeType>{});
+    timer().stop_and_append();
+    timer().synchronize_and_start("remove_duplicates");
+    edges = DuplicateRemoval::execute(std::span<WEdge const>{edges}, ctx.comm());
+    timer().stop_and_append();
+    timer().stop_and_append();
+    // return std::pair{std::move(combined_edges), std::move(mst_edges_)};
+    return std::pair{std::move(edges), std::move(mst_edges_)};
 }
 
 } // namespace kamsta
