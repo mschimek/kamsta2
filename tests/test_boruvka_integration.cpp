@@ -60,8 +60,8 @@ struct BoruvkaGraphTest : ::testing::TestWithParam<GraphAndWidth> {
     ) {
         kamsta::AlgoParameters params;
         params.compression_level                    = kamsta::CompressionLevel::do_not_compress;
-        params.local_reduction_level                = reduction;
-        params.local_reduction_edge_threshold       = 0.5;
+        params.local_reduction.level                = reduction;
+        params.local_reduction.edge_threshold       = 0.5;
         params.vertex_compaction_level              = compaction;
         params.distributed_boruvka_vertex_threshold = boruvka_threshold;
         params.edge_width                           = std::get<1>(GetParam());

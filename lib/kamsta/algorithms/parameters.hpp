@@ -39,6 +39,23 @@ enum class DuplicateRemovalMode : std::uint8_t { sorting, sampling };
 /// `AlgoParameters` (and the benchmark CLI) name it unqualified.
 using mpi::GridCommMode;
 
+/// @brief Everything controlling the local reduction applied before the distributed phases.
+struct LocalReductionParameters {
+    LocalReductionLevel level = LocalReductionLevel::none;
+    /// ratio of local to total number of edges below which the local reduction is skipped
+    double edge_threshold = 0.5;
+    /// how the parallel edges arising from the contraction are removed
+    DuplicateRemovalMode duplicate_removal = DuplicateRemovalMode::sorting;
+    /// number of edges the hash set of the sampling based duplicate removal should hold. The pivot
+    /// weight realizing it is estimated from a random sample, so this is a guess, not a bound. The
+    /// approach only pays off while the set fits into cache.
+    std::size_t duplicate_removal_target_set_size = 100'000;
+    bool        use_filtering                     = false;
+    /// average degree below which the local Boruvka stops partitioning and contracts the remaining
+    /// edges directly
+    double filter_basecase_degree_threshold = 3.0;
+};
+
 struct FilterBoruvkaParamters {
     double      basecase_degree_threshold             = 6.0;
     std::size_t stop_right_recursion_threshold_per_pe = 5'000;
@@ -59,20 +76,13 @@ struct AlgoParameters {
     std::size_t                 distributed_boruvka_vertex_threshold = 35'000;
     bool                        enable_multilevel_sorting            = true;
     std::size_t                 twolevel_sorting_threshold           = 1'000'000;
-    double                      local_reduction_edge_threshold       = 0.5;
     FilterBoruvkaParamters      filter_parameters;
-    CompressionLevel            compression_level            = CompressionLevel::do_not_compress;
-    LocalReductionLevel         local_reduction_level        = LocalReductionLevel::none;
-    bool                        filtering_in_local_reduction = false;
+    LocalReductionParameters    local_reduction;
+    CompressionLevel            compression_level = CompressionLevel::do_not_compress;
     VertexCompactificationLevel vertex_compaction_level = VertexCompactificationLevel::do_not_compact_in_first_round;
     MemoryConsumptionLogLevel   memory_log_level        = MemoryConsumptionLogLevel::none;
     EdgeWidth                   edge_width              = EdgeWidth::adaptive;
     EdgeIdEncoding              edge_id_encoding        = EdgeIdEncoding::positional;
-    DuplicateRemovalMode        duplicate_removal       = DuplicateRemovalMode::sorting;
-    /// Number of edges the hash set of the sampling based duplicate removal should hold. The pivot
-    /// weight realizing it is estimated from a random sample, so this is a guess, not a bound. The
-    /// approach only pays off while the set fits into cache.
-    std::size_t duplicate_removal_target_set_size = 100'000;
     tree_rooting::TreeRootingConfig tree_rooting_config;
     AlltoallConfig                  alltoall_config;
 };

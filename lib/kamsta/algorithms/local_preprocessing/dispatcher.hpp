@@ -24,7 +24,7 @@ preprocessing_inplace(AlgoParameters const &algo_params, std::span<WEdge> edges,
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), fmt ::runtime("graph input: {}"),
                       edges);
   default_init_vector<WEdge> mst_edges;
-  if (algo_params.local_reduction_level == LocalReductionLevel::none) {
+  if (algo_params.local_reduction.level == LocalReductionLevel::none) {
     report_number_mst_edges(0u);
     return std::make_pair(edges, std::move(mst_edges));
   }
@@ -33,12 +33,12 @@ preprocessing_inplace(AlgoParameters const &algo_params, std::span<WEdge> edges,
   auto const edge_stats = compute_edge_stats(
       edge_view.edges().size(), edge_view.get_num_strictly_contained_edges());
   if (edge_stats.local_edge_ratio() <
-      algo_params.local_reduction_edge_threshold) {
+      algo_params.local_reduction.edge_threshold) {
     report_number_mst_edges(0u);
     return std::make_pair(edges, std::move(mst_edges));
   }
 
-  switch (algo_params.local_reduction_level) {
+  switch (algo_params.local_reduction.level) {
   case kamsta::LocalReductionLevel::local_edge_reduction: {
     // edges = discard_local_non_mst_edges(edge_view);
     break;
@@ -46,10 +46,8 @@ preprocessing_inplace(AlgoParameters const &algo_params, std::span<WEdge> edges,
   case kamsta::LocalReductionLevel::local_contraction: {
     auto vertex_range = edge_view.vertex_range();
     // edges is contracted in place, only its prefix remains
-    auto [remaining_edges, local_mst_edges] = local_vertex_contraction(
-        edges, vertex_range, algo_params.filtering_in_local_reduction, ctx,
-        algo_params.alltoall_config, algo_params.duplicate_removal,
-        algo_params.duplicate_removal_target_set_size);
+    auto [remaining_edges, local_mst_edges] =
+        local_vertex_contraction(edges, vertex_range, algo_params, ctx);
     edges = remaining_edges;
     mst_edges = std::move(local_mst_edges);
     break;

@@ -104,22 +104,28 @@ Parameters parse(std::span<char*> args) {
         ->transform(CLI::CheckedTransformer(string_map<kamsta::CompressionLevel>(), CLI::ignore_case));
     app.add_option(
            "--local-reduction-level",
-           params.algo_params.local_reduction_level,
+           params.algo_params.local_reduction.level,
            "level of local reduction to apply to the input before the "
            "actual algorithm starts."
     )
         ->transform(CLI::CheckedTransformer(string_map<kamsta::LocalReductionLevel>(), CLI::ignore_case));
     app.add_option(
         "--local-reduction-edge-threshold",
-        params.algo_params.local_reduction_edge_threshold,
+        params.algo_params.local_reduction.edge_threshold,
         "Ratio of local to to total number of edges to apply local "
         "data reduction preprocessing"
     );
     app.add_flag(
         "--use-filtering-in-local-reduction",
-        params.algo_params.filtering_in_local_reduction,
+        params.algo_params.local_reduction.use_filtering,
         "Use filtering in local reduction. Currently only support for "
         "local boruvka"
+    );
+    app.add_option(
+        "--local-filter-boruvka-basecase-degree-threshold",
+        params.algo_params.local_reduction.filter_basecase_degree_threshold,
+        "Avg. degree below which the local filter-Boruvka stops partitioning and contracts the "
+        "remaining edges directly."
     );
     app.add_option(
            "--compactification-level",
@@ -198,7 +204,7 @@ Parameters parse(std::span<char*> args) {
         );
     app.add_option(
            "--duplicate-removal",
-           params.algo_params.duplicate_removal,
+           params.algo_params.local_reduction.duplicate_removal,
            "How parallel edges are removed in the local reduction [sorting, sampling]. sampling "
            "prefilters the local parallel edges through a hash set before the sort."
     )
@@ -209,7 +215,7 @@ Parameters parse(std::span<char*> args) {
         ));
     app.add_option(
         "--duplicate-removal-target-set-size",
-        params.algo_params.duplicate_removal_target_set_size,
+        params.algo_params.local_reduction.duplicate_removal_target_set_size,
         "Number of edges the hash set of --duplicate-removal=sampling should hold. Realized via a "
         "sampled pivot weight, so it is a guess, not a bound. The approach only pays off while the "
         "set fits into cache."

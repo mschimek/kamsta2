@@ -4,7 +4,6 @@
 
 #include "kamsta/algorithms/boruvka_substeps/minimum_edge_computation.hpp"
 #include "kamsta/algorithms/local_preprocessing/boruvka_data_handling.hpp"
-#include "kamsta/algorithms/local_preprocessing/local_reduction_filter_boruvka.hpp"
 #include "kamsta/datastructures/edge_view.hpp"
 #include "kamsta/utils/utils.hpp"
 

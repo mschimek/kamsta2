@@ -7,6 +7,7 @@
 #include "kamsta/algorithms/boruvka_substeps/exchange_vertex_names.hpp"
 #include "kamsta/algorithms/parameters.hpp"
 #include "kamsta/algorithms/local_preprocessing/local_reduction_boruvka.hpp"
+#include "kamsta/algorithms/local_preprocessing/local_reduction_filter_boruvka.hpp"
 #include "kamsta/datastructures/distributed_graph.hpp"
 #include "kamsta/datastructures/edge_view.hpp"
 
@@ -127,13 +128,10 @@ inline void shift_parent_array(std::span<std::atomic<VId>> parents, VertexRange 
 /// in place; the returned span is the prefix of \param edges holding the remaining edges.
 template <typename EdgeType>
 auto local_vertex_contraction(
-    std::span<EdgeType> edges,
-    VertexRange         vertex_range,
-    bool /*use_filtering*/,
-    mpi::CommCtxView      ctx,
-    AlltoallConfig const& alltoall_config,
-    DuplicateRemovalMode  duplicate_removal,
-    std::size_t           target_set_size
+    std::span<EdgeType>   edges,
+    VertexRange           vertex_range,
+    AlgoParameters const& algo_params,
+    mpi::CommCtxView      ctx
 ) -> std::pair<std::span<EdgeType>, default_init_vector<EdgeType>> {
     using namespace kamping::measurements;
     timer().synchronize_and_start("sorting");
@@ -158,7 +156,15 @@ auto local_vertex_contraction(
     VertexRange    shifted_vertex_range{0u, vertex_range.size()};
     constexpr bool use_global_id     = true;
     auto           run_local_boruvka = [&]() {
-        // TODO adapt filter boruvka to new behavior and re-enable
+        if (algo_params.local_reduction.use_filtering) {
+            return local_boruvka::filter_boruvka_respecting_cutedges<use_global_id>(
+                std::span{relevant_edges},
+                shifted_vertex_range,
+                min_cut_weights,
+                std::span{parents},
+                algo_params.local_reduction.filter_basecase_degree_threshold
+            );
+        }
         return boruvka_respecting_cutedges<use_global_id>(
             std::span{relevant_edges},
             shifted_vertex_range,
@@ -180,7 +186,8 @@ auto local_vertex_contraction(
 
     // no sort needed here: edges is sorted by (src, dst) above and filtering preserves that order
     DistributedGraph<EdgeType, compact_vertices> graph(std::move(non_relevant_edges));
-    auto remote_vertex_representatives = ExchangeVertexNames{graph, ctx, alltoall_config}.execute(parents);
+    auto remote_vertex_representatives =
+        ExchangeVertexNames{graph, ctx, algo_params.alltoall_config}.execute(parents);
     timer().stop_and_append();
 
     timer().synchronize_and_start("rename");
@@ -194,9 +201,10 @@ auto local_vertex_contraction(
         .append("num_edges_after_local_mst_before_deduplication", static_cast<std::int64_t>(edges.size()), agg_ops);
 
     timer().synchronize_and_start("duplicate_removal");
-    if (duplicate_removal == DuplicateRemovalMode::sampling) {
+    if (algo_params.local_reduction.duplicate_removal == DuplicateRemovalMode::sampling) {
         timer().start("prefilter_parallel_edges");
-        edge_processing::prefilter_parallel_edges_mutating(edges, vertex_range, target_set_size);
+        edge_processing::prefilter_parallel_edges_mutating(
+            edges, vertex_range, algo_params.local_reduction.duplicate_removal_target_set_size);
         counter().append("num_edges_after_prefiltering", static_cast<std::int64_t>(edges.size()), agg_ops);
         timer().stop_and_append();
     }
