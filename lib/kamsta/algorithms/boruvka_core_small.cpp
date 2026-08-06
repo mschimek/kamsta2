@@ -5,10 +5,10 @@ namespace kamsta::internal {
 template auto boruvka_core(
     AlgoParameters const&             algo_params,
     default_init_vector<SmallWEdgeId> augmented_edges,
-    default_init_vector<GlobalEdgeId> mst_edge_ids,
+    MstEdges                          mst_edges,
     ParentArray*                      parent_array,
     mpi::CommCtxView                  ctx,
     std::string                       recursion_level
-) -> default_init_vector<GlobalEdgeId>;
+) -> MstEdges;
 
 } // namespace kamsta::internal

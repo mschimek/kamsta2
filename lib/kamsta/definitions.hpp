@@ -138,6 +138,36 @@ struct WEdgeId {
 /// Largest vertex id representable in \ref SmallWEdgeId. `LOCAL_VID_UNDEFINED` stays reserved.
 constexpr VId SMALL_VID_MAX = LOCAL_VID_MAX;
 
+/// @brief How the global edge id of an augmented edge is derived.
+///
+/// `positional` numbers the edges globally in [0, m), so resolving an id back to its edge requires
+/// the original edge array and an exchange with its owner. `packed_endpoints` instead stores the
+/// original (src, dst) pair in the id, which makes every edge record self-describing but needs both
+/// vertex ids to fit into 32 bits, i.e. it is only available for \ref SmallWEdgeId.
+enum class EdgeIdEncoding : std::uint8_t { positional, packed_endpoints };
+
+/// @brief Stores the original endpoints of an edge in its global edge id.
+inline GlobalEdgeId pack_endpoints(VId src, VId dst) {
+    KASSERT(src <= SMALL_VID_MAX, "source vertex id " << src << " does not fit into a packed edge id");
+    KASSERT(dst <= SMALL_VID_MAX, "destination vertex id " << dst << " does not fit into a packed edge id");
+    return (src << 32) | (dst & 0xFFFF'FFFFull);
+}
+
+inline VId unpack_src(GlobalEdgeId id) {
+    return id >> 32;
+}
+
+inline VId unpack_dst(GlobalEdgeId id) {
+    return id & 0xFFFF'FFFFull;
+}
+
+// A packed id can only collide with the undefined marker if both endpoints were 0xFFFFFFFF, which
+// SMALL_VID_MAX excludes. The base cases rely on that to mark "no mst edge here".
+static_assert(
+    (SMALL_VID_MAX << 32 | SMALL_VID_MAX) != GLOBAL_EDGEID_UNDEFINED,
+    "packed edge ids must never collide with GLOBAL_EDGEID_UNDEFINED"
+);
+
 /// @brief 20-byte counterpart of \ref WEdgeId for graphs whose vertex ids fit into 32 bits.
 ///
 /// The global edge id keeps its full 64-bit range but is stored as two 32-bit halves, so the

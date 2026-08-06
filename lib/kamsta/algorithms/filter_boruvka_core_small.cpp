@@ -5,8 +5,8 @@ namespace kamsta::internal {
 template auto filter_boruvka_core(
     AlgoParameters const&             algo_params,
     default_init_vector<SmallWEdgeId> augmented_edges,
-    default_init_vector<GlobalEdgeId> mst_edge_ids,
+    MstEdges                          mst_edges,
     mpi::CommCtxView                  ctx
-) -> default_init_vector<GlobalEdgeId>;
+) -> MstEdges;
 
 } // namespace kamsta::internal

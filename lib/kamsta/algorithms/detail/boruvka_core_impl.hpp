@@ -60,10 +60,10 @@ inline void log_boruvka_round(std::string const& recursion_level, std::size_t it
 
 template <typename Graph>
 auto boruvka_step(
-    Graph&                            graph,
-    default_init_vector<GlobalEdgeId> mst_edge_ids,
-    mpi::CommCtxView                  ctx,
-    ParentArray*                      parent_array,
+    Graph&           graph,
+    MstEdges         mst_edges,
+    mpi::CommCtxView ctx,
+    ParentArray*     parent_array,
     AlgoParameters const&             algo_params,
     stats::BoruvkaStats&              stats
 ) {
@@ -100,7 +100,7 @@ auto boruvka_step(
 
         timer().synchronize_and_start("add_mst_edges");
         add_mst_edges(
-            mst_edge_ids,
+            mst_edges,
             vertex_representatives,
             std::span<LocalEdgeId const>{min_edge_idxs},
             std::span<EdgeType const>{graph.edges()}
@@ -197,16 +197,16 @@ auto boruvka_step(
     stats.num_edges_after_duplicate_removal.push_back(recv_edges.size());
     SPDLOG_DEBUG("num_edges {}", recv_edges.size());
     timer().stop_and_append();
-    return std::make_tuple(std::move(recv_edges), std::move(mst_edge_ids));
+    return std::make_tuple(std::move(recv_edges), std::move(mst_edges));
 }
 
 template <typename EdgeType>
 auto boruvka_basecase(
-    default_init_vector<EdgeType>     augmented_edges,
-    default_init_vector<GlobalEdgeId> mst_edge_ids,
-    ParentArray*                      parent_array,
-    VertexLookupTable&                vertex_lookup_table,
-    mpi::MultithreadComm const&       comm
+    default_init_vector<EdgeType> augmented_edges,
+    MstEdges                      mst_edges,
+    ParentArray*                  parent_array,
+    VertexLookupTable&            vertex_lookup_table,
+    mpi::MultithreadComm const&   comm
 ) {
     using namespace kamping::params;
     using namespace kamping::measurements;
@@ -217,15 +217,12 @@ auto boruvka_basecase(
         comm.allreduce_single(send_buf(max_vertex + 1ULL), op(kamping::ops::max<>{}));
 
     if (parent_array != nullptr) {
-        auto base_case_mst_edge_ids =
-            dense_boruvka_allreduce(n, std::span{augmented_edges}, *parent_array, vertex_lookup_table);
-        mst_edge_ids.insert(mst_edge_ids.end(), base_case_mst_edge_ids.begin(), base_case_mst_edge_ids.end());
+        dense_boruvka_allreduce(n, std::span{augmented_edges}, mst_edges, *parent_array, vertex_lookup_table);
     } else {
-        auto base_case_mst_edge_ids = dense_boruvka_allreduce(n, std::span{augmented_edges});
-        mst_edge_ids.insert(mst_edge_ids.end(), base_case_mst_edge_ids.begin(), base_case_mst_edge_ids.end());
+        dense_boruvka_allreduce(n, std::span{augmented_edges}, mst_edges);
     }
     timer().stop_and_append();
-    return mst_edge_ids;
+    return mst_edges;
 }
 
 template <typename EdgeType, typename F>
@@ -264,13 +261,13 @@ auto construct_graph_and_run_step(
 
 template <typename EdgeType>
 auto boruvka_core(
-    AlgoParameters const&             algo_params,
-    default_init_vector<EdgeType>     augmented_edges,
-    default_init_vector<GlobalEdgeId> mst_edge_ids,
-    ParentArray*                      parent_array,
-    mpi::CommCtxView                  ctx,
-    std::string                       recursion_level
-) -> default_init_vector<GlobalEdgeId> {
+    AlgoParameters const&         algo_params,
+    default_init_vector<EdgeType> augmented_edges,
+    MstEdges                      mst_edges,
+    ParentArray*                  parent_array,
+    mpi::CommCtxView              ctx,
+    std::string                   recursion_level
+) -> MstEdges {
     using namespace kamping;
     using namespace kamping::measurements;
 
@@ -288,8 +285,8 @@ auto boruvka_core(
             augmented_edges = std::move(graph.edges());
             return false;
         }
-        std::tie(augmented_edges, mst_edge_ids) =
-            internal::boruvka_step(graph, std::move(mst_edge_ids), ctx, parent_array, algo_params, stats);
+        std::tie(augmented_edges, mst_edges) =
+            internal::boruvka_step(graph, std::move(mst_edges), ctx, parent_array, algo_params, stats);
         return true;
     };
 
@@ -308,10 +305,10 @@ auto boruvka_core(
             break;
         }
     }
-    mst_edge_ids =
-        internal::boruvka_basecase(augmented_edges, std::move(mst_edge_ids), parent_array, vertex_table, ctx.comm());
+    mst_edges =
+        internal::boruvka_basecase(augmented_edges, std::move(mst_edges), parent_array, vertex_table, ctx.comm());
     stats.commit();
-    return mst_edge_ids;
+    return mst_edges;
 }
 
 } // namespace internal

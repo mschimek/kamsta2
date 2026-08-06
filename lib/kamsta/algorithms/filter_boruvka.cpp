@@ -3,6 +3,7 @@
 #include <kamping/measurements/counter.hpp>
 #include <kamping/measurements/timer.hpp>
 
+#include "kamsta/algorithms/augmented_edges.hpp"
 #include "kamsta/algorithms/boruvka_substeps/misc.hpp"
 #include "kamsta/algorithms/filter_boruvka_core.hpp"
 #include "kamsta/algorithms/local_preprocessing/dispatcher.hpp"
@@ -14,31 +15,35 @@ namespace kamsta {
 namespace {
 
 /// Everything downstream of the edge-type choice: \p reduced_edges are augmented with global edge
-/// ids as \p EdgeType, run through filter-Boruvka, and the resulting ids resolved back to `WEdge`s.
+/// ids as \p EdgeType, run through filter-Boruvka, and the result resolved back to `WEdge`s. With
+/// packed edge ids the mst edges describe themselves, so \p reduced_edges is dropped right away.
+///
+/// TODO store reduced_edges in a compressed format while positional ids keep it alive.
 template <typename EdgeType>
 auto run_filter_boruvka_core(
-    AlgoParameters const& algo_params, default_init_vector<WEdge> reduced_edges, mpi::CommCtxView ctx
+    AlgoParameters const&      algo_params,
+    default_init_vector<WEdge> reduced_edges,
+    EdgeIdEncoding             encoding,
+    mpi::CommCtxView           ctx
 ) -> BoruvkaResult {
     using namespace kamping::measurements;
     timer().synchronize_and_start("input_compression");
     counter().add("edges_after_discard", static_cast<std::int64_t>(reduced_edges.size()));
-    UncompressedGraph<WEdge, EdgeType> input_data(reduced_edges);
-    dump(std::move(reduced_edges));
+    auto augmented_edges = make_augmented_edges<EdgeType>(reduced_edges, encoding);
+    if (encoding == EdgeIdEncoding::packed_endpoints) {
+        dump(std::move(reduced_edges));
+    }
     timer().stop_and_append();
 
     timer().synchronize_and_start("filter_boruvka_core");
-    default_init_vector<GlobalEdgeId> mst_edge_ids;
-    mst_edge_ids =
-        internal::filter_boruvka_core(algo_params, input_data.get_wedges_with_id(), std::move(mst_edge_ids), ctx);
+    MstEdges mst_edges =
+        internal::filter_boruvka_core(algo_params, std::move(augmented_edges), MstEdges{encoding}, ctx);
     timer().stop_and_append();
 
-    auto          input_edges = input_data.extract_wedges();
     BoruvkaResult result_object;
-    result_object.mst_edges = RedistributeMstEdges{ctx, algo_params.alltoall_config}.execute(
-        std::span<WEdge const>{input_edges},
-        std::span<GlobalEdgeId const>{mst_edge_ids}
-    );
-    result_object.mst_edge_ids = std::move(mst_edge_ids);
+    result_object.mst_edge_ids = mst_edges.to_ids();
+    result_object.mst_edges =
+        resolve_mst_edges(mst_edges, std::span<WEdge const>{reduced_edges}, ctx, algo_params.alltoall_config);
     return result_object;
 }
 
@@ -76,14 +81,17 @@ filter_boruvka_setup(AlgoParameters const& algo_params, std::vector<WEdge>&& edg
     bool const uses_small_edge_type =
         use_small_edge_type(algo_params.edge_width, global_max_vertex_id(reduced_edges, ctx.comm()));
     report_edge_width(uses_small_edge_type);
+    auto const encoding = select_edge_id_encoding(algo_params.edge_id_encoding, uses_small_edge_type);
+    report_edge_id_encoding(encoding);
     timer().stop_and_append();
 
     BoruvkaResult result_object;
     switch (algo_params.compression_level) {
         case CompressionLevel::do_not_compress: {
-            result_object = uses_small_edge_type
-                                ? run_filter_boruvka_core<SmallWEdgeId>(algo_params, std::move(reduced_edges), ctx)
-                                : run_filter_boruvka_core<WEdgeId>(algo_params, std::move(reduced_edges), ctx);
+            result_object =
+                uses_small_edge_type
+                    ? run_filter_boruvka_core<SmallWEdgeId>(algo_params, std::move(reduced_edges), encoding, ctx)
+                    : run_filter_boruvka_core<WEdgeId>(algo_params, std::move(reduced_edges), encoding, ctx);
             result_object.mst_edges.insert(result_object.mst_edges.end(), mst_edges.begin(), mst_edges.end());
             break;
         }

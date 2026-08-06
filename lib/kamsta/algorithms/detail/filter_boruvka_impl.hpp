@@ -38,8 +38,8 @@ std::size_t global_number_vertices(Comm const& comm, std::span<EdgeType const> e
 
 template <typename EdgeType>
 struct Result {
-    default_init_vector<GlobalEdgeId> mst_edge_ids;
-    default_init_vector<EdgeType>     leftover_edges;
+    MstEdges                      mst_edges;
+    default_init_vector<EdgeType> leftover_edges;
 };
 
 struct GraphParams {
@@ -154,12 +154,12 @@ inline auto stop_right_recursion(
 
 template <typename EdgeType>
 Result<EdgeType> recursive_call(
-    AlgoParameters const&             algo_params,
-    GraphParams const&                graph_params,
-    default_init_vector<EdgeType>     edges,
-    default_init_vector<GlobalEdgeId> mst_edge_ids,
-    ParentArray&                      parent_array,
-    mpi::CommCtxView                  ctx
+    AlgoParameters const&         algo_params,
+    GraphParams const&            graph_params,
+    default_init_vector<EdgeType> edges,
+    MstEdges                      mst_edges,
+    ParentArray&                  parent_array,
+    mpi::CommCtxView              ctx
 ) {
     using namespace kamping;
     using namespace kamping::measurements;
@@ -187,10 +187,10 @@ Result<EdgeType> recursive_call(
         );
         timer().synchronize_and_start("basecase-dist-boruvka");
         Result<EdgeType> r{
-            .mst_edge_ids = boruvka_core(
+            .mst_edges = boruvka_core(
                 algo_params,
                 std::move(edges),
-                std::move(mst_edge_ids),
+                std::move(mst_edges),
                 parent_array,
                 ctx,
                 recursion_tracker.get_path()
@@ -220,10 +220,10 @@ Result<EdgeType> recursive_call(
         log_recursion(recursion_tracker, "weight partition made no progress -> basecase");
         timer().synchronize_and_start("basecase-dist-boruvka");
         Result<EdgeType> r{
-            .mst_edge_ids = boruvka_core(
+            .mst_edges = boruvka_core(
                 algo_params,
                 std::move(light_edges),
-                std::move(mst_edge_ids),
+                std::move(mst_edges),
                 parent_array,
                 ctx,
                 recursion_tracker.get_path()
@@ -237,7 +237,7 @@ Result<EdgeType> recursive_call(
     timer().synchronize_and_start("filter-boruvka-left");
     recursion_tracker.descend_left();
     Result<EdgeType> result =
-        recursive_call(algo_params, graph_params, std::move(light_edges), std::move(mst_edge_ids), parent_array, ctx);
+        recursive_call(algo_params, graph_params, std::move(light_edges), std::move(mst_edges), parent_array, ctx);
     recursion_tracker.return_back();
     timer().stop_and_append();
 
@@ -289,7 +289,7 @@ Result<EdgeType> recursive_call(
             algo_params,
             graph_params,
             std::move(heavy_edges),
-            std::move(result.mst_edge_ids),
+            std::move(result.mst_edges),
             parent_array,
             ctx
         );
@@ -348,11 +348,11 @@ auto compute_isolated_vertices(Edges const& edges) -> default_init_vector<IndexV
 
 template <typename EdgeType>
 auto filter_boruvka_core(
-    AlgoParameters const&             algo_params,
-    default_init_vector<EdgeType>     augmented_edges,
-    default_init_vector<GlobalEdgeId> mst_edge_ids,
-    mpi::CommCtxView                  ctx
-) -> default_init_vector<GlobalEdgeId> {
+    AlgoParameters const&         algo_params,
+    default_init_vector<EdgeType> augmented_edges,
+    MstEdges                      mst_edges,
+    mpi::CommCtxView              ctx
+) -> MstEdges {
     using namespace kamping;
     using namespace kamping::measurements;
 
@@ -377,7 +377,7 @@ auto filter_boruvka_core(
         algo_params,
         graph_params,
         std::move(augmented_edges),
-        std::move(mst_edge_ids),
+        std::move(mst_edges),
         parent_array,
         ctx
     );
@@ -397,10 +397,10 @@ auto filter_boruvka_core(
         );
         timer().stop_and_append();
 
-        r.mst_edge_ids = boruvka_core(algo_params, std::move(r.leftover_edges), std::move(r.mst_edge_ids), ctx);
+        r.mst_edges = boruvka_core(algo_params, std::move(r.leftover_edges), std::move(r.mst_edges), ctx);
         timer().stop_and_append();
     }
-    return r.mst_edge_ids;
+    return r.mst_edges;
 }
 
 } // namespace kamsta::internal

@@ -38,9 +38,18 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     AlgoParameters, distributed_boruvka_vertex_threshold, compression_level,
     local_reduction_level, local_reduction_edge_threshold,
     vertex_compaction_level, enable_multilevel_sorting,
-    twolevel_sorting_threshold, filter_parameters,
-    memory_log_level, tree_rooting_config, grid_comm_mode,
+    twolevel_sorting_threshold, filter_parameters, edge_width,
+    edge_id_encoding, memory_log_level, tree_rooting_config, grid_comm_mode,
     innermost_communicator_size, alltoall_config)
+
+NLOHMANN_JSON_SERIALIZE_ENUM(EdgeWidth, {{EdgeWidth::adaptive, "adaptive"},
+                                         {EdgeWidth::bits32, "bits32"},
+                                         {EdgeWidth::bits64, "bits64"}})
+
+NLOHMANN_JSON_SERIALIZE_ENUM(EdgeIdEncoding,
+                             {{EdgeIdEncoding::positional, "positional"},
+                              {EdgeIdEncoding::packed_endpoints,
+                               "packed_endpoints"}})
 
 NLOHMANN_JSON_SERIALIZE_ENUM(
     MemoryConsumptionLogLevel,

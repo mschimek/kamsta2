@@ -152,6 +152,56 @@ TEST(SmallWEdgeId, ordering_agrees_with_wedge_id) {
     }
 }
 
+TEST(PackedEdgeIds, endpoints_round_trip) {
+    using kamsta::pack_endpoints;
+    using kamsta::unpack_dst;
+    using kamsta::unpack_src;
+
+    std::vector<std::pair<VId, VId>> const endpoints{
+        {0, 0},
+        {0, 1},
+        {1, 0},
+        {SMALL_VID_MAX, 0},
+        {0, SMALL_VID_MAX},
+        {SMALL_VID_MAX, SMALL_VID_MAX},
+        {0xDEAD'BEEFull, 0x0BAD'F00Dull},
+    };
+    for (auto const& [src, dst]: endpoints) {
+        auto const id = pack_endpoints(src, dst);
+        EXPECT_EQ(unpack_src(id), src);
+        EXPECT_EQ(unpack_dst(id), dst);
+        // the base cases mark "no mst edge" with the undefined id, so no packed id may collide
+        EXPECT_TRUE(kamsta::is_defined<GlobalEdgeId>(id));
+    }
+}
+
+TEST(PackedEdgeIds, survives_a_small_edge_record) {
+    using kamsta::pack_endpoints;
+    VId const          src = SMALL_VID_MAX;
+    VId const          dst = 12345u;
+    SmallWEdgeId const edge{7u, 9u, 3u, pack_endpoints(src, dst)};
+    EXPECT_EQ(kamsta::unpack_src(edge.get_edge_id()), src);
+    EXPECT_EQ(kamsta::unpack_dst(edge.get_edge_id()), dst);
+}
+
+TEST(PackedEdgeIds, encoding_falls_back_when_vertex_ids_are_wide) {
+    using kamsta::EdgeIdEncoding;
+    using kamsta::select_edge_id_encoding;
+
+    EXPECT_EQ(
+        select_edge_id_encoding(EdgeIdEncoding::packed_endpoints, /*uses_small_edge_type=*/true),
+        EdgeIdEncoding::packed_endpoints
+    );
+    EXPECT_EQ(
+        select_edge_id_encoding(EdgeIdEncoding::packed_endpoints, /*uses_small_edge_type=*/false),
+        EdgeIdEncoding::positional
+    );
+    EXPECT_EQ(
+        select_edge_id_encoding(EdgeIdEncoding::positional, /*uses_small_edge_type=*/true),
+        EdgeIdEncoding::positional
+    );
+}
+
 TEST(EdgeWidth, selection_rules) {
     using kamsta::EdgeWidth;
     using kamsta::use_small_edge_type;

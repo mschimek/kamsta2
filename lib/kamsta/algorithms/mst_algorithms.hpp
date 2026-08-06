@@ -7,7 +7,8 @@
 
 namespace kamsta {
 struct BoruvkaResult {
-    std::vector<WEdge>                mst_edges;
+    std::vector<WEdge> mst_edges;
+    /// positions in [0, m) with positional edge ids, endpoint pairs with packed ones
     default_init_vector<GlobalEdgeId> mst_edge_ids;
 };
 

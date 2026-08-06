@@ -75,4 +75,25 @@ inline void report_edge_width(bool uses_small_edge_type) {
     kamping::measurements::counter().add("edge_width_bits", uses_small_edge_type ? 32 : 64);
 }
 
+/// @brief Decides how the global edge ids of a run are derived.
+///
+/// Packing the endpoints into the id needs both of them to fit into 32 bits, which only holds for
+/// \ref SmallWEdgeId. As `--edge-width=adaptive` may legitimately settle on 64 bit vertex ids, a
+/// packed request is not an error there but falls back to positional ids.
+inline EdgeIdEncoding select_edge_id_encoding(EdgeIdEncoding requested, bool uses_small_edge_type) {
+    if (requested == EdgeIdEncoding::packed_endpoints && !uses_small_edge_type) {
+        spdlog::warn("packed edge ids require 32 bit vertex ids, falling back to positional edge ids");
+        return EdgeIdEncoding::positional;
+    }
+    return requested;
+}
+
+/// @brief Records the edge id encoding a run settled on, so measurements stay attributable.
+inline void report_edge_id_encoding(EdgeIdEncoding encoding) {
+    kamping::measurements::counter().add(
+        "packed_edge_ids",
+        encoding == EdgeIdEncoding::packed_endpoints ? 1 : 0
+    );
+}
+
 } // namespace kamsta

@@ -188,6 +188,15 @@ Parameters parse(std::span<char*> args) {
     )
         ->transform(CLI::CheckedTransformer(string_map<kamsta::EdgeWidth>(), CLI::ignore_case, normalize_hyphens));
     app.add_option(
+           "--edge-id-encoding",
+           params.algo_params.edge_id_encoding,
+           "How the global edge ids are derived [positional, packed_endpoints]. packed_endpoints "
+           "stores the original endpoints in the id, which makes keeping the input edges and the "
+           "final exchange resolving the mst edge ids unnecessary, but requires 32 bit vertex ids."
+    )
+        ->transform(CLI::CheckedTransformer(string_map<kamsta::EdgeIdEncoding>(), CLI::ignore_case, normalize_hyphens)
+        );
+    app.add_option(
            "--debug-memory-consumption-level",
            params.algo_params.memory_log_level,
            "Level of memory consumption logging [no, on_root, all]."

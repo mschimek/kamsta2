@@ -143,13 +143,15 @@ inline void determine_mst_edges(std::size_t n,
                                 std::span<std::atomic<VId>> parents,
                                 std::span<std::uint8_t> is_vertex_root,
                                 std::span<std::uint8_t> is_vertex_exhausted,
-                                std::span<GlobalEdgeId> mst_edges) {
+                                std::span<MstEdgeEntry> potential_mst_edges) {
   std::size_t const v_begin = kamping::world_rank() * n / kamping::world_size();
   std::size_t const v_end =
       (kamping::world_rank() + 1) * n / kamping::world_size();
 
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
                       fmt::runtime("gathered min edges: {}"), min_edges);
+
+  MstEdgeEntry const no_mst_edge{GLOBAL_EDGEID_UNDEFINED, WEIGHT_UNDEFINED};
 
   parallel_for(0, n, [&](size_t i) {
     VId const src = vertices[i];
@@ -158,7 +160,7 @@ inline void determine_mst_edges(std::size_t n,
       // no more edges incident to v in this batch.
       is_vertex_exhausted[src] = true;
       is_vertex_root[i] = false;
-      mst_edges[i] = GLOBAL_EDGEID_UNDEFINED;
+      potential_mst_edges[i] = no_mst_edge;
     } else {
       KASSERT(src == e.get_src());
       VId const dst = e.get_dst();
@@ -168,27 +170,24 @@ inline void determine_mst_edges(std::size_t n,
       if (dst > src && src == dst_dst) {
         parents[src].store(src, std::memory_order_relaxed);
         is_vertex_root[i] = true;
-        mst_edges[i] = GLOBAL_EDGEID_UNDEFINED;
+        potential_mst_edges[i] = no_mst_edge;
       } else {
         // v is satellite: hook onto u.
         parents[src].store(dst, std::memory_order_relaxed);
         is_vertex_root[i] = false;
         if (v_begin <= i && i < v_end) {
-          mst_edges[i] = e.get_edge_id();
+          potential_mst_edges[i] = MstEdgeEntry{e.get_edge_id(), e.get_weight()};
         } else {
-          mst_edges[i] = GLOBAL_EDGEID_UNDEFINED;
+          potential_mst_edges[i] = no_mst_edge;
         }
       }
     }
   });
 }
 
-inline std::size_t
-add_mst_edges(std::span<GlobalEdgeId const> potential_mst_edges,
-              std::span<GlobalEdgeId> mst_edges) {
-  return parlay::filter_into_uninitialized(
-      potential_mst_edges, mst_edges,
-      [](GlobalEdgeId id) { return is_defined<GlobalEdgeId>(id); });
+inline void add_mst_edges(std::span<MstEdgeEntry const> potential_mst_edges,
+                          MstEdges &mst_edges) {
+  mst_edges.add_defined(potential_mst_edges);
 }
 
 inline void update_parents(std::span<VId const> vertices,
@@ -258,9 +257,9 @@ std::size_t remove_self_loops(std::size_t m, EdgeIds &edge_ids,
 }
 
 template <typename EdgeType>
-inline std::size_t Boruvka(std::size_t n, std::span<EdgeType> edges,
-                           std::span<GlobalEdgeId> mst_edges_buffer,
-                           std::span<std::atomic<VId>> parents_storage) {
+inline void Boruvka(std::size_t n, std::span<EdgeType> edges,
+                    MstEdges &mst_edges,
+                    std::span<std::atomic<VId>> parents_storage) {
   size_t m = edges.size();
   [[maybe_unused]] size_t const m_initial = m;
   [[maybe_unused]] size_t const n_initial = n;
@@ -282,7 +281,7 @@ inline std::size_t Boruvka(std::size_t n, std::span<EdgeType> edges,
   default_init_vector<WEdgeId> allreduce_buffer(n);
   default_init_vector<WEdgeId> global_min_incident_edge(n);
   default_init_vector<std::uint8_t> is_local_vertex_root_storage(n);
-  default_init_vector<GlobalEdgeId> potential_mst_edge_storage(n);
+  default_init_vector<MstEdgeEntry> potential_mst_edge_storage(n);
   // global vertex based buffers, i.e. buffers which are indexed by e=(u,v) u
   // and not some local index in [0, n_i') in round i
   default_init_vector<std::uint8_t> is_vertex_exhausted_storage(n);
@@ -291,15 +290,12 @@ inline std::size_t Boruvka(std::size_t n, std::span<EdgeType> edges,
                 [](std::size_t index) { return index; });
   parallel_init(is_local_vertex_root_storage,
                 [](std::size_t) { return false; });
-  parallel_init(potential_mst_edge_storage,
-                [](std::size_t) { return LOCAL_EDGEID_UNDEFINED; });
+  parallel_init(potential_mst_edge_storage, [](std::size_t) {
+    return MstEdgeEntry{GLOBAL_EDGEID_UNDEFINED, WEIGHT_UNDEFINED};
+  });
 
   parallel_init(is_vertex_exhausted_storage, [](std::size_t) { return false; });
 
-  auto org_mst_edges = mst_edges_buffer;
-
-  // Stores edge indices that join the MinimumSpanningForest.
-  size_t num_computed_mst_edges = 0;
   [[maybe_unused]] size_t round = 0;
 
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "start Borukva loop");
@@ -311,9 +307,6 @@ inline std::size_t Boruvka(std::size_t n, std::span<EdgeType> edges,
     std::span is_local_vertex_root{is_local_vertex_root_storage};
     std::span is_vertex_exhausted{is_vertex_exhausted_storage};
     std::span potential_mst_edges{potential_mst_edge_storage.begin(), n};
-    std::span cur_mst_edges_buffer = mst_edges_buffer.subspan(
-        num_computed_mst_edges); // advance begin of free slots for new MST
-                                 // edges
 
     SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), fmt::runtime("edge ids: {}"),
                         std::span{local_edge_idxs_storage.begin(), m});
@@ -340,11 +333,9 @@ inline std::size_t Boruvka(std::size_t n, std::span<EdgeType> edges,
     SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
                         fmt::runtime("potential mst edges {}"),
                         potential_mst_edges);
-    num_computed_mst_edges +=
-        add_mst_edges(potential_mst_edges, cur_mst_edges_buffer);
-    SPDLOG_LOGGER_DEBUG(
-        spdlog::get("gather"), fmt::runtime("mst_edges {}"),
-        std::span(org_mst_edges.begin(), num_computed_mst_edges));
+    add_mst_edges(potential_mst_edges, mst_edges);
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), fmt::runtime("#mst_edges {}"),
+                        mst_edges.size());
     update_parents(local_vertices, std::span{parents_storage});
     // std::vector<VId> parents_tmp;
     // for (auto const& elem: parents_storage) {
@@ -361,26 +352,22 @@ inline std::size_t Boruvka(std::size_t n, std::span<EdgeType> edges,
                           next_local_edge_idxs_storage);
     round++;
   }
-
-  return num_computed_mst_edges;
 }
 template <class EdgeType>
-auto dense_boruvka_allreduce_impl(std::size_t const n,
+void dense_boruvka_allreduce_impl(std::size_t const n,
                                   std::span<EdgeType> edges_,
+                                  MstEdges &mst_edges,
                                   ParentArray *parent_array,
                                   VertexLookupTable *vertex_table) {
   SPDLOG_LOGGER_DEBUG(spdlog::get("gather"),
                       fmt::runtime("n: {}, base case edges {}"), n, edges_);
-  std::vector<GlobalEdgeId> mst_edge_global_ids(n);
 
   default_init_vector<std::atomic<VId>> parents_storage(n);
   parallel_for(0u, n, [&](std::size_t i) {
     parents_storage[i].store(i, std::memory_order_relaxed);
   });
 
-  std::size_t const computed_mst_edges = dense_mst::Boruvka(
-      n, edges_, std::span{mst_edge_global_ids}, parents_storage);
-  mst_edge_global_ids.resize(computed_mst_edges);
+  dense_mst::Boruvka(n, edges_, mst_edges, parents_storage);
 
   if (parent_array) {
     KASSERT(vertex_table);
@@ -411,23 +398,22 @@ auto dense_boruvka_allreduce_impl(std::size_t const n,
     SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "after parent array {}",
                         parent_array->get_local_array());
   }
-  return mst_edge_global_ids;
 }
 
 } // namespace dense_mst
 template <class EdgeType>
-std::vector<GlobalEdgeId> dense_boruvka_allreduce(std::size_t const n,
-                                                  std::span<EdgeType> edges) {
-  return dense_mst::dense_boruvka_allreduce_impl(n, edges, nullptr, nullptr);
+void dense_boruvka_allreduce(std::size_t const n, std::span<EdgeType> edges,
+                             MstEdges &mst_edges) {
+  dense_mst::dense_boruvka_allreduce_impl(n, edges, mst_edges, nullptr,
+                                          nullptr);
 }
 
 template <class EdgeType>
-std::vector<GlobalEdgeId>
-dense_boruvka_allreduce(std::size_t const n, std::span<EdgeType> edges,
-                        ParentArray &parent_array,
-                        VertexLookupTable &vertex_table) {
-  return dense_mst::dense_boruvka_allreduce_impl(n, edges, &parent_array,
-                                                 &vertex_table);
+void dense_boruvka_allreduce(std::size_t const n, std::span<EdgeType> edges,
+                             MstEdges &mst_edges, ParentArray &parent_array,
+                             VertexLookupTable &vertex_table) {
+  dense_mst::dense_boruvka_allreduce_impl(n, edges, mst_edges, &parent_array,
+                                          &vertex_table);
 }
 
 } // namespace kamsta

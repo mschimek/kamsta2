@@ -64,6 +64,7 @@ struct AlgoParameters {
     VertexCompactificationLevel vertex_compaction_level = VertexCompactificationLevel::do_not_compact_in_first_round;
     MemoryConsumptionLogLevel   memory_log_level        = MemoryConsumptionLogLevel::none;
     EdgeWidth                   edge_width              = EdgeWidth::adaptive;
+    EdgeIdEncoding              edge_id_encoding        = EdgeIdEncoding::positional;
     tree_rooting::TreeRootingConfig tree_rooting_config;
     AlltoallConfig                  alltoall_config;
 };

@@ -11,6 +11,7 @@
 #include "kamsta/algorithms/boruvka_substeps/component_root_computation.hpp"
 #include "kamsta/algorithms/parameters.hpp"
 #include "kamsta/utils/mpi/comm_ctx.hpp"
+#include "kamsta/utils/mst_edges.hpp"
 
 namespace kamsta {
 
@@ -34,10 +35,10 @@ inline bool stop_distributed_boruvka(std::size_t global_num_vertices, AlgoParame
 
 template <typename EdgeType>
 void add_mst_edges(
-    default_init_vector<GlobalEdgeId>& mst_edges,
-    VertexRepresentatives const&       vertex_representatives,
-    std::span<LocalEdgeId const>       min_edge_idx,
-    std::span<EdgeType const>          edges
+    MstEdges&                    mst_edges,
+    VertexRepresentatives const& vertex_representatives,
+    std::span<LocalEdgeId const> min_edge_idx,
+    std::span<EdgeType const>    edges
 ) {
     KASSERT(min_edge_idx.size() == vertex_representatives.size());
 
@@ -57,7 +58,7 @@ void add_mst_edges(
             KASSERT(is_defined<LocalEdgeId>(min_edge_idx[i]));
             KASSERT(min_edge_idx[i] < edges.size());
             EdgeType const& mst_edge = edges[min_edge_idx[i]];
-            mst_edges.push_back(mst_edge.get_edge_id());
+            mst_edges.add(mst_edge);
         }
     }
 }
