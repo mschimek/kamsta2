@@ -32,6 +32,9 @@ enum class LocalReductionLevel : std::uint8_t {
     local_contraction_then_kruskal
 };
 enum class VertexCompactificationLevel { do_not_compact_in_first_round, compact_in_first_round };
+/// How parallel edges are removed in the local reduction. \c sampling prefilters the local parallel
+/// edges through a hash set before the sort, see \ref DuplicateRemovalViaSampling.
+enum class DuplicateRemovalMode : std::uint8_t { sorting, sampling };
 /// How the process grid is factored. Defined next to the grid itself; re-exported here because
 /// `AlgoParameters` (and the benchmark CLI) name it unqualified.
 using mpi::GridCommMode;
@@ -65,6 +68,11 @@ struct AlgoParameters {
     MemoryConsumptionLogLevel   memory_log_level        = MemoryConsumptionLogLevel::none;
     EdgeWidth                   edge_width              = EdgeWidth::adaptive;
     EdgeIdEncoding              edge_id_encoding        = EdgeIdEncoding::positional;
+    DuplicateRemovalMode        duplicate_removal       = DuplicateRemovalMode::sorting;
+    /// Number of edges the hash set of the sampling based duplicate removal should hold. The pivot
+    /// weight realizing it is estimated from a random sample, so this is a guess, not a bound. The
+    /// approach only pays off while the set fits into cache.
+    std::size_t duplicate_removal_target_set_size = 100'000;
     tree_rooting::TreeRootingConfig tree_rooting_config;
     AlltoallConfig                  alltoall_config;
 };

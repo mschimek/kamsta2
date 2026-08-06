@@ -48,7 +48,8 @@ preprocessing_inplace(AlgoParameters const &algo_params, std::span<WEdge> edges,
     // edges is contracted in place, only its prefix remains
     auto [remaining_edges, local_mst_edges] = local_vertex_contraction(
         edges, vertex_range, algo_params.filtering_in_local_reduction, ctx,
-        algo_params.alltoall_config);
+        algo_params.alltoall_config, algo_params.duplicate_removal,
+        algo_params.duplicate_removal_target_set_size);
     edges = remaining_edges;
     mst_edges = std::move(local_mst_edges);
     break;

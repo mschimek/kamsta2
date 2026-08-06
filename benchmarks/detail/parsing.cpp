@@ -197,6 +197,24 @@ Parameters parse(std::span<char*> args) {
         ->transform(CLI::CheckedTransformer(string_map<kamsta::EdgeIdEncoding>(), CLI::ignore_case, normalize_hyphens)
         );
     app.add_option(
+           "--duplicate-removal",
+           params.algo_params.duplicate_removal,
+           "How parallel edges are removed in the local reduction [sorting, sampling]. sampling "
+           "prefilters the local parallel edges through a hash set before the sort."
+    )
+        ->transform(CLI::CheckedTransformer(
+            string_map<kamsta::DuplicateRemovalMode>(),
+            CLI::ignore_case,
+            normalize_hyphens
+        ));
+    app.add_option(
+        "--duplicate-removal-target-set-size",
+        params.algo_params.duplicate_removal_target_set_size,
+        "Number of edges the hash set of --duplicate-removal=sampling should hold. Realized via a "
+        "sampled pivot weight, so it is a guess, not a bound. The approach only pays off while the "
+        "set fits into cache."
+    );
+    app.add_option(
            "--debug-memory-consumption-level",
            params.algo_params.memory_log_level,
            "Level of memory consumption logging [no, on_root, all]."

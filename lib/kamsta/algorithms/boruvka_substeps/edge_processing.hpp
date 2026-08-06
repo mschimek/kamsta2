@@ -1,6 +1,12 @@
 #pragma once
 
+#include <random>
+#include <unordered_set>
+
+#include <ips4o/ips4o.hpp>
+
 #include "kamsta/algorithms/boruvka_substeps/component_root_computation.hpp"
+#include "kamsta/datastructures/vertex_range.hpp"
 #include "kamsta/definitions.hpp"
 #include "kamsta/edge_comparators.hpp"
 #include "kamsta/utils/mpi/shift_communication_patterns.hpp"
@@ -140,6 +146,29 @@ public:
     return edges.first(unique_edges.size());
   }
 
+  /// @brief Removes the duplicates from \param edges, which have to be sorted by (src, dst, weight).
+  /// Purely local, i.e. duplicates split between two ranks are not considered.
+  template <typename Edge>
+  static auto filter_sorted_edges(std::span<Edge const> edges) {
+    if (edges.empty()) {
+      return default_init_vector<Edge>{};
+    }
+    default_init_vector<std::uint8_t> is_unique(edges.size());
+    is_unique.front() = 1;
+
+    auto const less = SrcDstOrder<Edge>{};
+    parallel_for(1, is_unique.size(), [&](std::size_t index) {
+      // since edges are sorted this !less <==> equal
+      is_unique[index] = less(edges[index - 1], edges[index]);
+    });
+    std::size_t num_unique_edges = parlay::count(is_unique, 1);
+    default_init_vector<Edge> unique_edges(num_unique_edges);
+    auto elements_packed =
+        parlay::pack_into_uninitialized(edges, is_unique, unique_edges);
+    KASSERT(elements_packed == unique_edges.size());
+    return unique_edges;
+  }
+
 private:
   template <typename Edge>
   static std::span<Edge const>
@@ -167,25 +196,90 @@ private:
     }
     return std::span<Edge const>(begin, end);
   }
-  template <typename Edge>
-  static auto filter_sorted_edges(std::span<Edge const> edges) {
-    if (edges.empty()) {
-      return default_init_vector<Edge>{};
-    }
-    default_init_vector<std::uint8_t> is_unique(edges.size());
-    is_unique.front() = 1;
-
-    auto const less = SrcDstOrder<Edge>{};
-    parallel_for(1, is_unique.size(), [&](std::size_t index) {
-      // since edges are sorted this !less <==> equal
-      is_unique[index] = less(edges[index - 1], edges[index]);
-    });
-    std::size_t num_unique_edges = parlay::count(is_unique, 1);
-    default_init_vector<Edge> unique_edges(num_unique_edges);
-    auto elements_packed =
-        parlay::pack_into_uninitialized(edges, is_unique, unique_edges);
-    KASSERT(elements_packed == unique_edges.size());
-    return unique_edges;
-  }
 };
+
+namespace edge_processing {
+
+namespace internal {
+/// @brief (src, dst) of an edge, both relative to the vertex range, in one 64 bit value.
+template <typename EdgeType>
+VId combined_id(EdgeType const &edge, VertexRange const &vertex_range) {
+  return pack_endpoints(vertex_range.to_local_index(edge.get_src()),
+                        vertex_range.to_local_index(edge.get_dst()));
+}
+
+/// @brief Weight quantile below which roughly \param target_set_size edges are expected to lie.
+/// Estimated from a random sample of \param edges, so the actual number can differ, in particular
+/// as all edges tied with the pivot weight fall below it.
+template <typename EdgeType>
+Weight determine_pivot(std::span<EdgeType const> edges, std::size_t target_set_size) {
+  if (edges.empty()) {
+    return 1;
+  }
+  std::mt19937                               gen(0);
+  std::uniform_int_distribution<std::size_t> distrib(0, edges.size() - 1);
+  std::size_t const                          sample_size =
+      std::min(edges.size(),
+               std::max(std::size_t{2000}, static_cast<std::size_t>(edges.size() * 0.005)));
+  default_init_vector<EdgeType> sample(sample_size);
+  for (std::size_t i = 0; i < sample_size; ++i) {
+    sample[i] = edges[distrib(gen)];
+  }
+  ips4o::parallel::sort(sample.begin(), sample.end(), WeightOrder<EdgeType>{});
+  double const quantile =
+      std::min(1.0, static_cast<double>(target_set_size) / static_cast<double>(edges.size()));
+  std::size_t const index = std::min(
+      sample_size - 1, static_cast<std::size_t>(quantile * static_cast<double>(sample_size)));
+  return sample[index].get_weight();
+}
+} // namespace internal
+
+/// @brief Removing parallel edges (u,v) keeping only the lightest among them is a bottleneck for
+/// graphs with high locality. Sampling based alternative:
+/// 1. determine a pivot weight partitioning the edges into E_< and E_> with E_< << E_>
+/// 2. remove the duplicates in E_< via sorting and store the remaining edges in a set
+/// 3. scan over E_> removing all edges already contained in the set
+/// 4. remove the duplicates in the remaining edges via sorting (left to the caller)
+///
+/// Only pays off while the set fits into cache, hence the bound on its size; plain sorting is
+/// faster otherwise.
+///
+/// Drops the parallel edges of \param edges that a lighter sampled edge already covers. The
+/// survivors are written back and \param edges is shrunk to them. Only edges strictly contained in
+/// \param vertex_range are considered, so duplicates split between two ranks stay for the sorting
+/// based removal, as do the edges not covered by the sample.
+template <typename EdgeType>
+void prefilter_parallel_edges_mutating(std::span<EdgeType> &edges,
+                                       VertexRange const   &vertex_range,
+                                       std::size_t          target_set_size) {
+  auto const pivot = internal::determine_pivot(std::span<EdgeType const>{edges}, target_set_size);
+  auto const is_sampled = [&](EdgeType const &edge) {
+    return vertex_range.is_strictly_contained(edge) && edge.get_weight() <= pivot;
+  };
+  auto sampled_edges = parlay::filter(edges, is_sampled);
+  ips4o::parallel::sort(sampled_edges.begin(), sampled_edges.end(), SrcDstWeightOrder<EdgeType>{});
+  auto const unique_sampled_edges = DuplicateRemoval::filter_sorted_edges(
+      std::span<EdgeType const>{sampled_edges.data(), sampled_edges.size()});
+
+  std::unordered_set<VId> covered_edges;
+  covered_edges.reserve(unique_sampled_edges.size());
+  for (auto const &edge : unique_sampled_edges) {
+    covered_edges.insert(internal::combined_id(edge, vertex_range));
+  }
+  auto const is_not_covered = [&](EdgeType const &edge) {
+    return !vertex_range.is_strictly_contained(edge) ||
+           covered_edges.find(internal::combined_id(edge, vertex_range)) == covered_edges.end();
+  };
+  auto const remaining_edges = parlay::filter(edges, is_not_covered);
+
+  KASSERT(unique_sampled_edges.size() + remaining_edges.size() <= edges.size());
+  parallel_for(0, unique_sampled_edges.size(),
+               [&](std::size_t i) { edges[i] = unique_sampled_edges[i]; });
+  std::size_t const offset = unique_sampled_edges.size();
+  parallel_for(0, remaining_edges.size(),
+               [&](std::size_t i) { edges[offset + i] = remaining_edges[i]; });
+  edges = edges.first(offset + remaining_edges.size());
+}
+
+} // namespace edge_processing
 } // namespace kamsta

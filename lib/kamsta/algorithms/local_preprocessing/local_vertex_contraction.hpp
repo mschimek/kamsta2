@@ -5,6 +5,7 @@
 
 #include "kamsta/algorithms/boruvka_substeps/edge_processing.hpp"
 #include "kamsta/algorithms/boruvka_substeps/exchange_vertex_names.hpp"
+#include "kamsta/algorithms/parameters.hpp"
 #include "kamsta/algorithms/local_preprocessing/local_reduction_boruvka.hpp"
 #include "kamsta/datastructures/distributed_graph.hpp"
 #include "kamsta/datastructures/edge_view.hpp"
@@ -130,7 +131,9 @@ auto local_vertex_contraction(
     VertexRange         vertex_range,
     bool /*use_filtering*/,
     mpi::CommCtxView      ctx,
-    AlltoallConfig const& alltoall_config
+    AlltoallConfig const& alltoall_config,
+    DuplicateRemovalMode  duplicate_removal,
+    std::size_t           target_set_size
 ) -> std::pair<std::span<EdgeType>, default_init_vector<EdgeType>> {
     using namespace kamping::measurements;
     timer().synchronize_and_start("sorting");
@@ -191,6 +194,12 @@ auto local_vertex_contraction(
         .append("num_edges_after_local_mst_before_deduplication", static_cast<std::int64_t>(edges.size()), agg_ops);
 
     timer().synchronize_and_start("duplicate_removal");
+    if (duplicate_removal == DuplicateRemovalMode::sampling) {
+        timer().start("prefilter_parallel_edges");
+        edge_processing::prefilter_parallel_edges_mutating(edges, vertex_range, target_set_size);
+        counter().append("num_edges_after_prefiltering", static_cast<std::int64_t>(edges.size()), agg_ops);
+        timer().stop_and_append();
+    }
     timer().start("sorting_graph_edges");
     ips4o::parallel::sort(edges.begin(), edges.end(), SrcDstWeightOrder<EdgeType>{});
     timer().stop_and_append();
