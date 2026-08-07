@@ -1,6 +1,6 @@
 {
     "version": 9,
-    "include": ["benchmark_support/cmake/presets/flags.json"],
+    "include": ["cmake/presets/mst-benchmark-support-flags.json"],
     "configurePresets": [
         {
             "name": "base",

@@ -62,38 +62,3 @@ jobs:
       run: |
         echo "nproc: $(nproc)"
         ctest --test-dir build --output-on-failure --timeout 300 -j $(nproc)
-
-  # benchmark_support/ is meant to be liftable into its own repository as a plain copy. Building
-  # it with no enclosing project is the only thing that keeps that true.
-  benchmark-support-standalone:
-    runs-on: ubuntu-24.04
-
-    steps:
-    - uses: actions/checkout@v4
-
-    - name: setup-mpi
-      uses: mpi4py/setup-mpi@v1
-      with:
-        mpi: openmpi
-
-    - name: install-dependencies
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y libomp-dev
-
-    - name: export-compiler
-      run: |
-        echo CXX=g++-14 >> $GITHUB_ENV
-        echo CC=gcc-14 >> $GITHUB_ENV
-        echo OMPI_CXX=g++-14 >> $GITHUB_ENV
-        echo OMPI_CC=gcc-14 >> $GITHUB_ENV
-
-    - name: cmake
-      run: |
-        cmake -S benchmark_support -B build-standalone \
-          -DCMAKE_BUILD_TYPE=Debug \
-          -DCMAKE_CXX_COMPILER=g++-14 \
-          -DCMAKE_C_COMPILER=gcc-14
-
-    - name: build
-      run: cmake --build build-standalone --parallel

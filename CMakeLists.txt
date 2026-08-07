@@ -198,7 +198,27 @@ endif()
 add_subdirectory(lib)
 
 if(KAMSTA_BUILD_BENCHMARKS)
-  add_subdirectory(benchmark_support)
+  FetchContent_Declare(
+    mst_benchmark_support
+    GIT_REPOSITORY https://github.com/mschimek/mst_benchmark_support.git
+    GIT_TAG c87601b)
+  FetchContent_MakeAvailable(mst_benchmark_support)
+
+  # cmake/presets/mst-benchmark-support-flags.json is a verbatim copy of the support library's
+  # own flags preset. It has to be a copy: CMakePresets "include" is resolved before configure,
+  # so it cannot point into the not-yet-fetched source tree. Warn when the copy goes stale.
+  FetchContent_GetProperties(mst_benchmark_support SOURCE_DIR _mst_bs_src)
+  execute_process(
+    COMMAND ${CMAKE_COMMAND} -E compare_files
+            "${CMAKE_CURRENT_LIST_DIR}/cmake/presets/mst-benchmark-support-flags.json"
+            "${_mst_bs_src}/cmake/presets/flags.json"
+    RESULT_VARIABLE _mst_bs_presets_differ
+    OUTPUT_QUIET ERROR_QUIET)
+  if(NOT _mst_bs_presets_differ EQUAL 0)
+    message(WARNING "cmake/presets/mst-benchmark-support-flags.json differs from the fetched "
+                    "mst_benchmark_support copy — re-sync it to keep the build flags aligned.")
+  endif()
+
   add_subdirectory(benchmarks)
 endif()
 
