@@ -65,7 +65,7 @@ auto partition(std::span<EdgeType> edges, double balance_ratio = 0.25) {
 
 template <typename EdgeType>
 std::span<EdgeType>
-filter(std::span<EdgeType> edges, std::span<std::atomic<VId>> parents, VertexRange vertex_range, Weight pivot) {
+filter(std::span<EdgeType> edges, std::span<std::atomic<VId>> parents, VertexRange vertex_range) {
     auto vertex_normalizer = [&](VId v) {
         return vertex_range.to_local_index(v);
     };
@@ -73,12 +73,11 @@ filter(std::span<EdgeType> edges, std::span<std::atomic<VId>> parents, VertexRan
     // spdlog::get("gather")->debug("edges: {}", vertex_range);
     // spdlog::get("gather")->debug("parents: {}", parents);
     parallel_for(0, edges.size(), [&](size_t i) {
-        auto&      e        = edges[i];
-        VId const  u        = vertex_normalizer(e.get_src());
-        VId const  v        = vertex_normalizer(e.get_dst());
-        bool const is_light = e.get_weight() <= pivot; // will be filtered out
-        VId const  new_u    = is_light ? VId{0u} : parents[u].load(std::memory_order_relaxed);
-        VId const  new_v    = is_light ? VId{0u} : parents[v].load(std::memory_order_relaxed);
+        auto&     e     = edges[i];
+        VId const u     = vertex_normalizer(e.get_src());
+        VId const v     = vertex_normalizer(e.get_dst());
+        VId const new_u = parents[u].load(std::memory_order_relaxed);
+        VId const new_v = parents[v].load(std::memory_order_relaxed);
         e.set_src(new_u);
         e.set_dst(new_v);
     });
@@ -99,11 +98,11 @@ filter(std::span<EdgeType> edges, std::span<std::atomic<VId>> parents, VertexRan
 /// edges no longer reference them.
 template <bool use_global_edge_id, typename EdgeType>
 void filter_boruvka_respecting_cutedges_rec(
-    LocalBoruvkaData&  data,
+    LocalBoruvkaData&   data,
     EdgeData<EdgeType>& edge_data,
-    BoruvkaResult&     result,
-    VertexRange const& vertex_range,
-    double             basecase_degree_threshold
+    BoruvkaResult&      result,
+    VertexRange const&  vertex_range,
+    double              basecase_degree_threshold
 ) {
     using namespace kamping::measurements;
     auto run_boruvka = [&](EdgeData<EdgeType>& edges_of_phase) {
@@ -125,10 +124,10 @@ void filter_boruvka_respecting_cutedges_rec(
     timer().start("filter_boruvka_partition");
     auto [light_range, heavy_range, is_balanced, pivot] = partition(edge_data.edges());
     timer().stop_and_add();
+    counter().add("local_filter_boruvka_partitions", 1, kamsta::measurements::min_max_sum_agg_ops());
     if (!is_balanced) {
         return run_boruvka(edge_data);
     }
-    counter().add("local_filter_boruvka_partitions", 1, kamsta::measurements::min_max_sum_agg_ops());
 
     {
         EdgeData<EdgeType> light_edges_data(light_range);
@@ -143,7 +142,7 @@ void filter_boruvka_respecting_cutedges_rec(
     }
     {
         timer().start("filter_boruvka_filter");
-        heavy_range = filter(heavy_range, data.parents(), vertex_range, pivot);
+        heavy_range = filter(heavy_range, data.parents(), vertex_range);
         timer().stop_and_add();
         EdgeData<EdgeType> heavy_edges_data(heavy_range);
         run_boruvka(heavy_edges_data);
@@ -169,6 +168,8 @@ default_init_vector<GlobalEdgeId> filter_boruvka_respecting_cutedges(
     for (auto const& phase: {"filter_boruvka_partition", "filter_boruvka_filter", "filter_boruvka_contract"}) {
         timer().start(phase);
         timer().stop_and_add();
+
+        counter().add("local_filter_boruvka_partitions", 0, kamsta::measurements::min_max_sum_agg_ops());
     }
 
     std::size_t const n_initial = vertex_range.size();
