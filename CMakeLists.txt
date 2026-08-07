@@ -2,7 +2,9 @@ cmake_minimum_required(VERSION 3.26)
 project(kamsta LANGUAGES CXX)
 
 option(KAMSTA_BUILD_BENCHMARKS "Build benchmarks" ${PROJECT_IS_TOP_LEVEL})
-option(KAMSTA_BUILD_TESTS "Build tests" ON)
+# Must not default to ON: as a subproject this would build kamsta's gtest suite and call
+# enable_testing()/include(CTest) from a subdirectory of the consumer.
+option(KAMSTA_BUILD_TESTS "Build tests" ${PROJECT_IS_TOP_LEVEL})
 
 include(FetchContent)
 

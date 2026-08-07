@@ -103,8 +103,9 @@ NLOHMANN_JSON_SERIALIZE_ENUM(CheckLevel,
                               {CheckLevel::check_consistency,
                                "check_consistency"}})
 
+// Fields listed here are the only ones that reach the report — keep in sync with Parameters.
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     Parameters, i_mpi_adjust_alltoallv, git_tag, kagen_option_string, num_iterations, num_pe,
-    num_threads, check_level, spdlog_level,
+    num_threads, json_output_path, check_level, spdlog_level,
     algorithm, regenerate_input, algo_params)
 } // namespace mst::benchmark

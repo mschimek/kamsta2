@@ -7,7 +7,6 @@
 #include "kamsta/algorithms/parameters.hpp"
 
 namespace mst::benchmark {
-enum class Graphtype { gnm, rgg2d, rgg3d, rhg, rmat, grid2d };
 enum class CheckLevel { no_checks, check_result, check_consistency };
 enum class Algorithm {
     boruvka,
@@ -27,12 +26,10 @@ struct Parameters {
     }();
     std::string git_tag = std::string(git::CommitSHA1().substr(0, 8)) + (git::AnyUncommittedChanges() ? "-dirty" : "");
     std::string kagen_option_string;
-    Graphtype   graphtype                      = Graphtype::gnm;
     std::size_t num_iterations                 = 1;
-    std::size_t maximum_weight                 = 1u << 15;
     std::size_t num_pe                         = 1;
     std::size_t num_threads                    = 1;
-    std::string json_output_path               = "stdcout";
+    std::string json_output_path               = "stdout";
     spdlog::level::level_enum spdlog_level     = spdlog::level::level_enum::info;
     CheckLevel                check_level      = CheckLevel::no_checks;
     Algorithm                 algorithm        = Algorithm::boruvka;

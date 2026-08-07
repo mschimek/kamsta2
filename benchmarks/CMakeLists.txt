@@ -35,9 +35,9 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(nlohmann_json cli11 kamping-spdlog-adapter
                            kamping-nlohmann-json-adapter magic-enum)
 
-add_executable(${CMAKE_PROJECT_NAME}_benchmark)
+add_executable(${PROJECT_NAME}_benchmark)
 target_sources(
-  ${CMAKE_PROJECT_NAME}_benchmark
+  ${PROJECT_NAME}_benchmark
   PRIVATE mst.cpp
           detail/algorithm.cpp
           detail/algorithm_boruvka.cpp
@@ -63,8 +63,8 @@ target_sources(
           detail/result_verification.hpp)
 
 target_link_libraries(
-  ${CMAKE_PROJECT_NAME}_benchmark
-  PRIVATE ${CMAKE_PROJECT_NAME}_mst_algorithms
+  ${PROJECT_NAME}_benchmark
+  PRIVATE ${PROJECT_NAME}::mst_algorithms
           cmake_git_version_tracking
           kamping::kamping
           parlay
@@ -77,8 +77,8 @@ target_link_libraries(
           kamping::nlohmann-json-adapter
           magic_enum::magic_enum
           kassert::kassert)
-target_compile_features(${CMAKE_PROJECT_NAME}_benchmark PRIVATE cxx_std_23)
-target_compile_options(${CMAKE_PROJECT_NAME}_benchmark
+target_compile_features(${PROJECT_NAME}_benchmark PRIVATE cxx_std_23)
+target_compile_options(${PROJECT_NAME}_benchmark
                        PRIVATE ${KAMSTA_WARNINGS})
-target_compile_definitions(${CMAKE_PROJECT_NAME}_benchmark
+target_compile_definitions(${PROJECT_NAME}_benchmark
                            PRIVATE SPDLOG_ACTIVE_LEVEL=${SPDLOG_ACTIVE_LEVEL})

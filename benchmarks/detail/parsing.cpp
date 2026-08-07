@@ -35,6 +35,7 @@ inline std::map<std::string, Algorithm> string_algorithm{
     {"boruvka-debug", Algorithm::boruvka_debug},
     {"filter-boruvka", Algorithm::filter_boruvka},
     {"filter-boruvka-debug", Algorithm::filter_boruvka_debug},
+    {"boruvka-allreduce", Algorithm::boruvka_allreduce},
     {"gather-kruskal", Algorithm::gather_kruskal}
 };
 
@@ -241,7 +242,6 @@ Parameters parse(std::span<char*> args) {
     )
         ->transform(CLI::CheckedTransformer(string_map<kamsta::GridCommMode>(), CLI::ignore_case, normalize_hyphens));
     app.add_option("--json-output-path", params.json_output_path, "path to json output");
-    app.add_option("--max-weight", params.maximum_weight, "maximum weight of an edge");
 
     params.algo_params.innermost_communicator_size = get_max_ranks_per_node();
     auto* innermost_comm_size_opt                  = app.add_option(
