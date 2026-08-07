@@ -1,5 +1,6 @@
 {
     "version": 9,
+    "include": ["benchmark_support/cmake/presets/flags.json"],
     "configurePresets": [
         {
             "name": "base",
@@ -13,12 +14,10 @@
                 "WARNINGS": "$env{COMMON_WARNINGS};$env{DEV_ERROR_WARNINGS};$env{SUGGESTION_WARNINGS};$env{PERFORMANCE_WARNINGS}"
             },
             "cacheVariables": {
-                "CMAKE_EXPORT_COMPILE_COMMANDS": true,
                 "PARLAY_OPENMP": "ON",
                 "PARLAY_OPENMP_NO_TASKLOOP": "ON",
                 "IPS4O_USE_OPENMP": true,
-                "IPS4O_USE_MCX16": true,
-                "CMAKE_CXX_STANDARD": "23"
+                "IPS4O_USE_MCX16": true
             },
             "warnings": {
                 "dev": true,
@@ -28,45 +27,30 @@
         }, {
             "name": "dev",
             "displayName": "Dev Build",
-            "inherits": "base",
+            "inherits": ["base", "mst-flags-dev"],
             "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug",
-                "CMAKE_CXX_FLAGS": "-g -Og -march=native -DKASSERT_ASSERTION_LEVEL=30",
-                "SPDLOG_ACTIVE_LEVEL": "SPDLOG_LEVEL_DEBUG",
                 "KAMSTA_WARNINGS": "$env{WARNINGS}"
             }
         }, {
             "name": "experiments",
             "displayName": "Release Build",
-            "inherits": "base",
+            "inherits": ["base", "mst-flags-experiments"],
             "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Release",
-                "SPDLOG_ACTIVE_LEVEL": "SPDLOG_LEVEL_INFO",
-                "CMAKE_CXX_FLAGS_RELEASE": "-DNDEBUG -O3 -march=native -DKASSERT_ASSERTION_LEVEL=0 -Wno-alloc-size-larger-than",
-                "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON",
                 "KAMSTA_WARNINGS": "$env{WARNINGS}",
                 "KAMSTA_BUILD_BENCHMARKS": "ON"
             }
         }, {
             "name": "release-with-kassert",
             "displayName": "Release Build with KAssertions",
-            "inherits": "base",
+            "inherits": ["base", "mst-flags-release-with-kassert"],
             "cacheVariables": {
                 "KAMPING_ASSERTION_LEVEL": "heavy",
-                "CMAKE_BUILD_TYPE": "Release",
-                "CMAKE_CXX_FLAGS": "-DNDEBUG -gdwarf-3 -g -O3 -march=native -DKASSERT_ASSERTION_LEVEL=30 -Wno-alloc-size-larger-than",
-                "SPDLOG_ACTIVE_LEVEL": "SPDLOG_LEVEL_DEBUG",
-                "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON",
                 "KAMSTA_WARNINGS": "$env{WARNINGS}"
             }
         }, {
             "name": "asan",
             "displayName": "Address Sanitizer",
-            "inherits": "base",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Release",
-                "CMAKE_CXX_FLAGS": "-fsanitize=address,pointer-compare,pointer-subtract -fsanitize-address-use-after-scope -fstack-protector-strong -DKASSERT_ASSERTION_LEVEL=30"
-            }
+            "inherits": ["base", "mst-flags-asan"]
         }
     ],
     "buildPresets": [
