@@ -1,0 +1,25 @@
+// Generated from build_config.hpp.in — do not edit.
+#pragma once
+
+#include <nlohmann/json.hpp>
+
+namespace mst::benchmark {
+
+/// Compile settings of this binary, emitted into every report so that "the competitor ran with
+/// the same flags" is checkable in the data instead of maintained by discipline.
+///
+/// Scope: this describes the harness and whatever is compiled alongside it. A competitor library
+/// built by its own build system (CTF's ScaLAPACK stack, HyParII) is *not* covered.
+inline auto build_config_json() -> nlohmann::ordered_json {
+    nlohmann::ordered_json json;
+    json["build_type"]              = "@CMAKE_BUILD_TYPE@";
+    json["cxx_compiler"]            = "@CMAKE_CXX_COMPILER_ID@ @CMAKE_CXX_COMPILER_VERSION@";
+    json["cxx_flags"]               = "@CMAKE_CXX_FLAGS@";
+    json["cxx_flags_build_type"]    = "@MST_BENCHMARK_SUPPORT_CXX_FLAGS_CONFIG@";
+    json["interprocedural_optimization"] = "@CMAKE_INTERPROCEDURAL_OPTIMIZATION@";
+    json["kagen_version"]           = "@MST_BENCHMARK_SUPPORT_KAGEN_VERSION@";
+    json["support_lib_version"]     = "@MST_BENCHMARK_SUPPORT_VERSION@";
+    return json;
+}
+
+} // namespace mst::benchmark

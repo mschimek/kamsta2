@@ -198,6 +198,8 @@ endif()
 add_subdirectory(lib)
 
 if(KAMSTA_BUILD_BENCHMARKS)
+  set(MST_BENCHMARK_SUPPORT_WARNINGS ${KAMSTA_WARNINGS})
+  add_subdirectory(benchmark_support)
   add_subdirectory(benchmarks)
 endif()
 

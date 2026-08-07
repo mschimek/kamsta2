@@ -1,6 +1,11 @@
 #pragma once
 
 #include <memory>
-#include "./algorithm.hpp"
 
-std::unique_ptr<AbstractAlgorithm> get_algorithm(mst::benchmark::Parameters const& params);
+#include "detail/algorithm.hpp"
+
+namespace mst::benchmark {
+
+auto get_algorithm(KamstaConfig const& config) -> std::unique_ptr<KamstaAbstractAlgorithm>;
+
+} // namespace mst::benchmark

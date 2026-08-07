@@ -1,0 +1,50 @@
+{
+    "version": 9,
+    "configurePresets": [
+        {
+            "name": "mst-flags-base",
+            "hidden": true,
+            "cacheVariables": {
+                "CMAKE_EXPORT_COMPILE_COMMANDS": true,
+                "CMAKE_CXX_STANDARD": "23"
+            }
+        }, {
+            "name": "mst-flags-dev",
+            "hidden": true,
+            "inherits": "mst-flags-base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_CXX_FLAGS": "-g -Og -march=native -DKASSERT_ASSERTION_LEVEL=30",
+                "SPDLOG_ACTIVE_LEVEL": "SPDLOG_LEVEL_DEBUG"
+            }
+        }, {
+            "name": "mst-flags-experiments",
+            "hidden": true,
+            "inherits": "mst-flags-base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_CXX_FLAGS_RELEASE": "-DNDEBUG -O3 -march=native -DKASSERT_ASSERTION_LEVEL=0 -Wno-alloc-size-larger-than",
+                "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON",
+                "SPDLOG_ACTIVE_LEVEL": "SPDLOG_LEVEL_INFO"
+            }
+        }, {
+            "name": "mst-flags-release-with-kassert",
+            "hidden": true,
+            "inherits": "mst-flags-base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_CXX_FLAGS": "-DNDEBUG -gdwarf-3 -g -O3 -march=native -DKASSERT_ASSERTION_LEVEL=30 -Wno-alloc-size-larger-than",
+                "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON",
+                "SPDLOG_ACTIVE_LEVEL": "SPDLOG_LEVEL_DEBUG"
+            }
+        }, {
+            "name": "mst-flags-asan",
+            "hidden": true,
+            "inherits": "mst-flags-base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_CXX_FLAGS": "-fsanitize=address,pointer-compare,pointer-subtract -fsanitize-address-use-after-scope -fstack-protector-strong -DKASSERT_ASSERTION_LEVEL=30"
+            }
+        }
+    ]
+}

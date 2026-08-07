@@ -1,14 +1,12 @@
 #pragma once
 
-#include "kamsta/definitions.hpp"
 #include <vector>
 
-namespace mst::benchmark {
-bool check_result(std::vector<kamsta::WEdge> const mst_edges,
-                  std::vector<kamsta::WEdge> const &input_edges);
+#include "kamsta/definitions.hpp"
 
-bool check_mst_edge_ids(
-    std::vector<
-        std::optional<kamsta::default_init_vector<kamsta::GlobalEdgeId>>> const
-        &mst_edges_ids_per_iter);
+namespace mst::benchmark {
+
+/// Reference check against kamsta's own Kruskal. Supplied to run_experiments as its Verifier.
+bool check_result(std::vector<kamsta::WEdge> const& mst_edges, std::vector<kamsta::WEdge> const& input_edges);
+
 } // namespace mst::benchmark
