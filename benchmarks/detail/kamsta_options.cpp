@@ -65,6 +65,12 @@ auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<vo
         "Use filtering in local reduction. Currently only support for "
         "local boruvka"
     );
+    app.add_flag(
+        "--compactify-vertices-in-local-reduction",
+        algo_params.local_reduction.compactify_vertices,
+        "Rename the vertices surviving the local contraction to a globally consecutive id space, "
+        "so that a rank's vertex range is as large as its number of vertices."
+    );
     app.add_option(
         "--local-filter-boruvka-basecase-degree-threshold",
         algo_params.local_reduction.filter_basecase_degree_threshold,

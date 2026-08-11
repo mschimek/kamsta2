@@ -32,28 +32,18 @@ enum class LocalReductionLevel : std::uint8_t {
     local_contraction_then_kruskal
 };
 enum class VertexCompactificationLevel { do_not_compact_in_first_round, compact_in_first_round };
-/// How parallel edges are removed in the local reduction. \c sampling prefilters the local parallel
-/// edges through a hash set before the sort, see \ref DuplicateRemovalViaSampling.
 enum class DuplicateRemovalMode : std::uint8_t { sorting, sampling };
-/// How the process grid is factored. Defined next to the grid itself; re-exported here because
-/// `AlgoParameters` (and the benchmark CLI) name it unqualified.
 using mpi::GridCommMode;
 
 /// @brief Everything controlling the local reduction applied before the distributed phases.
 struct LocalReductionParameters {
-    LocalReductionLevel level = LocalReductionLevel::none;
-    /// ratio of local to total number of edges below which the local reduction is skipped
-    double edge_threshold = 0.5;
-    /// how the parallel edges arising from the contraction are removed
-    DuplicateRemovalMode duplicate_removal = DuplicateRemovalMode::sorting;
-    /// number of edges the hash set of the sampling based duplicate removal should hold. The pivot
-    /// weight realizing it is estimated from a random sample, so this is a guess, not a bound. The
-    /// approach only pays off while the set fits into cache.
-    std::size_t duplicate_removal_target_set_size = 100'000;
-    bool        use_filtering                     = false;
-    /// average degree below which the local Boruvka stops partitioning and contracts the remaining
-    /// edges directly
-    double filter_basecase_degree_threshold = 3.0;
+    LocalReductionLevel  level                             = LocalReductionLevel::none;
+    double               edge_threshold                    = 0.5;
+    DuplicateRemovalMode duplicate_removal                 = DuplicateRemovalMode::sorting;
+    std::size_t          duplicate_removal_target_set_size = 100'000;
+    bool                 use_filtering                     = false;
+    double               filter_basecase_degree_threshold  = 3.0;
+    bool                 compactify_vertices               = false;
 };
 
 struct FilterBoruvkaParamters {
@@ -70,15 +60,15 @@ struct AlgoParameters {
         }
         distributed_boruvka_vertex_threshold = std::max(35'000ull, 2ull * kamping::world_size());
     }
-    std::size_t                 num_threads                          = 1;
-    GridCommMode                grid_comm_mode                       = GridCommMode::topology_aware;
-    std::size_t                 innermost_communicator_size          = 1;
-    std::size_t                 distributed_boruvka_vertex_threshold = 35'000;
-    bool                        enable_multilevel_sorting            = true;
-    std::size_t                 twolevel_sorting_threshold           = 1'000'000;
+    std::size_t                 num_threads                           = 1;
+    GridCommMode                grid_comm_mode                        = GridCommMode::topology_aware;
+    std::size_t                 innermost_communicator_size           = 1;
+    std::size_t                 distributed_boruvka_vertex_threshold  = 35'000;
+    bool                        enable_multilevel_sorting             = true;
+    std::size_t                 twolevel_sorting_threshold            = 1'000'000;
     FilterBoruvkaParamters      filter_parameters;
     LocalReductionParameters    local_reduction;
-    CompressionLevel            compression_level = CompressionLevel::do_not_compress;
+    CompressionLevel            compression_level       = CompressionLevel::do_not_compress;
     VertexCompactificationLevel vertex_compaction_level = VertexCompactificationLevel::do_not_compact_in_first_round;
     MemoryConsumptionLogLevel   memory_log_level        = MemoryConsumptionLogLevel::none;
     EdgeWidth                   edge_width              = EdgeWidth::adaptive;

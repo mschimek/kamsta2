@@ -40,7 +40,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     duplicate_removal,
     duplicate_removal_target_set_size,
     use_filtering,
-    filter_basecase_degree_threshold
+    filter_basecase_degree_threshold,
+    compactify_vertices
 )
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(

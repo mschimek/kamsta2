@@ -3,6 +3,7 @@
 #include <kamping/measurements/counter.hpp>
 #include <kamping/measurements/timer.hpp>
 
+#include "kamsta/algorithms/boruvka_substeps/compact_vertices.hpp"
 #include "kamsta/algorithms/boruvka_substeps/edge_processing.hpp"
 #include "kamsta/algorithms/boruvka_substeps/exchange_vertex_names.hpp"
 #include "kamsta/algorithms/parameters.hpp"
@@ -115,6 +116,55 @@ auto write_mst_edges(std::span<GlobalEdgeId> mst_ids, std::span<EdgeType> edges,
     return mst;
 }
 
+/// @brief Replaces the representatives in \param parents by ids from a globally consecutive range,
+/// so that the vertex range of the contracted graph is as large as its number of vertices.
+///
+/// A vertex survives the contraction iff it is its own representative. The boundary vertices of
+/// \param vertex_range always do: no relevant edge is incident to them, so the local Boruvka leaves
+/// them isolated - which is what lets the rank sharing such a vertex derive the same new id for it,
+/// exactly as in \ref CompactVertices. Numbering the survivors in id order keeps the renaming
+/// monotone, so a globally sorted edge array stays sorted.
+///
+/// The survivors are the roots of the contraction, which is a superset of the vertices that still
+/// have an edge afterwards: an id in \param vertex_range that carried no edge in the first place,
+/// or whose component was contracted in full, is numbered too. Both are second-order compared to
+/// the contracted vertices this removes.
+inline void compactify_parent_array(
+    std::span<std::atomic<VId>> parents,
+    VertexRange                 vertex_range,
+    bool                        owns_min_vertex,
+    mpi::CommCtxView            ctx
+) {
+    auto is_root = parlay::delayed_tabulate(parents.size(), [&](std::size_t i) {
+        return parents[i].load(std::memory_order_relaxed) == vertex_range.to_global_index(static_cast<LocalVId>(i));
+    });
+    auto const roots = parlay::pack_index<VId>(is_root);
+    KASSERT(
+        parents.empty() || (is_root[0] && is_root[parents.size() - 1u]),
+        "the boundary vertices have to survive, they are what the ranks sharing them agree on"
+    );
+    auto const name_range =
+        CompactVertices::compute_compact_name_range(roots.size(), owns_min_vertex, ctx);
+    kamping::measurements::counter().append(
+        "compactified_vertices",
+        static_cast<std::int64_t>(roots.size()),
+        {kamping::measurements::GlobalAggregationMode::sum,
+         kamping::measurements::GlobalAggregationMode::max,
+         kamping::measurements::GlobalAggregationMode::min}
+    );
+
+    // the new names go into a separate array: every entry of parents points to a root, so writing
+    // them back in place would race with the lookups below
+    default_init_vector<VId> new_names(parents.size());
+    parallel_for(0u, roots.size(), [&](std::size_t i) {
+        new_names[roots[i]] = name_range.first_local_id + i;
+    });
+    parallel_for(0u, parents.size(), [&](std::size_t i) {
+        auto const representative = parents[i].load(std::memory_order_relaxed);
+        parents[i].store(new_names[vertex_range.to_local_index(representative)], std::memory_order_relaxed);
+    });
+}
+
 inline void shift_parent_array(std::span<std::atomic<VId>> parents, VertexRange vertex_range) {
     parallel_for(0, parents.size(), [&](std::size_t i) {
         auto value = parents[i].load(std::memory_order_relaxed);
@@ -186,6 +236,13 @@ auto local_vertex_contraction(
 
     // no sort needed here: edges is sorted by (src, dst) above and filtering preserves that order
     DistributedGraph<EdgeType, compact_vertices> graph(std::move(non_relevant_edges));
+    if (algo_params.local_reduction.compactify_vertices) {
+        timer().start("compactify_vertices");
+        // renaming the representatives before they are published costs one exscan and rides on the
+        // name exchange below, instead of needing a second one
+        internal::compactify_parent_array(std::span{parents}, vertex_range, graph.owns_min_vertex(), ctx);
+        timer().stop_and_append();
+    }
     auto remote_vertex_representatives =
         ExchangeVertexNames{graph, ctx, algo_params.alltoall_config}.execute(parents);
     timer().stop_and_append();

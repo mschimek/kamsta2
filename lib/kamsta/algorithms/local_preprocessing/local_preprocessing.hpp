@@ -1,5 +1,6 @@
 #pragma once
 
+#include "kamsta/algorithms/parameters.hpp"
 #include "kamsta/datastructures/edge_view.hpp"
 #include "kamsta/definitions.hpp"
 #include "kamsta/utils/mpi/comm_ctx.hpp"

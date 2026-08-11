@@ -6,6 +6,8 @@
 #include <spdlog/sinks/stdout_color_sinks.h>
 
 #include "kamsta/algorithms/base_mst_algorithms.hpp"
+#include "kamsta/algorithms/edge_width.hpp"
+#include "kamsta/algorithms/local_preprocessing/dispatcher.hpp"
 #include "kamsta/algorithms/mst_algorithms.hpp"
 #include "kamsta/algorithms/parameters.hpp"
 #include "kamsta/definitions.hpp"
@@ -85,6 +87,43 @@ struct BoruvkaGraphTest : ::testing::TestWithParam<GraphAndWidth> {
 TEST_P(BoruvkaGraphTest, local_contraction) {
     auto params = make_params(kamsta::LocalReductionLevel::local_contraction);
     run_and_compare(params);
+}
+
+/// The reduction is what compactifies, so its locality threshold has to be disabled - otherwise
+/// these tests silently degrade into the ones without a reduction as soon as the graph is spread
+/// over enough ranks for most of its edges to be cut edges.
+kamsta::AlgoParameters compactifying_params(BoruvkaGraphTest& test) {
+    auto params                                = test.make_params(kamsta::LocalReductionLevel::local_contraction);
+    params.local_reduction.compactify_vertices = true;
+    params.local_reduction.edge_threshold      = 0.0;
+    return params;
+}
+
+TEST_P(BoruvkaGraphTest, local_contraction_with_compactification) {
+    run_and_compare(compactifying_params(*this));
+}
+
+TEST_P(BoruvkaGraphTest, filter_boruvka_with_compactification) {
+    run_and_compare(compactifying_params(*this), kamsta::filter_boruvka);
+}
+
+/// The compactification may only shrink the id space. It cannot be asserted to make it exactly
+/// dense: a vertex whose component is contracted in full, and one that carried no edge to begin
+/// with, are numbered as well but have no edge left to show up in.
+TEST_P(BoruvkaGraphTest, compactification_does_not_grow_the_id_space) {
+    using namespace kamping;
+    auto const max_vertex_after_reduction = [&](bool compactify) {
+        auto params                                = compactifying_params(*this);
+        params.local_reduction.compactify_vertices = compactify;
+        auto edges                                 = generate_graph(std::get<0>(GetParam()));
+
+        kamsta::mpi::MultithreadComm comm;
+        auto const                   comm_ctx = kamsta::make_comm_ctx(params, comm.mpi_communicator());
+        auto [remaining_edges, mst_edges] =
+            kamsta::preprocessing_inplace(params, std::span{edges}, comm_ctx.view());
+        return kamsta::global_max_vertex_id(remaining_edges, comm_ctx.view().comm());
+    };
+    EXPECT_LE(max_vertex_after_reduction(true), max_vertex_after_reduction(false));
 }
 
 TEST_P(BoruvkaGraphTest, no_reduction) {
