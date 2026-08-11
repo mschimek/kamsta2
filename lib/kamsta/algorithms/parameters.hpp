@@ -52,6 +52,23 @@ struct FilterBoruvkaParamters {
     std::size_t local_edge_threshold_number           = 10'000;
 };
 
+/// @brief The reduction \ref repeated_merging applies to a rank's edges at the beginning of a
+/// merging round.
+///
+/// `contraction` is \ref local_vertex_contraction, the only one that shrinks the vertex set (and
+/// the only one honoring \ref LocalReductionParameters::compactify_vertices on its own).
+/// `filter_only` is \ref discard_local_non_mst_edges, which needs no communication but leaves the
+/// vertices alone. `none` degenerates the algorithm into a `group_size`-ary tree gather and exists
+/// as a baseline for the merging mechanics.
+enum class MergingReduction : std::uint8_t { none, filter_only, contraction };
+
+/// @brief Everything controlling \ref repeated_merging.
+struct RepeatedMergingParameters {
+    /// Ranks folded into one leader per round, so the algorithm runs `ceil(log_group_size(p))` rounds.
+    std::size_t      group_size = 2;
+    MergingReduction reduction  = MergingReduction::contraction;
+};
+
 struct AlgoParameters {
     AlgoParameters() {
         KASSERT(kamping::mpi_env.initialized());
@@ -68,6 +85,7 @@ struct AlgoParameters {
     std::size_t                 twolevel_sorting_threshold            = 1'000'000;
     FilterBoruvkaParamters      filter_parameters;
     LocalReductionParameters    local_reduction;
+    RepeatedMergingParameters   repeated_merging;
     CompressionLevel            compression_level       = CompressionLevel::do_not_compress;
     VertexCompactificationLevel vertex_compaction_level = VertexCompactificationLevel::do_not_compact_in_first_round;
     MemoryConsumptionLogLevel   memory_log_level        = MemoryConsumptionLogLevel::none;

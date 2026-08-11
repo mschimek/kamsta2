@@ -74,3 +74,9 @@ kamsta_add_mpi_test(
     CORES 1 2 4 8
 )
 
+kamsta_add_mpi_test(
+    test_repeated_merging
+    FILES test_repeated_merging.cpp
+    CORES 1 2 4 6 8
+)
+

@@ -6,9 +6,9 @@
 #include "kamsta/algorithms/boruvka_substeps/compact_vertices.hpp"
 #include "kamsta/algorithms/boruvka_substeps/edge_processing.hpp"
 #include "kamsta/algorithms/boruvka_substeps/exchange_vertex_names.hpp"
-#include "kamsta/algorithms/parameters.hpp"
 #include "kamsta/algorithms/local_preprocessing/local_reduction_boruvka.hpp"
 #include "kamsta/algorithms/local_preprocessing/local_reduction_filter_boruvka.hpp"
+#include "kamsta/algorithms/parameters.hpp"
 #include "kamsta/datastructures/distributed_graph.hpp"
 #include "kamsta/datastructures/edge_view.hpp"
 
@@ -130,21 +130,17 @@ auto write_mst_edges(std::span<GlobalEdgeId> mst_ids, std::span<EdgeType> edges,
 /// or whose component was contracted in full, is numbered too. Both are second-order compared to
 /// the contracted vertices this removes.
 inline void compactify_parent_array(
-    std::span<std::atomic<VId>> parents,
-    VertexRange                 vertex_range,
-    bool                        owns_min_vertex,
-    mpi::CommCtxView            ctx
+    std::span<std::atomic<VId>> parents, VertexRange vertex_range, bool owns_min_vertex, mpi::CommCtxView ctx
 ) {
-    auto is_root = parlay::delayed_tabulate(parents.size(), [&](std::size_t i) {
+    auto       is_root = parlay::delayed_tabulate(parents.size(), [&](std::size_t i) {
         return parents[i].load(std::memory_order_relaxed) == vertex_range.to_global_index(static_cast<LocalVId>(i));
     });
-    auto const roots = parlay::pack_index<VId>(is_root);
+    auto const roots   = parlay::pack_index<VId>(is_root);
     KASSERT(
         parents.empty() || (is_root[0] && is_root[parents.size() - 1u]),
         "the boundary vertices have to survive, they are what the ranks sharing them agree on"
     );
-    auto const name_range =
-        CompactVertices::compute_compact_name_range(roots.size(), owns_min_vertex, ctx);
+    auto const name_range = CompactVertices::compute_compact_name_range(roots.size(), owns_min_vertex, ctx);
     kamping::measurements::counter().append(
         "compactified_vertices",
         static_cast<std::int64_t>(roots.size()),
@@ -156,9 +152,7 @@ inline void compactify_parent_array(
     // the new names go into a separate array: every entry of parents points to a root, so writing
     // them back in place would race with the lookups below
     default_init_vector<VId> new_names(parents.size());
-    parallel_for(0u, roots.size(), [&](std::size_t i) {
-        new_names[roots[i]] = name_range.first_local_id + i;
-    });
+    parallel_for(0u, roots.size(), [&](std::size_t i) { new_names[roots[i]] = name_range.first_local_id + i; });
     parallel_for(0u, parents.size(), [&](std::size_t i) {
         auto const representative = parents[i].load(std::memory_order_relaxed);
         parents[i].store(new_names[vertex_range.to_local_index(representative)], std::memory_order_relaxed);
@@ -178,10 +172,7 @@ inline void shift_parent_array(std::span<std::atomic<VId>> parents, VertexRange 
 /// in place; the returned span is the prefix of \param edges holding the remaining edges.
 template <typename EdgeType>
 auto local_vertex_contraction(
-    std::span<EdgeType>   edges,
-    VertexRange           vertex_range,
-    AlgoParameters const& algo_params,
-    mpi::CommCtxView      ctx
+    std::span<EdgeType> edges, VertexRange vertex_range, AlgoParameters const& algo_params, mpi::CommCtxView ctx
 ) -> std::pair<std::span<EdgeType>, default_init_vector<EdgeType>> {
     using namespace kamping::measurements;
     timer().synchronize_and_start("sorting");
@@ -227,8 +218,7 @@ auto local_vertex_contraction(
     timer().stop_and_append();
     timer().start("local_reduction_write_mst_edges");
     internal::shift_parent_array(std::span{parents}, vertex_range);
-    auto mst_edges_ =
-        internal::write_mst_edges(std::span{mst_edges_from_contraction}, edges, shifted_vertex_range);
+    auto mst_edges_ = internal::write_mst_edges(std::span{mst_edges_from_contraction}, edges, shifted_vertex_range);
     timer().stop_and_append();
 
     timer().synchronize_and_start("exchange_vertex_names");
@@ -243,8 +233,7 @@ auto local_vertex_contraction(
         internal::compactify_parent_array(std::span{parents}, vertex_range, graph.owns_min_vertex(), ctx);
         timer().stop_and_append();
     }
-    auto remote_vertex_representatives =
-        ExchangeVertexNames{graph, ctx, algo_params.alltoall_config}.execute(parents);
+    auto remote_vertex_representatives = ExchangeVertexNames{graph, ctx, algo_params.alltoall_config}.execute(parents);
     timer().stop_and_append();
 
     timer().synchronize_and_start("rename");
@@ -261,15 +250,22 @@ auto local_vertex_contraction(
     if (algo_params.local_reduction.duplicate_removal == DuplicateRemovalMode::sampling) {
         timer().start("prefilter_parallel_edges");
         edge_processing::prefilter_parallel_edges_mutating(
-            edges, vertex_range, algo_params.local_reduction.duplicate_removal_target_set_size);
+            edges,
+            vertex_range,
+            algo_params.local_reduction.duplicate_removal_target_set_size
+        );
         counter().append("num_edges_after_prefiltering", static_cast<std::int64_t>(edges.size()), agg_ops);
         timer().stop_and_append();
     }
     timer().start("sorting_graph_edges");
     ips4o::parallel::sort(edges.begin(), edges.end(), SrcDstWeightOrder<EdgeType>{});
     timer().stop_and_append();
-    timer().synchronize_and_start("remove_duplicates");
-    edges = DuplicateRemoval::execute_inplace(edges, ctx.comm());
+    timer().start("remove_duplicates");
+    // edges not strictly contained are not altered at all - no need to deduplicate them.
+    edges = DuplicateRemoval::execute_strictly_contained_inplace(
+        edges,
+        VertexRange{std::span<EdgeType const>{edges}, true}
+    );
     timer().stop_and_append();
     timer().stop_and_append();
     // return std::pair{std::move(combined_edges), std::move(mst_edges_)};

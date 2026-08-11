@@ -44,11 +44,21 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     compactify_vertices
 )
 
+NLOHMANN_JSON_SERIALIZE_ENUM(
+    MergingReduction,
+    {{MergingReduction::none, "none"},
+     {MergingReduction::filter_only, "filter_only"},
+     {MergingReduction::contraction, "contraction"}}
+)
+
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(RepeatedMergingParameters, group_size, reduction)
+
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     AlgoParameters,
     distributed_boruvka_vertex_threshold,
     compression_level,
     local_reduction,
+    repeated_merging,
     vertex_compaction_level,
     enable_multilevel_sorting,
     twolevel_sorting_threshold,
@@ -105,7 +115,15 @@ NLOHMANN_JSON_SERIALIZE_ENUM(CompressionLevel, {{CompressionLevel::do_not_compre
 
 namespace mst::benchmark {
 
-enum class Algorithm { boruvka, boruvka_debug, filter_boruvka, filter_boruvka_debug, boruvka_allreduce, gather_kruskal };
+enum class Algorithm {
+    boruvka,
+    boruvka_debug,
+    filter_boruvka,
+    filter_boruvka_debug,
+    boruvka_allreduce,
+    repeated_merging,
+    gather_kruskal
+};
 
 /// kamsta's algorithm selection and knobs. Reaches the report through
 /// AbstractAlgorithm::config_json(), the same seam a competitor binary uses.
@@ -121,6 +139,7 @@ NLOHMANN_JSON_SERIALIZE_ENUM(
      {Algorithm::filter_boruvka, "Filter-Boruvka"},
      {Algorithm::filter_boruvka_debug, "Filter-Boruvka-Debug"},
      {Algorithm::boruvka_allreduce, "Boruvka-Allreduce"},
+     {Algorithm::repeated_merging, "Repeated-Merging"},
      {Algorithm::gather_kruskal, "Gather-Kruskal"}}
 )
 

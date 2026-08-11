@@ -70,6 +70,12 @@ public:
     void run() override;
 };
 
+class RepeatedMerging : public KamstaAlgorithm {
+public:
+    using KamstaAlgorithm::KamstaAlgorithm;
+    void run() override;
+};
+
 class GatheringKruskal : public KamstaAlgorithm {
 public:
     using KamstaAlgorithm::KamstaAlgorithm;

@@ -14,6 +14,7 @@ target_sources(
           kamsta/algorithms/tree_rooting/pointer_doubling.cpp
           kamsta/datastructures/distributed_parent_array.cpp
           kamsta/algorithms/dense_mst_algorithms/boruvka_allreduce.cpp
+          kamsta/algorithms/dense_mst_algorithms/repeated_merging.cpp
           kamsta/algorithms/local_preprocessing/local_edge_reduction.cpp
           kamsta/algorithms/local_preprocessing/local_vertex_contraction.cpp
           kamsta/algorithms/filter_substeps/edge_partitioning.cpp

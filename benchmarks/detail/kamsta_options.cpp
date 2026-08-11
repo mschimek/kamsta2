@@ -2,6 +2,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <string>
 
 #include <kamping/communicator.hpp>
@@ -25,6 +26,7 @@ std::map<std::string, Algorithm> const string_algorithm{
     {"filter-boruvka", Algorithm::filter_boruvka},
     {"filter-boruvka-debug", Algorithm::filter_boruvka_debug},
     {"boruvka-allreduce", Algorithm::boruvka_allreduce},
+    {"repeated-merging", Algorithm::repeated_merging},
     {"gather-kruskal", Algorithm::gather_kruskal}
 };
 
@@ -77,6 +79,23 @@ auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<vo
         "Avg. degree below which the local filter-Boruvka stops partitioning and contracts the "
         "remaining edges directly."
     );
+    app.add_option(
+        "--merging-group-size",
+        algo_params.repeated_merging.group_size,
+        "Number of ranks --algorithm=repeated-merging folds into one leader per round, so it runs "
+        "ceil(log_groupsize(p)) rounds."
+    )
+        ->check(CLI::Range(std::size_t{2}, std::numeric_limits<std::size_t>::max()));
+    app.add_option(
+           "--merging-reduction",
+           algo_params.repeated_merging.reduction,
+           "Reduction --algorithm=repeated-merging applies before folding a group [none, filter_only, "
+           "contraction]. Only contraction shrinks the vertex set; none degenerates the algorithm into a "
+           "group-size-ary gather."
+    )
+        ->transform(
+            CLI::CheckedTransformer(string_map<kamsta::MergingReduction>(), CLI::ignore_case, normalize_hyphens)
+        );
     app.add_option("--compactification-level", algo_params.vertex_compaction_level, "Compact vertices in first round.")
         ->transform(CLI::CheckedTransformer(string_map<kamsta::VertexCompactificationLevel>(), CLI::ignore_case));
     app.add_option(

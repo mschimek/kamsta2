@@ -14,6 +14,8 @@ auto get_algorithm(KamstaConfig const& config) -> std::unique_ptr<KamstaAbstract
             return std::make_unique<FilterBoruvkaDebug>(config);
         case Algorithm::boruvka_allreduce:
             return std::make_unique<BoruvkaAllreduce>(config);
+        case Algorithm::repeated_merging:
+            return std::make_unique<RepeatedMerging>(config);
         case Algorithm::gather_kruskal:
             return std::make_unique<GatheringKruskal>(config);
     }

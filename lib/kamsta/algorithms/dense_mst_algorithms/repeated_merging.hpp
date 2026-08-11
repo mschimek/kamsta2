@@ -1,9 +1,26 @@
-// new algorithm based on the MND-MST algorithm and a dense algorithm proposed by Dehne et al.
-// Idea:
-// 1. First each PE runs local preprocessing (e.g. local boruvka preprocessing) on its local subgraph + renaming
-// 2. We build groups of group_size, with the first processor in each groups acts a leader. All data is gathered there (and removed from the other ranks, these become inactive)
-// We repeat the above steps, aber log_(group_size) rounds, all remaining data is on a single pe and we can stop after running the final local processing there.
-// Variants: only remove edges not belonging to the local msts, but do not contract vertices. This prevents global renaming (global communication) however, that way we do not shrink the number of vertices, which can easily lead to too much memory consumption.
-// Variants: Create new communicators for the leaders -> maybe faster communication, but one has also to pay for the communicator split.
-// Variants: instead of doing a local boruvka and then move all data to the leader, one could also run a group-local boruvka algorithm (with simillar contraction constraints as in the local boruvka only case, but involving group-intra communication)
-// All of this however, will not be performant on "random graphs", here most edges are cut edges, and running a local boruvka does not really contract a substantial amount of vertices, nor edges. But this is a general problem of the approach which is also a major problem of the MND-MST approach.
+#pragma once
+
+#include <vector>
+
+#include "kamsta/algorithms/parameters.hpp"
+#include "kamsta/definitions.hpp"
+
+namespace kamsta {
+
+/// @brief MST by repeated merging, in the spirit of MND-MST and the dense algorithm of Dehne et al.
+///
+/// Every rank reduces its local subgraph, then groups of \ref RepeatedMergingParameters::group_size
+/// ranks fold their edges into a group leader and the non-leaders go inactive. After
+/// `ceil(log_group_size(p))` such rounds everything is on rank 0, which finishes with a sequential
+/// base case. A rank keeps the mst edges it found before going inactive, so the result stays
+/// distributed.
+///
+/// Every rank takes part in every round - with an empty edge array once it is inactive - because the
+/// collectives inside the reductions and KaMPIng's timer both require a uniform hierarchy over the
+/// communicator. The merging itself is pure point-to-point within a group.
+///
+/// The algorithm runs on edges carrying a global edge id, so that the mst edges reported by a round
+/// identify *input* edges rather than the renamed ones the reduction produced.
+std::vector<WEdge> repeated_merging(AlgoParameters const& algo_params, std::vector<WEdge>&& edges);
+
+} // namespace kamsta
