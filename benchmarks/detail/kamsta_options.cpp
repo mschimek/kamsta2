@@ -33,12 +33,14 @@ std::map<std::string, Algorithm> const string_algorithm{
 auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<void()> {
     auto*      option_defaults = app.option_defaults();
     auto const previous_group  = option_defaults->get_group();
-    option_defaults->group("kamsta");
 
     auto& algo_params = config.algo_params;
 
+    option_defaults->group("kamsta");
     app.add_option("--algorithm", config.algorithm, "algorithm to use for mst computation")
         ->transform(CLI::CheckedTransformer(string_algorithm, CLI::ignore_case, normalize_hyphens));
+
+    option_defaults->group("kamsta.algo_params");
     app.add_option(
            "--compression-level",
            algo_params.compression_level,
@@ -46,6 +48,71 @@ auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<vo
            "algorithm starts."
     )
         ->transform(CLI::CheckedTransformer(string_map<kamsta::CompressionLevel>(), CLI::ignore_case));
+    app.add_option("--compactification-level", algo_params.vertex_compaction_level, "Compact vertices in first round.")
+        ->transform(CLI::CheckedTransformer(string_map<kamsta::VertexCompactificationLevel>(), CLI::ignore_case));
+    app.add_option(
+           "--edge-width",
+           algo_params.edge_width,
+           "Edge record used by the distributed phases [adaptive, bits32, bits64]. bits32 stores "
+           "vertex ids in 32 bits (20 byte edges instead of 32) and requires all vertex ids to fit; "
+           "adaptive picks it whenever the input allows."
+    )
+        ->transform(CLI::CheckedTransformer(string_map<kamsta::EdgeWidth>(), CLI::ignore_case, normalize_hyphens));
+    app.add_option(
+           "--edge-id-encoding",
+           algo_params.edge_id_encoding,
+           "How the global edge ids are derived [positional, packed_endpoints]. packed_endpoints "
+           "stores the original endpoints in the id, which makes keeping the input edges and the "
+           "final exchange resolving the mst edge ids unnecessary, but requires 32 bit vertex ids."
+    )
+        ->transform(CLI::CheckedTransformer(string_map<kamsta::EdgeIdEncoding>(), CLI::ignore_case, normalize_hyphens));
+    app.add_flag(
+        "--disable-multilevel-sorting{false}",
+        algo_params.enable_multilevel_sorting,
+        "Always sort in one level, regardless of --sorting-threshold. Also skips building the process "
+        "grid unless the alltoallv mode needs it."
+    );
+    app.add_option(
+        "--sorting-threshold",
+        algo_params.twolevel_sorting_threshold,
+        "Average point-to-point message size in bytes (total bytes to sort divided by p^2) below "
+        "which two level sorting is used."
+    );
+    app.add_flag(
+        "--unsplit-neighborhoods",
+        algo_params.unsplit_neighborhoods,
+        "After each global redistribution, hand the edges of a vertex spanning multiple ranks to the "
+        "first of them, so that no neighborhood is split. Balances nothing: the neighborhood of a "
+        "high-degree vertex ends up on a single rank."
+    );
+    app.add_option("--grid-comm-mode", algo_params.grid_comm_mode, "grid communicator mode [topology_aware, balanced, manual]")
+        ->transform(CLI::CheckedTransformer(string_map<kamsta::GridCommMode>(), CLI::ignore_case, normalize_hyphens));
+
+    algo_params.innermost_communicator_size = get_max_ranks_per_node();
+    auto* innermost_comm_size_opt           = app.add_option(
+        "--innermost-communicator-size",
+        algo_params.innermost_communicator_size,
+        "size (number ranks) of the innermost communicator. Only valid with --grid-comm-mode manual."
+    );
+    app.add_option(
+           "--distributed-boruvka-vertex-threshold",
+           algo_params.distributed_boruvka_vertex_threshold,
+           "Threshold when to switch from distributed 'sparse' boruvka "
+           "algorithm to a base case"
+    )
+        ->transform([](std::string const& value) -> std::string {
+            auto threshold     = std::stoull(value);
+            auto min_threshold = 2 * kamping::world_size();
+            if (threshold < min_threshold) {
+                std::cerr << "Warning: --distributed-boruvka-vertex-threshold (" << threshold
+                          << ") is less than 2 * comm.size() (" << min_threshold << "). Setting it to " << min_threshold
+                          << ".\n";
+                return std::to_string(min_threshold);
+            }
+            return value;
+        });
+
+    option_defaults->group("kamsta.algo_params.local_reduction");
     app.add_option(
            "--local-reduction-level",
            algo_params.local_reduction.level,
@@ -77,8 +144,24 @@ auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<vo
         "Avg. degree below which the local filter-Boruvka stops partitioning and contracts the "
         "remaining edges directly."
     );
-    app.add_option("--compactification-level", algo_params.vertex_compaction_level, "Compact vertices in first round.")
-        ->transform(CLI::CheckedTransformer(string_map<kamsta::VertexCompactificationLevel>(), CLI::ignore_case));
+    app.add_option(
+           "--duplicate-removal",
+           algo_params.local_reduction.duplicate_removal,
+           "How parallel edges are removed in the local reduction [sorting, sampling]. sampling "
+           "prefilters the local parallel edges through a hash set before the sort."
+    )
+        ->transform(
+            CLI::CheckedTransformer(string_map<kamsta::DuplicateRemovalMode>(), CLI::ignore_case, normalize_hyphens)
+        );
+    app.add_option(
+        "--duplicate-removal-target-set-size",
+        algo_params.local_reduction.duplicate_removal_target_set_size,
+        "Number of edges the hash set of --duplicate-removal=sampling should hold. Realized via a "
+        "sampled pivot weight, so it is a guess, not a bound. The approach only pays off while the "
+        "set fits into cache."
+    );
+
+    option_defaults->group("kamsta.algo_params.filter_parameters");
     app.add_option(
         "--filter-boruvka-basecase-degree-threshold",
         algo_params.filter_parameters.basecase_degree_threshold,
@@ -96,6 +179,8 @@ auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<vo
         "Num edges per pe * thread below which recursion stops and base case "
         "Boruvka is used."
     );
+
+    option_defaults->group("kamsta.algo_params.alltoall_config");
     app.add_option(
            "--alltoallv-algorithm",
            algo_params.alltoall_config.algorithm,
@@ -118,88 +203,13 @@ auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<vo
         "above which --alltoallv-mode=grid exchanges directly instead. Determining the volume costs "
         "an allreduce per exchange; 0 disables the check and skips it."
     );
-    app.add_flag(
-        "--disable-multilevel-sorting{false}",
-        algo_params.enable_multilevel_sorting,
-        "Always sort in one level, regardless of --sorting-threshold. Also skips building the process "
-        "grid unless the alltoallv mode needs it."
-    );
-    app.add_flag(
-        "--unsplit-neighborhoods",
-        algo_params.unsplit_neighborhoods,
-        "After each global redistribution, hand the edges of a vertex spanning multiple ranks to the "
-        "first of them, so that no neighborhood is split. Balances nothing: the neighborhood of a "
-        "high-degree vertex ends up on a single rank."
-    );
-    app.add_option(
-        "--sorting-threshold",
-        algo_params.twolevel_sorting_threshold,
-        "Average point-to-point message size in bytes (total bytes to sort divided by p^2) below "
-        "which two level sorting is used."
-    );
-    app.add_option(
-           "--edge-width",
-           algo_params.edge_width,
-           "Edge record used by the distributed phases [adaptive, bits32, bits64]. bits32 stores "
-           "vertex ids in 32 bits (20 byte edges instead of 32) and requires all vertex ids to fit; "
-           "adaptive picks it whenever the input allows."
-    )
-        ->transform(CLI::CheckedTransformer(string_map<kamsta::EdgeWidth>(), CLI::ignore_case, normalize_hyphens));
-    app.add_option(
-           "--edge-id-encoding",
-           algo_params.edge_id_encoding,
-           "How the global edge ids are derived [positional, packed_endpoints]. packed_endpoints "
-           "stores the original endpoints in the id, which makes keeping the input edges and the "
-           "final exchange resolving the mst edge ids unnecessary, but requires 32 bit vertex ids."
-    )
-        ->transform(CLI::CheckedTransformer(string_map<kamsta::EdgeIdEncoding>(), CLI::ignore_case, normalize_hyphens));
-    app.add_option(
-           "--duplicate-removal",
-           algo_params.local_reduction.duplicate_removal,
-           "How parallel edges are removed in the local reduction [sorting, sampling]. sampling "
-           "prefilters the local parallel edges through a hash set before the sort."
-    )
-        ->transform(
-            CLI::CheckedTransformer(string_map<kamsta::DuplicateRemovalMode>(), CLI::ignore_case, normalize_hyphens)
-        );
-    app.add_option(
-        "--duplicate-removal-target-set-size",
-        algo_params.local_reduction.duplicate_removal_target_set_size,
-        "Number of edges the hash set of --duplicate-removal=sampling should hold. Realized via a "
-        "sampled pivot weight, so it is a guess, not a bound. The approach only pays off while the "
-        "set fits into cache."
-    );
-    app.add_option("--grid-comm-mode", algo_params.grid_comm_mode, "grid communicator mode [topology_aware, balanced, manual]")
-        ->transform(CLI::CheckedTransformer(string_map<kamsta::GridCommMode>(), CLI::ignore_case, normalize_hyphens));
 
-    algo_params.innermost_communicator_size = get_max_ranks_per_node();
-    auto* innermost_comm_size_opt           = app.add_option(
-        "--innermost-communicator-size",
-        algo_params.innermost_communicator_size,
-        "size (number ranks) of the innermost communicator. Only valid with --grid-comm-mode manual."
-    );
+    option_defaults->group("kamsta.algo_params.tree_rooting_config");
     app.add_flag(
         "--tree-rooting-use-local-aggregation,!--tree-rooting-use-no-local-aggregation",
         algo_params.tree_rooting_config.use_aggregation,
         "Use local aggregation during tree rooting pointer doubling."
     );
-    app.add_option(
-           "--distributed-boruvka-vertex-threshold",
-           algo_params.distributed_boruvka_vertex_threshold,
-           "Threshold when to switch from distributed 'sparse' boruvka "
-           "algorithm to a base case"
-    )
-        ->transform([](std::string const& value) -> std::string {
-            auto threshold     = std::stoull(value);
-            auto min_threshold = 2 * kamping::world_size();
-            if (threshold < min_threshold) {
-                std::cerr << "Warning: --distributed-boruvka-vertex-threshold (" << threshold
-                          << ") is less than 2 * comm.size() (" << min_threshold << "). Setting it to " << min_threshold
-                          << ".\n";
-                return std::to_string(min_threshold);
-            }
-            return value;
-        });
 
     option_defaults->group(previous_group);
 
