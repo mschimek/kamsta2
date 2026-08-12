@@ -14,8 +14,11 @@
 
 namespace kamsta {
 
+/// @brief For each vertex, the lightest incident edge leaving \param owned_range. Indexed by the
+/// full vertex range, as is everything the local Boruvka works on.
 template <typename EdgeType>
-default_init_vector<std::atomic<EdgeIdWeight>> compute_min_cut_weights(EdgeView<EdgeType> edgeview) {
+default_init_vector<std::atomic<EdgeIdWeight>>
+compute_min_cut_weights(EdgeView<EdgeType> edgeview, VertexRange owned_range) {
     auto const comp = [](EdgeIdWeight const& lhs, EdgeIdWeight const& rhs) {
         return std::tie(lhs.weight, lhs.edge_id) < std::tie(rhs.weight, rhs.edge_id);
     };
@@ -32,7 +35,7 @@ default_init_vector<std::atomic<EdgeIdWeight>> compute_min_cut_weights(EdgeView<
 
     parallel_for(0, edges.size(), [&](std::size_t i) {
         auto const& edge = edges[i];
-        if (range.is_strictly_contained(edge))
+        if (owned_range.is_contained(edge))
             return;
         LocalEdgeId const  e_id = static_cast<LocalEdgeId>(i);
         EdgeIdWeight const id_weight{e_id, edge.get_weight()};
@@ -43,14 +46,17 @@ default_init_vector<std::atomic<EdgeIdWeight>> compute_min_cut_weights(EdgeView<
 
 template <typename EdgeType>
 auto get_relevant_local_edges(
-    EdgeView<EdgeType> view, std::span<std::atomic<EdgeIdWeight>> min_cut_weights, bool compact = true
+    EdgeView<EdgeType>                   view,
+    std::span<std::atomic<EdgeIdWeight>> min_cut_weights,
+    VertexRange                          owned_range,
+    bool                                 compact = true
 ) {
     auto const& range     = view.vertex_range();
     auto        normalize = [&](VId v) {
         return range.to_local_index(v);
     };
     auto predicate = [&](auto const& edge) {
-        if (!range.is_strictly_contained(edge) || (edge.get_src() > edge.get_dst())) {
+        if (!owned_range.is_contained(edge) || (edge.get_src() > edge.get_dst())) {
             return false;
         }
         auto const w = edge.get_weight();
@@ -85,16 +91,11 @@ auto get_relevant_local_edges(
     return relevant_edges;
 }
 
-// Edges that are not strictly contained in the local vertex range, returned verbatim, i.e. with global endpoints.
-// As is_strictly_contained() excludes the boundary vertices, this keeps every edge incident to the first and the last
-// vertex of the range - also those with a local dst. ExchangeVertexNames relies on that: the retained edges span the
-// same min/max edge as the whole edge array, so both the vertex range and the vertex locator built from them are
-// unchanged, and no vertex name request is lost.
+// Edges with an endpoint outside \param owned_range, with global endpoints. Only these can require a name exchange.
 template <typename EdgeType>
-auto get_edges_not_strictly_contained(EdgeView<EdgeType> view) {
-    auto const& range     = view.vertex_range();
-    auto        predicate = [&](auto const& edge) {
-        return !range.is_strictly_contained(edge);
+auto get_edges_leaving_owned_range(EdgeView<EdgeType> view, VertexRange owned_range) {
+    auto predicate = [&](auto const& edge) {
+        return !owned_range.is_contained(edge);
     };
     // filter_into_uninitialized materializes the flags internally, so the predicate is evaluated once; sizing the
     // output with an upper bound avoids a separate counting pass and costs nothing, as default init touches no page
@@ -119,11 +120,11 @@ auto write_mst_edges(std::span<GlobalEdgeId> mst_ids, std::span<EdgeType> edges,
 /// @brief Replaces the representatives in \param parents by ids from a globally consecutive range,
 /// so that the vertex range of the contracted graph is as large as its number of vertices.
 ///
-/// A vertex survives the contraction iff it is its own representative. The boundary vertices of
-/// \param vertex_range always do: no relevant edge is incident to them, so the local Boruvka leaves
-/// them isolated - which is what lets the rank sharing such a vertex derive the same new id for it,
-/// exactly as in \ref CompactVertices. Numbering the survivors in id order keeps the renaming
-/// monotone, so a globally sorted edge array stays sorted.
+/// A vertex survives the contraction iff it is its own representative. A boundary vertex outside
+/// \param owned_range always does: no relevant edge is incident to it, so the local Boruvka leaves
+/// it isolated - which is what lets the rank sharing it derive the same new id for it, exactly as in
+/// \ref CompactVertices. Numbering the survivors in id order keeps the renaming monotone, so a
+/// globally sorted edge array stays sorted.
 ///
 /// The survivors are the roots of the contraction, which is a superset of the vertices that still
 /// have an edge afterwards: an id in \param vertex_range that carried no edge in the first place,
@@ -132,6 +133,7 @@ auto write_mst_edges(std::span<GlobalEdgeId> mst_ids, std::span<EdgeType> edges,
 inline void compactify_parent_array(
     std::span<std::atomic<VId>> parents,
     VertexRange                 vertex_range,
+    VertexRange                 owned_range,
     bool                        owns_min_vertex,
     mpi::CommCtxView            ctx
 ) {
@@ -140,8 +142,10 @@ inline void compactify_parent_array(
     });
     auto const roots = parlay::pack_index<VId>(is_root);
     KASSERT(
-        parents.empty() || (is_root[0] && is_root[parents.size() - 1u]),
-        "the boundary vertices have to survive, they are what the ranks sharing them agree on"
+        parents.empty()
+            || ((owned_range.begin() == vertex_range.begin() || is_root[0])
+                && (owned_range.end() == vertex_range.end() || is_root[parents.size() - 1u])),
+        "a shared boundary vertex has to survive, it is what the ranks sharing it agree on"
     );
     auto const name_range =
         CompactVertices::compute_compact_name_range(roots.size(), owns_min_vertex, ctx);
@@ -193,12 +197,15 @@ auto local_vertex_contraction(
 
     SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "edges: {}", edges);
     default_init_vector<std::atomic<VId>> parents(vertex_range.size());
+    // built upfront for split vertex detection and reused for name exchange
+    auto       vertex_locator = make_vertex_locator(std::span<EdgeType const>{edges});
+    auto const owned_range    = owned_vertices(vertex_range, vertex_locator);
     timer().synchronize_and_start("local_vertex_contraction_preprocessing");
     EdgeView<EdgeType> edge_view(std::span<EdgeType const>{edges}, vertex_range, false);
-    auto               min_cut_weights = compute_min_cut_weights(edge_view);
+    auto               min_cut_weights = compute_min_cut_weights(edge_view, owned_range);
     timer().start("local_vertex_contraction_alternative_edges");
-    auto relevant_edges     = get_relevant_local_edges(edge_view, min_cut_weights);
-    auto non_relevant_edges = get_edges_not_strictly_contained(edge_view);
+    auto relevant_edges     = get_relevant_local_edges(edge_view, min_cut_weights, owned_range);
+    auto non_relevant_edges = get_edges_leaving_owned_range(edge_view, owned_range);
     timer().stop_and_append();
     timer().stop_and_append();
     timer().synchronize_and_start("local_vertex_contraction_boruvka");
@@ -235,12 +242,22 @@ auto local_vertex_contraction(
     constexpr bool compact_vertices = false;
 
     // no sort needed here: edges is sorted by (src, dst) above and filtering preserves that order
-    DistributedGraph<EdgeType, compact_vertices> graph(std::move(non_relevant_edges));
+    DistributedGraph<EdgeType, compact_vertices> graph(
+        std::move(non_relevant_edges),
+        vertex_range,
+        std::move(vertex_locator)
+    );
     if (algo_params.local_reduction.compactify_vertices) {
         timer().start("compactify_vertices");
         // renaming the representatives before they are published costs one exscan and rides on the
         // name exchange below, instead of needing a second one
-        internal::compactify_parent_array(std::span{parents}, vertex_range, graph.owns_min_vertex(), ctx);
+        internal::compactify_parent_array(
+            std::span{parents},
+            vertex_range,
+            owned_range,
+            graph.owns_min_vertex(),
+            ctx
+        );
         timer().stop_and_append();
     }
     auto remote_vertex_representatives =

@@ -42,6 +42,10 @@ public:
     [[nodiscard]] auto is_contained(VId v) const -> bool {
         return (begin() <= v) && (v < end());
     }
+    template <typename Edge>
+    auto is_contained(Edge const& edge) const -> bool {
+        return is_contained(edge.get_src()) && is_contained(edge.get_dst());
+    }
     [[nodiscard]] auto is_strictly_contained(VId v) const -> bool {
         return ((begin() < v) && ((v + 1) < end()));
     }

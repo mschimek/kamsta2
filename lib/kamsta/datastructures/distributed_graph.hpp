@@ -8,8 +8,31 @@
 #include "kamsta/datastructures/vertex_locator.hpp"
 #include "kamsta/definitions.hpp"
 #include "kamsta/utils/parallelism.hpp"
+#include "kamsta/utils/utils.hpp"
 
 namespace kamsta {
+
+/// @brief Allgathers the smallest and the largest edge of \param edges into a vertex locator.
+///
+/// Collective on the world communicator. The locator depends on \param edges through these two
+/// edges only, so any two edge sets sharing them yield the same locator.
+template <typename EdgeType>
+NeighborSplitVertexLocator make_vertex_locator(std::span<EdgeType const> edges) {
+  Edge min_edge{VID_UNDEFINED, VID_UNDEFINED};
+  Edge max_edge{VID_UNDEFINED, VID_UNDEFINED};
+  kamping::measurements::timer().synchronize_and_start(
+      "initialize_vertex_locator");
+  if (!edges.empty()) {
+    auto [min_it, max_it] = find_min_max(edges);
+    KASSERT(min_it != edges.end());
+    KASSERT(max_it != edges.end());
+    min_edge = get_unweighted_edge(*min_it);
+    max_edge = get_unweighted_edge(*max_it);
+  }
+  NeighborSplitVertexLocator locator{min_edge, max_edge, kamping::comm_world()};
+  kamping::measurements::timer().stop_and_append();
+  return locator;
+}
 
 template <typename EdgeTypeParam, bool compact_vertices>
 class DistributedGraph {
@@ -20,26 +43,18 @@ public:
                          TrivialVertexStorage>;
   DistributedGraph(default_init_vector<EdgeTypeParam> &&edges)
       : edges_{std::move(edges)},
-        local_vertex_handler_{std::span<EdgeType const>{edges_}} {
-    Edge min_edge{VID_UNDEFINED, VID_UNDEFINED};
-    Edge max_edge{VID_UNDEFINED, VID_UNDEFINED};
+        local_vertex_handler_{std::span<EdgeType const>{edges_}},
+        vertex_locator_{
+            make_vertex_locator(std::span<EdgeType const>{edges_})} {}
 
-    kamping::measurements::timer().synchronize_and_start(
-        "initialize_vertex_locator");
-    if (!edges_.empty()) {
-      auto [min_it, max_it] = find_min_max(edges_);
-      KASSERT(min_it != edges_.end());
-      KASSERT(max_it != edges_.end());
-      vertex_locator_ = NeighborSplitVertexLocator{get_unweighted_edge(*min_it),
-                                                   get_unweighted_edge(*max_it),
-                                                   kamping::comm_world()};
-    } else {
-      vertex_locator_ = NeighborSplitVertexLocator{
-          Edge{VID_UNDEFINED, VID_UNDEFINED},
-          Edge{VID_UNDEFINED, VID_UNDEFINED}, kamping::comm_world()};
-    }
-    kamping::measurements::timer().stop_and_append();
-  }
+  /// @brief Builds the graph over a subset of the rank's edges, which neither its vertex range nor
+  /// its locator can be recovered from, so both are passed in.
+  DistributedGraph(default_init_vector<EdgeTypeParam> &&edges,
+                   VertexRange vertex_range,
+                   NeighborSplitVertexLocator vertex_locator)
+    requires(!compact_vertices)
+      : edges_{std::move(edges)}, local_vertex_handler_{vertex_range},
+        vertex_locator_{std::move(vertex_locator)} {}
   std::size_t local_n() const { return local_vertex_handler_.local_n(); }
 
   bool is_local(VId v) const {

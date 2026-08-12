@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <numeric>
 
 #include <kamping/collectives/allgather.hpp>
@@ -7,6 +8,7 @@
 #include <spdlog/fmt/ostr.h>
 #include <spdlog/spdlog.h>
 
+#include "kamsta/datastructures/vertex_range.hpp"
 #include "kamsta/definitions.hpp"
 
 namespace kamsta {
@@ -145,6 +147,20 @@ private:
         return out;
     }
 };
+
+/// @brief The vertices of \param range that this rank does not share with another one, i.e. those
+/// whose incident edges it holds in full.
+///
+/// Only the boundary vertices of a range can be split, as the edge array is globally sorted.
+inline auto owned_vertices(VertexRange range, NeighborSplitVertexLocator const& locator) -> VertexRange {
+    if (range.size() == 0u) {
+        return range;
+    }
+    VId const begin = range.begin() + (locator.is_vertex_split(range.begin()) ? 1u : 0u);
+    VId const end   = range.end() - (locator.is_vertex_split(range.end() - 1u) ? 1u : 0u);
+    // a single vertex split in both directions leaves nothing
+    return VertexRange{begin, std::max(begin, end)};
+}
 
 } // namespace kamsta
 

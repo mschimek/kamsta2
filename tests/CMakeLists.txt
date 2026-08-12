@@ -69,6 +69,12 @@ kamsta_add_mpi_test(
 )
 
 kamsta_add_mpi_test(
+    test_local_vertex_contraction
+    FILES test_local_vertex_contraction.cpp
+    CORES 1 2 4 6
+)
+
+kamsta_add_mpi_test(
     test_boruvka_integration
     FILES test_boruvka_integration.cpp
     CORES 1 2 4 8
