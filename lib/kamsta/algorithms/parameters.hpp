@@ -66,6 +66,7 @@ struct AlgoParameters {
     std::size_t                 distributed_boruvka_vertex_threshold  = 35'000;
     bool                        enable_multilevel_sorting             = true;
     std::size_t                 twolevel_sorting_threshold            = 1'000'000;
+    bool                        unsplit_neighborhoods                 = false;
     FilterBoruvkaParamters      filter_parameters;
     LocalReductionParameters    local_reduction;
     CompressionLevel            compression_level       = CompressionLevel::do_not_compress;

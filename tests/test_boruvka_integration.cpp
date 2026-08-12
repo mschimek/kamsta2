@@ -165,8 +165,20 @@ TEST_P(BoruvkaGraphTest, pairwise_alltoallv) {
     run_and_compare(params);
 }
 
+TEST_P(BoruvkaGraphTest, unsplit_neighborhoods) {
+    auto params                  = make_params(kamsta::LocalReductionLevel::local_contraction);
+    params.unsplit_neighborhoods = true;
+    run_and_compare(params);
+}
+
 TEST_P(BoruvkaGraphTest, filter_boruvka) {
     auto params = make_params(kamsta::LocalReductionLevel::local_contraction);
+    run_and_compare(params, kamsta::filter_boruvka);
+}
+
+TEST_P(BoruvkaGraphTest, filter_boruvka_unsplit_neighborhoods) {
+    auto params                  = make_params(kamsta::LocalReductionLevel::local_contraction);
+    params.unsplit_neighborhoods = true;
     run_and_compare(params, kamsta::filter_boruvka);
 }
 

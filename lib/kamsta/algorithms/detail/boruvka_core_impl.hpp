@@ -22,6 +22,7 @@
 #include "kamsta/algorithms/boruvka_substeps/minimum_edge_computation.hpp"
 #include "kamsta/algorithms/boruvka_substeps/misc.hpp"
 #include "kamsta/algorithms/dense_mst_algorithms/boruvka_allreduce.hpp"
+#include "kamsta/algorithms/edge_redistribution.hpp"
 #include "kamsta/algorithms/parameters.hpp"
 #include "kamsta/datastructures/distributed_graph.hpp"
 #include "kamsta/datastructures/distributed_parent_array.hpp"
@@ -30,7 +31,6 @@
 #include "kamsta/utils/is_sorted.hpp"
 #include "kamsta/utils/memory_monitoring.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
-#include "kamsta/utils/sorting/sorting.hpp"
 #include "kamsta/utils/statistics.hpp"
 #include "kamsta/utils/utils.hpp"
 
@@ -173,15 +173,8 @@ auto boruvka_step(
     timer().synchronize_and_start("global_sort_edges");
     log_memory(algo_params.memory_log_level, "before global sorting", get_max_memory_mb());
     SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("before sort: {}"), graph.edges());
-    auto recv_edges = sorting::sort_dispatch(
-        std::move(graph.edges()),
-        ctx,
-        SrcDstWeightIdOrder<EdgeType>{},
-        algo_params.enable_multilevel_sorting,
-        algo_params.twolevel_sorting_threshold,
-        algo_params.alltoall_config,
-        algo_params.memory_log_level
-    );
+    auto recv_edges =
+        redistribute_edges(algo_params, std::move(graph.edges()), SrcDstWeightIdOrder<EdgeType>{}, ctx);
 
     log_memory(algo_params.memory_log_level, "after global sorting", get_max_memory_mb());
     SPDLOG_LOGGER_DEBUG(gather_root_logger, fmt::runtime("after sort: {}"), recv_edges);

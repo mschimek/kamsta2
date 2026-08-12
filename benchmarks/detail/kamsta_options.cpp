@@ -124,6 +124,13 @@ auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<vo
         "Always sort in one level, regardless of --sorting-threshold. Also skips building the process "
         "grid unless the alltoallv mode needs it."
     );
+    app.add_flag(
+        "--unsplit-neighborhoods",
+        algo_params.unsplit_neighborhoods,
+        "After each global redistribution, hand the edges of a vertex spanning multiple ranks to the "
+        "first of them, so that no neighborhood is split. Balances nothing: the neighborhood of a "
+        "high-degree vertex ends up on a single rank."
+    );
     app.add_option(
         "--sorting-threshold",
         algo_params.twolevel_sorting_threshold,

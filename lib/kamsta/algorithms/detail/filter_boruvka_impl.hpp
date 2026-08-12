@@ -10,6 +10,7 @@
 #include <kamping/measurements/timer.hpp>
 
 #include "kamsta/algorithms/boruvka_core.hpp"
+#include "kamsta/algorithms/edge_redistribution.hpp"
 #include "kamsta/algorithms/edge_width.hpp"
 #include "kamsta/algorithms/filter_boruvka_core.hpp"
 #include "kamsta/algorithms/filter_substeps/edge_partitioning.hpp"
@@ -21,7 +22,6 @@
 #include "kamsta/definitions.hpp"
 #include "kamsta/utils/measurements.hpp"
 #include "kamsta/utils/mpi/comm_ctx.hpp"
-#include "kamsta/utils/sorting/sorting.hpp"
 
 namespace kamsta::internal {
 
@@ -273,15 +273,8 @@ Result<EdgeType> recursive_call(
         timer().synchronize_and_start("filter-boruvka-right");
         {
             timer().synchronize_and_start("redistribute-edges-before-recursion");
-            heavy_edges = sorting::sort_dispatch(
-                std::move(heavy_edges),
-                ctx,
-                SrcDstWeightIdOrder<EdgeType>{},
-                algo_params.enable_multilevel_sorting,
-                algo_params.twolevel_sorting_threshold,
-                algo_params.alltoall_config,
-                algo_params.memory_log_level
-            );
+            heavy_edges =
+                redistribute_edges(algo_params, std::move(heavy_edges), SrcDstWeightIdOrder<EdgeType>{}, ctx);
             timer().stop_and_append();
         }
         recursion_tracker.descend_right();
@@ -386,15 +379,8 @@ auto filter_boruvka_core(
     if (global_num_leftover_edges > 0u) {
         timer().synchronize_and_start("leftover-mst-call");
         timer().synchronize_and_start("redistribute-edges");
-        r.leftover_edges = sorting::sort_dispatch(
-            std::move(r.leftover_edges),
-            ctx,
-            SrcDstWeightIdOrder<EdgeType>{},
-            algo_params.enable_multilevel_sorting,
-            algo_params.twolevel_sorting_threshold,
-            algo_params.alltoall_config,
-            algo_params.memory_log_level
-        );
+        r.leftover_edges =
+            redistribute_edges(algo_params, std::move(r.leftover_edges), SrcDstWeightIdOrder<EdgeType>{}, ctx);
         timer().stop_and_append();
 
         r.mst_edges = boruvka_core(algo_params, std::move(r.leftover_edges), std::move(r.mst_edges), ctx);

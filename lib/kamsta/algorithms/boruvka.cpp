@@ -17,6 +17,7 @@
 #include "kamsta/algorithms/boruvka_core.hpp"
 #include "kamsta/algorithms/boruvka_substeps/compact_vertices.hpp"
 #include "kamsta/algorithms/boruvka_substeps/misc.hpp"
+#include "kamsta/algorithms/edge_redistribution.hpp"
 #include "kamsta/algorithms/local_preprocessing/dispatcher.hpp"
 #include "kamsta/algorithms/mst_algorithms.hpp"
 #include "kamsta/algorithms/parameters.hpp"
@@ -26,7 +27,6 @@
 #include "kamsta/edge_comparators.hpp"
 #include "kamsta/utils/mpi/comm_ctx.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
-#include "kamsta/utils/sorting/sorting.hpp"
 #include "kamsta/utils/statistics.hpp"
 #include "kamsta/utils/utils.hpp"
 
@@ -100,15 +100,7 @@ auto boruvka_impl(AlgoParameters const& algo_params, std::vector<WEdge>&& edges,
     timer().stop_and_append();
 
     timer().synchronize_and_start("redistribute-edges");
-    reduced_edges = sorting::sort_dispatch(
-        std::move(reduced_edges),
-        ctx_view,
-        SrcDstIdOrder<WEdge>{},
-        algo_params.enable_multilevel_sorting,
-        algo_params.twolevel_sorting_threshold,
-        algo_params.alltoall_config,
-        algo_params.memory_log_level
-    );
+    reduced_edges = redistribute_edges(algo_params, std::move(reduced_edges), SrcDstIdOrder<WEdge>{}, ctx_view);
     timer().stop_and_append();
     log_memory(algo_params.memory_log_level, "after reduction", get_max_memory_mb());
     timer().synchronize_and_start("select_edge_width");
