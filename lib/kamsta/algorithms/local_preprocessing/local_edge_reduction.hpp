@@ -14,7 +14,6 @@ namespace kamsta {
 template <typename EdgeType>
 default_init_vector<EdgeType>
 discard_local_non_mst_edges(EdgeView<EdgeType> edges_view) {
-  auto gather_root_logger = spdlog::get("gather");
   auto edges = edges_view.edges();
   auto vertex_range = edges_view.vertex_range();
 
@@ -40,7 +39,6 @@ discard_local_non_mst_edges(EdgeView<EdgeType> edges_view) {
         return !vertex_range.is_strictly_contained(edge);
       });
 
-  SPDLOG_LOGGER_INFO(gather_root_logger, "mst_edges: {}", mst_edges);
   parallel_for(0u, mst_edges.size(), [&](std::size_t i) {
     auto const &edge = mst_edges[i];
     surviving_edges[num_non_local_edges + 2u * i] = edge;
@@ -50,12 +48,12 @@ discard_local_non_mst_edges(EdgeView<EdgeType> edges_view) {
     flipped.set_weight_and_edge_id(edge.get_weight(), edge.get_edge_id());
     surviving_edges[num_non_local_edges + 2u * i + 1u] = flipped;
   });
-  SPDLOG_LOGGER_INFO(gather_root_logger, "surviving edges: {}",
-                     surviving_edges);
+  //SPDLOG_LOGGER_INFO(gather_root_logger, "surviving edges: {}",
+  //                   surviving_edges);
   ips4o::parallel::sort(surviving_edges.begin(), surviving_edges.end(),
                         SrcDstOrder<EdgeType>{});
-  SPDLOG_LOGGER_INFO(gather_root_logger, "num non local edges: {}",
-                     num_non_local_edges);
+  //SPDLOG_LOGGER_INFO(gather_root_logger, "num non local edges: {}",
+  //                   num_non_local_edges);
   return surviving_edges;
 }
 } // namespace kamsta

@@ -87,10 +87,6 @@ TEST_P(RepeatedMergingTest, contraction) {
     run_and_compare(make_params(kamsta::MergingReduction::contraction));
 }
 
-TEST_P(RepeatedMergingTest, filter_only_with_compactification) {
-    run_and_compare(make_params(kamsta::MergingReduction::filter_only, true));
-}
-
 TEST_P(RepeatedMergingTest, contraction_with_compactification) {
     run_and_compare(make_params(kamsta::MergingReduction::contraction, true));
 }

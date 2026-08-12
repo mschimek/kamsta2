@@ -25,10 +25,8 @@
     #pragma GCC diagnostic pop
 #endif
 
-#include "kamsta/algorithms/boruvka_substeps/compact_vertices.hpp"
 #include "kamsta/algorithms/local_preprocessing/local_preprocessing.hpp"
 #include "kamsta/algorithms/parameters.hpp"
-#include "kamsta/datastructures/distributed_graph.hpp"
 #include "kamsta/datastructures/edge_view.hpp"
 #include "kamsta/definitions.hpp"
 #include "kamsta/edge_comparators.hpp"
@@ -48,15 +46,14 @@ inline constexpr int kEdgeTag = 1911;
 /// group's edge arrays a contiguous chunk of the globally src-sorted array, which is what the local
 /// reductions rely on.
 struct GroupRole {
-    bool             is_active = false;
-    bool             is_leader = false;
-    int              leader    = 0;
+    bool is_active = false;
+    bool is_leader = false;
+    int  leader    = 0;
     /// The other group members, ascending. Only non-empty for a leader; clipped at the rank count.
     std::vector<int> members;
 };
 
-inline GroupRole
-group_role(std::size_t stride, std::size_t group_size, std::size_t rank, std::size_t size) {
+inline GroupRole group_role(std::size_t stride, std::size_t group_size, std::size_t rank, std::size_t size) {
     KASSERT(group_size >= 2u, "a group of one rank would never fold anything");
     GroupRole role;
     if (rank % stride != 0u) {
@@ -83,12 +80,12 @@ bool is_globally_sorted_by_src(std::span<EdgeType const> edges, mpi::CommCtxView
     if (!parlay::is_sorted(edges, SrcOrder<EdgeType>{})) {
         return false;
     }
-    std::array<VId, 2> const local_bounds =
-        edges.empty() ? std::array<VId, 2>{VID_UNDEFINED, VID_UNDEFINED}
-                      : std::array<VId, 2>{edges.front().get_src(), edges.back().get_src()};
-    auto const bounds       = ctx.comm().allgather(kamping::send_buf(local_bounds));
-    VId        previous_max = 0;
-    bool       seen         = false;
+    std::array<VId, 2> const local_bounds = edges.empty()
+                                                ? std::array<VId, 2>{VID_UNDEFINED, VID_UNDEFINED}
+                                                : std::array<VId, 2>{edges.front().get_src(), edges.back().get_src()};
+    auto const               bounds       = ctx.comm().allgather(kamping::send_buf(local_bounds));
+    VId                      previous_max = 0;
+    bool                     seen         = false;
     for (std::size_t i = 0; i < bounds.size(); i += 2u) {
         if (bounds[i] == VID_UNDEFINED) {
             continue;
@@ -108,10 +105,7 @@ bool is_globally_sorted_by_src(std::span<EdgeType const> edges, mpi::CommCtxView
 /// hierarchy stay uniform over the communicator.
 template <typename EdgeType>
 default_init_vector<EdgeType> local_reduce(
-    AlgoParameters const&           algo_params,
-    default_init_vector<EdgeType>&& edges,
-    MstEdges&                       mst_edges,
-    mpi::CommCtxView                ctx
+    AlgoParameters const& algo_params, default_init_vector<EdgeType>&& edges, MstEdges& mst_edges, mpi::CommCtxView ctx
 ) {
     switch (algo_params.repeated_merging.reduction) {
         case MergingReduction::none:
@@ -167,10 +161,9 @@ merge_into_leader(GroupRole const& role, default_init_vector<EdgeType>&& edges, 
     // probing first lets the merged array be grown once instead of once per member
     std::vector<std::size_t> counts(role.members.size());
     for (std::size_t i = 0; i < role.members.size(); ++i) {
-        auto const status =
-            comm.probe(kamping::source(role.members[i]), kamping::tag(kEdgeTag), kamping::status_out())
-                .extract_status();
-        counts[i] = status.template count<EdgeType>();
+        auto const status = comm.probe(kamping::source(role.members[i]), kamping::tag(kEdgeTag), kamping::status_out())
+                                .extract_status();
+        counts[i]         = status.template count<EdgeType>();
     }
     std::size_t offset = edges.size();
     edges.resize(offset + std::reduce(counts.begin(), counts.end(), std::size_t{0}));
@@ -184,29 +177,6 @@ merge_into_leader(GroupRole const& role, default_init_vector<EdgeType>&& edges, 
         offset += counts[i];
     }
     return std::move(edges);
-}
-
-/// @brief Whether the round has to compactify the vertices itself.
-///
-/// `MergingReduction::contraction` publishes compact names as part of its own name exchange (see
-/// `internal::compactify_parent_array`), so a second pass would only pay for another one. The
-/// reductions that do not rename at all have no such seam to ride on.
-inline bool needs_explicit_compactification(AlgoParameters const& algo_params) {
-    return algo_params.local_reduction.compactify_vertices
-           && algo_params.repeated_merging.reduction != MergingReduction::contraction;
-}
-
-/// @brief Renames the vertices to a globally consecutive id space, so that a leader enters the next
-/// round with a vertex range as large as its vertex count instead of as large as the id interval it
-/// happens to span. Collective.
-template <typename EdgeType>
-default_init_vector<EdgeType>
-compactify_vertices(AlgoParameters const& algo_params, default_init_vector<EdgeType>&& edges, mpi::CommCtxView ctx) {
-    // no lookup table: its constructor allgathers the whole mapping to every rank, and nothing here
-    // identifies an edge by its endpoints
-    DistributedGraph<EdgeType, false> graph(std::move(edges));
-    CompactVertices::execute_without_lookup_table(graph, ctx, algo_params.alltoall_config);
-    return std::move(graph.edges());
 }
 
 /// @brief Number of distinct sources in \p edges, which is sorted by `src`. Together with the span
@@ -264,20 +234,13 @@ default_init_vector<EdgeType> merging_round(
     report("merging_vertices_after_reduction", num_vertices_after_reduction);
 
     timer().synchronize_and_start("merging_exchange");
-    auto const role =
-        group_role(stride, algo_params.repeated_merging.group_size, ctx.comm().rank(), ctx.comm().size());
-    edges = merge_into_leader(role, std::move(edges), ctx);
+    auto const role = group_role(stride, algo_params.repeated_merging.group_size, ctx.comm().rank(), ctx.comm().size());
+    edges           = merge_into_leader(role, std::move(edges), ctx);
     timer().stop_and_append();
 
     timer().synchronize_and_start("merging_sort");
     if (!parlay::is_sorted(edges, SrcDstIdOrder<EdgeType>{})) {
         ips4o::parallel::sort(edges.begin(), edges.end(), SrcDstIdOrder<EdgeType>{});
-    }
-    timer().stop_and_append();
-
-    timer().synchronize_and_start("merging_compactification");
-    if (needs_explicit_compactification(algo_params)) {
-        edges = compactify_vertices(algo_params, std::move(edges), ctx);
     }
     timer().stop_and_append();
 
