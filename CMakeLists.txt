@@ -94,15 +94,7 @@ FetchContent_Declare(
   GIT_TAG fa366f4
   SYSTEM EXCLUDE_FROM_ALL)
 
-set(KAGEN_USE_SPARSEHASH OFF)
-set(KAGEN_ENABLE_BRAIN_GRAPH OFF)
-FetchContent_Declare(
-  kagen
-  GIT_REPOSITORY https://github.com/KarlsruheGraphGeneration/KaGen.git
-  GIT_TAG 6827225
-  SYSTEM EXCLUDE_FROM_ALL)
-
-FetchContent_MakeAvailable(kagen parlaylib)
+FetchContent_MakeAvailable(parlaylib)
 
 message(STATUS "CMAKE_CXX_FLAGS before tlx: ${CMAKE_CXX_FLAGS}")
 message(STATUS "CMAKE_CXX_FLAGS_RELEASE before tlx: ${CMAKE_CXX_FLAGS_RELEASE}")
@@ -201,7 +193,7 @@ if(KAMSTA_BUILD_BENCHMARKS)
   FetchContent_Declare(
     mst_benchmark_support
     GIT_REPOSITORY https://github.com/mschimek/mst_benchmark_support.git
-    GIT_TAG c87601b)
+    GIT_TAG 1ac16e9)
   FetchContent_MakeAvailable(mst_benchmark_support)
 
   # cmake/presets/mst-benchmark-support-flags.json is a verbatim copy of the support library's
