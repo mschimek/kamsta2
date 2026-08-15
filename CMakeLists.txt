@@ -44,7 +44,7 @@ FetchContent_Declare(
   # Must stay recent enough to share the `kamping-types` module with kamping_v2: kamping_v2's
   # mpi-core includes <kamping/types/reduce_ops.hpp>, which redefines `kamping::ops::*` against
   # any kamping older than the kamping-types split (e.g. the previous pin 97387a6 / v0.2.0).
-  GIT_TAG da23d31
+  GIT_TAG e403f9e
   SYSTEM EXCLUDE_FROM_ALL)
 
 FetchContent_Declare(
@@ -193,7 +193,7 @@ if(KAMSTA_BUILD_BENCHMARKS)
   FetchContent_Declare(
     mst_benchmark_support
     GIT_REPOSITORY https://github.com/mschimek/mst_benchmark_support.git
-    GIT_TAG 582172b0)
+    GIT_TAG 626560e0)
   FetchContent_MakeAvailable(mst_benchmark_support)
 
   # cmake/presets/mst-benchmark-support-flags.json is a verbatim copy of the support library's
