@@ -166,6 +166,7 @@ Result<EdgeType> recursive_call(
     auto&       recursion_tracker = get_recursion_tracker();
     auto const& agg_ops           = measurements::min_max_sum_agg_ops();
 
+    timer().synchronize_and_start("check-stop-recursion");
     counter().add("edges--" + recursion_tracker.get_path(), static_cast<std::int64_t>(edges.size()), agg_ops);
 
     auto [stop, global_edges, stop_reason] = stop_recursion(algo_params, graph_params, edges.size(), ctx.comm());
@@ -179,6 +180,7 @@ Result<EdgeType> recursive_call(
             StopRecursionResult::to_string(stop_reason)
         )
     );
+    timer().stop_and_append();
 
     if (stop) {
         log_recursion(
@@ -201,6 +203,7 @@ Result<EdgeType> recursive_call(
         return r;
     }
 
+    timer().synchronize_and_start("partition-edges");
     auto [light_edges, heavy_edges] = partition_edges(std::move(edges), ctx.comm());
 
     counter()
@@ -213,6 +216,7 @@ Result<EdgeType> recursive_call(
         recursion_tracker,
         fmt::format("Partitioned edges into  L:{} H:{}", global_edges - global_heavy, global_heavy)
     );
+    timer().stop_and_append();
 
     if (global_heavy == 0U) {
         // The pivot is the largest remaining weight, so every edge is light and the left recursion
@@ -256,7 +260,9 @@ Result<EdgeType> recursive_call(
     );
     result.leftover_edges.clear();
     timer().stop_and_append();
+    timer().synchronize_and_start("query-global-num-vertices");
     std::size_t global_num_vertices = parent_array.global_num_vertices();
+    timer().stop_and_append();
     {
         log_recursion(
             recursion_tracker,
@@ -267,7 +273,9 @@ Result<EdgeType> recursive_call(
         }
     }
 
+    timer().synchronize_and_start("check-stop-right-recursion");
     auto [stop_right, global_heavy_filtered] = stop_right_recursion(algo_params, heavy_edges.size(), ctx.comm());
+    timer().stop_and_append();
 
     if (!stop_right) {
         timer().synchronize_and_start("filter-boruvka-right");
@@ -349,22 +357,36 @@ auto filter_boruvka_core(
     using namespace kamping;
     using namespace kamping::measurements;
 
+    timer().synchronize_and_start("filter-boruvka-init");
+
+    timer().synchronize_and_start("compute-graph-params");
     GraphParams const graph_params{
         get_num_local_vertices(std::span<EdgeType>{augmented_edges}),
         augmented_edges.size(),
         ctx.comm()
     };
+    timer().stop_and_append();
 
+    timer().synchronize_and_start("compute-global-num-vertices");
     std::size_t const global_n = global_number_vertices(ctx.comm(), std::span<EdgeType const>{augmented_edges});
-    auto              isolated_vertices = compute_isolated_vertices(augmented_edges);
+    timer().stop_and_append();
+
+    timer().synchronize_and_start("compute-isolated-vertices");
+    auto isolated_vertices = compute_isolated_vertices(augmented_edges);
 
     counter().add(
         "number-isolated-vertices",
         static_cast<std::int64_t>(isolated_vertices.size()),
         measurements::min_max_sum_agg_ops()
     );
+    timer().stop_and_append();
+
+    timer().synchronize_and_start("init-parent-array");
     ParentArray
         parent_array(algo_params.tree_rooting_config, algo_params.alltoall_config, ctx, isolated_vertices, global_n);
+    timer().stop_and_append();
+
+    timer().stop_and_append(); // filter-boruvka-init
 
     Result<EdgeType> r = recursive_call(
         algo_params,
@@ -374,8 +396,10 @@ auto filter_boruvka_core(
         parent_array,
         ctx
     );
+    timer().synchronize_and_start("count-leftover-edges");
     std::size_t const global_num_leftover_edges =
         ctx.comm().allreduce_single(send_buf(r.leftover_edges.size()), op(std::plus{}));
+    timer().stop_and_append();
     if (global_num_leftover_edges > 0u) {
         timer().synchronize_and_start("leftover-mst-call");
         timer().synchronize_and_start("redistribute-edges");
