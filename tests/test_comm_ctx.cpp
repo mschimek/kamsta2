@@ -74,9 +74,9 @@ TEST_F(CommCtxTest, balanced_grid_is_complete) {
     ASSERT_TRUE(view.has_grid());
     auto const& grid = view.grid();
     // Only complete grids are supported: the dimensions must multiply to the communicator size.
-    EXPECT_EQ(grid.num_inter_node_comms() * grid.ranks_per_compute_node(), world.size());
-    EXPECT_EQ(grid.inter_node_comm().size(), grid.num_inter_node_comms());
-    EXPECT_EQ(grid.intra_node_comm().size(), grid.ranks_per_compute_node());
+    EXPECT_EQ(grid.grid().dim_size(0) * grid.grid().dim_size(1), world.size());
+    EXPECT_EQ(grid.grid().subcomm(0).size(), static_cast<int>(grid.grid().dim_size(0)));
+    EXPECT_EQ(grid.grid().subcomm(1).size(), static_cast<int>(grid.grid().dim_size(1)));
 }
 
 TEST_F(CommCtxTest, topology_aware_grid_is_complete) {
@@ -84,7 +84,7 @@ TEST_F(CommCtxTest, topology_aware_grid_is_complete) {
 
     ASSERT_TRUE(ctx.has_grid());
     auto const& grid = ctx.view().grid();
-    EXPECT_EQ(grid.num_inter_node_comms() * grid.ranks_per_compute_node(), world.size());
+    EXPECT_EQ(grid.grid().dim_size(0) * grid.grid().dim_size(1), world.size());
 }
 
 TEST_F(CommCtxTest, manual_grid_uses_the_requested_innermost_size) {
@@ -95,9 +95,9 @@ TEST_F(CommCtxTest, manual_grid_uses_the_requested_innermost_size) {
         CommCtx const ctx  = make(GridSpec{GridCommMode::manual, ranks_per_node});
         auto const&   grid = ctx.view().grid();
 
-        EXPECT_EQ(grid.ranks_per_compute_node(), ranks_per_node);
-        EXPECT_EQ(grid.intra_node_comm().size(), ranks_per_node);
-        EXPECT_EQ(grid.inter_node_comm().size(), world.size() / ranks_per_node);
+        EXPECT_EQ(grid.grid().dim_size(1), ranks_per_node);
+        EXPECT_EQ(grid.grid().subcomm(1).size(), static_cast<int>(ranks_per_node));
+        EXPECT_EQ(grid.grid().subcomm(0).size(), static_cast<int>(world.size() / ranks_per_node));
     }
 }
 
@@ -116,7 +116,8 @@ TEST_F(CommCtxTest, intra_node_group_holds_consecutive_ranks) {
 
         std::vector<int> expected(ranks_per_node);
         std::iota(expected.begin(), expected.end(), first);
-        EXPECT_EQ(members(grid.intra_node_comm(), world.rank_signed()), expected);
+        auto const intra = kamsta::mpi::as_kamping_comm(grid.grid().subcomm(1), num_threads);
+        EXPECT_EQ(members(intra, world.rank_signed()), expected);
     }
 }
 
@@ -128,28 +129,51 @@ TEST_F(CommCtxTest, inter_node_group_holds_strided_ranks) {
         CommCtx const ctx  = make(GridSpec{GridCommMode::manual, ranks_per_node});
         auto const&   grid = ctx.view().grid();
 
-        auto const rpn = static_cast<int>(ranks_per_node);
+        auto const       rpn = static_cast<int>(ranks_per_node);
         std::vector<int> expected;
         for (int rank = world.rank_signed() % rpn; rank < world.size_signed(); rank += rpn) {
             expected.push_back(rank);
         }
-        EXPECT_EQ(members(grid.inter_node_comm(), world.rank_signed()), expected);
+        auto const inter = kamsta::mpi::as_kamping_comm(grid.grid().subcomm(0), num_threads);
+        EXPECT_EQ(members(inter, world.rank_signed()), expected);
     }
 }
 
-// Narrowed views deliberately carry no grid: the two-level sample sort's exchanges on these
+// Narrowed views deliberately carry no grid: the multi-level sample sort's exchanges on these
 // communicators already *are* the grid routing, so they must never be routed again.
 TEST_F(CommCtxTest, narrowed_views_carry_no_grid) {
     CommCtx const     ctx  = make(GridSpec{GridCommMode::balanced, 1});
     CommCtxView const view = ctx.view();
     ASSERT_TRUE(view.has_grid());
 
-    EXPECT_FALSE(view.inter_node().has_grid());
-    EXPECT_FALSE(view.intra_node().has_grid());
+    auto const        level = kamsta::mpi::as_kamping_comm(view.grid().grid().subcomm(0), num_threads);
+    CommCtxView const narrowed = view.with_comm(level);
 
-    EXPECT_EQ(&view.inter_node().comm(), &view.grid().inter_node_comm());
-    EXPECT_EQ(&view.intra_node().comm(), &view.grid().intra_node_comm());
+    EXPECT_FALSE(narrowed.has_grid());
+    EXPECT_EQ(&narrowed.comm(), &level);
     // The pool and thread count survive narrowing.
-    EXPECT_EQ(&view.inter_node().pool(), &view.pool());
-    EXPECT_EQ(view.intra_node().num_threads(), num_threads);
+    EXPECT_EQ(&narrowed.pool(), &view.pool());
+    EXPECT_EQ(narrowed.num_threads(), num_threads);
+}
+
+// The blocks the multi-level sort agrees its splitters on: level 0 spans everything, the last level's
+// block is its own subcommunicator, and the intermediate ones are the ranks sharing all preceding
+// coordinates — `stride(level - 1)` consecutive ranks.
+TEST_F(CommCtxTest, group_comms_span_the_ranks_sharing_preceding_coordinates) {
+    for (std::size_t ranks_per_node = 1; ranks_per_node <= world.size(); ++ranks_per_node) {
+        if (world.size() % ranks_per_node != 0) {
+            continue;
+        }
+        CommCtx const ctx  = make(GridSpec{GridCommMode::manual, ranks_per_node});
+        auto const&   grid = ctx.view().grid();
+
+        for (std::size_t level = 1; level < grid.grid().num_dims(); ++level) {
+            auto const stride = static_cast<int>(grid.grid().stride(level - 1));
+            auto const first  = (world.rank_signed() / stride) * stride;
+
+            std::vector<int> expected(static_cast<std::size_t>(stride));
+            std::iota(expected.begin(), expected.end(), first);
+            EXPECT_EQ(members(grid.group_comm(level), world.rank_signed()), expected);
+        }
+    }
 }

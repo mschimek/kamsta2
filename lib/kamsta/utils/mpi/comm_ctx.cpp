@@ -78,12 +78,15 @@ auto as_kamping_comm(::mpi::experimental::comm_view subcomm, std::size_t num_thr
 // GridStorage
 
 GridStorage::GridStorage(MPI_Comm global, GridSpec const& spec, std::size_t num_threads)
-    : grid_{make_dstl_grid(global, spec)},
-      inter_node_comm_{as_kamping_comm(grid_.subcomm(0), num_threads)},
-      intra_node_comm_{as_kamping_comm(grid_.subcomm(grid_.num_dims() - 1), num_threads)} {
+    : grid_{make_dstl_grid(global, spec)} {
     ::mpi::experimental::comm_view const comm{global};
-    for (std::size_t level = 1; level + 1 < grid_.num_dims(); ++level) {
-        inner_group_comms_.push_back(split_group_comm(comm, grid_, level, num_threads));
+    auto const                           num_dims = grid_.num_dims();
+    group_comms_.reserve(num_dims - 1);
+    for (std::size_t level = 1; level + 1 < num_dims; ++level) {
+        group_comms_.push_back(split_group_comm(comm, grid_, level, num_threads));
+    }
+    if (num_dims > 1) {
+        group_comms_.push_back(as_kamping_comm(grid_.subcomm(num_dims - 1), num_threads));
     }
 }
 
@@ -91,27 +94,11 @@ auto GridStorage::grid() const -> DstlGrid const& {
     return grid_;
 }
 
-auto GridStorage::inter_node_comm() const -> MultithreadComm const& {
-    return inter_node_comm_;
-}
-
-auto GridStorage::intra_node_comm() const -> MultithreadComm const& {
-    return intra_node_comm_;
-}
-
-auto GridStorage::ranks_per_compute_node() const -> std::size_t {
-    return grid_.dim_size(grid_.num_dims() - 1);
-}
-
-auto GridStorage::num_inter_node_comms() const -> std::size_t {
-    return grid_.dim_size(0);
-}
-
 auto GridStorage::group_comm(std::size_t level) const -> MultithreadComm const& {
     KASSERT(
         level >= 1 && level < grid_.num_dims(), "level 0 spans the global communicator", kamping::assert::light
     );
-    return level + 1 == grid_.num_dims() ? intra_node_comm_ : inner_group_comms_[level - 1];
+    return group_comms_[level - 1];
 }
 
 // CommCtx
@@ -168,14 +155,6 @@ auto CommCtxView::grid() const -> GridStorage const& {
     return *grid_;
 }
 
-auto CommCtxView::inter_node() const -> CommCtxView {
-    return CommCtxView{grid().inter_node_comm(), *pool_, /*grid=*/nullptr, num_threads_};
-}
-
-auto CommCtxView::intra_node() const -> CommCtxView {
-    return CommCtxView{grid().intra_node_comm(), *pool_, /*grid=*/nullptr, num_threads_};
-}
-
 auto CommCtxView::with_comm(MultithreadComm const& comm) const -> CommCtxView {
     return CommCtxView{comm, *pool_, /*grid=*/nullptr, num_threads_};
 }
@@ -192,9 +171,6 @@ void report_grid_dims(CommCtxView ctx) {
             "grid-dim-" + std::to_string(i), static_cast<std::int64_t>(grid.dim_size(i)), modi
         );
     }
-    kamping::measurements::counter().append(
-        "intra-comm-size", static_cast<std::int64_t>(ctx.grid().intra_node_comm().size()), modi
-    );
 }
 
 } // namespace kamsta::mpi
