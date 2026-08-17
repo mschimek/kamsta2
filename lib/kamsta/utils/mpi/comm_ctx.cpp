@@ -53,23 +53,39 @@ auto make_dstl_grid(MPI_Comm global, GridSpec const& spec) -> GridStorage::DstlG
     std::unreachable();
 }
 
-/// Wrap a grid dimension's communicator as a KaMPIng communicator. The handle stays owned by the
-/// `dstl::grid_comm`, hence `take_ownership == false`. The thread count is propagated so that the
-/// packing helpers can be called with the sub-communicator.
-auto as_kamping_comm(::mpi::experimental::comm_view subcomm, std::size_t num_threads) -> MultithreadComm {
-    MultithreadComm comm{subcomm.mpi_handle(), /*take_ownership=*/false};
+/// The block of ranks sharing this rank's coordinates in all dimensions before \p level: a contiguous
+/// run of `stride(level - 1)` ranks, keyed so that the block follows the grid's row-major order.
+auto split_group_comm(
+    ::mpi::experimental::comm_view global, GridStorage::DstlGrid const& grid, std::size_t level, std::size_t num_threads
+) -> MultithreadComm {
+    auto const      stride = static_cast<int>(grid.stride(level - 1));
+    auto const      rank   = global.rank();
+    MPI_Comm        group  = MPI_COMM_NULL;
+    MPI_Comm_split(global.mpi_handle(), rank / stride, rank % stride, &group);
+    MultithreadComm comm{group, /*take_ownership=*/true};
     comm.set_thread_size(num_threads);
     return comm;
 }
 
 } // namespace
 
+auto as_kamping_comm(::mpi::experimental::comm_view subcomm, std::size_t num_threads) -> MultithreadComm {
+    MultithreadComm comm{subcomm.mpi_handle(), /*take_ownership=*/false};
+    comm.set_thread_size(num_threads);
+    return comm;
+}
+
 // GridStorage
 
 GridStorage::GridStorage(MPI_Comm global, GridSpec const& spec, std::size_t num_threads)
     : grid_{make_dstl_grid(global, spec)},
       inter_node_comm_{as_kamping_comm(grid_.subcomm(0), num_threads)},
-      intra_node_comm_{as_kamping_comm(grid_.subcomm(grid_.num_dims() - 1), num_threads)} {}
+      intra_node_comm_{as_kamping_comm(grid_.subcomm(grid_.num_dims() - 1), num_threads)} {
+    ::mpi::experimental::comm_view const comm{global};
+    for (std::size_t level = 1; level + 1 < grid_.num_dims(); ++level) {
+        inner_group_comms_.push_back(split_group_comm(comm, grid_, level, num_threads));
+    }
+}
 
 auto GridStorage::grid() const -> DstlGrid const& {
     return grid_;
@@ -89,6 +105,13 @@ auto GridStorage::ranks_per_compute_node() const -> std::size_t {
 
 auto GridStorage::num_inter_node_comms() const -> std::size_t {
     return grid_.dim_size(0);
+}
+
+auto GridStorage::group_comm(std::size_t level) const -> MultithreadComm const& {
+    KASSERT(
+        level >= 1 && level < grid_.num_dims(), "level 0 spans the global communicator", kamping::assert::light
+    );
+    return level + 1 == grid_.num_dims() ? intra_node_comm_ : inner_group_comms_[level - 1];
 }
 
 // CommCtx
@@ -151,6 +174,10 @@ auto CommCtxView::inter_node() const -> CommCtxView {
 
 auto CommCtxView::intra_node() const -> CommCtxView {
     return CommCtxView{grid().intra_node_comm(), *pool_, /*grid=*/nullptr, num_threads_};
+}
+
+auto CommCtxView::with_comm(MultithreadComm const& comm) const -> CommCtxView {
+    return CommCtxView{comm, *pool_, /*grid=*/nullptr, num_threads_};
 }
 
 void report_grid_dims(CommCtxView ctx) {

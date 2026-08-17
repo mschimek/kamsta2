@@ -1,7 +1,9 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <numeric>
+#include <optional>
 #include <random>
 #include <vector>
 
@@ -258,6 +260,44 @@ TEST(SmallWEdgeIdSorting, onelevel_sample_sort) {
 TEST(SmallWEdgeIdSorting, twolevel_sample_sort) {
     constexpr std::size_t num_edges_per_rank = 500;
     CommCtx const         ctx{MPI_COMM_WORLD, num_threads, std::optional<GridSpec>{GridSpec{GridCommMode::balanced, 1}}
+    };
+
+    auto sorted = kamsta::sorting::sort_dispatch(
+        generate_edges(num_edges_per_rank, ctx.view().comm().rank_signed()),
+        ctx.view(),
+        SrcDstWeightIdOrder<SmallWEdgeId>{},
+        /*enable_multilevel_sorting=*/true,
+        /*avg_message_size_threshold=*/std::numeric_limits<std::size_t>::max(),
+        AlltoallConfig{},
+        MemoryConsumptionLogLevel::none
+    );
+
+    expect_sorted_permutation(sorted, num_edges_per_rank);
+}
+
+/// One grid level per prime factor of the rank count, so that the sort runs as many levels as the
+/// rank count allows: 8 ranks give a three-level grid, 4 and 6 a two-level one, 1 a single trivial one.
+auto prime_factor_dims(std::size_t size) -> std::vector<std::size_t> {
+    std::vector<std::size_t> dims;
+    for (std::size_t factor = 2; factor * factor <= size; ++factor) {
+        while (size % factor == 0) {
+            dims.push_back(factor);
+            size /= factor;
+        }
+    }
+    if (size > 1 || dims.empty()) {
+        dims.push_back(size);
+    }
+    return dims;
+}
+
+TEST(SmallWEdgeIdSorting, multilevel_sample_sort) {
+    constexpr std::size_t num_edges_per_rank = 500;
+    auto const            dims               = prime_factor_dims(kamsta::mpi::MultithreadComm{}.size());
+    CommCtx const         ctx{
+        MPI_COMM_WORLD,
+        num_threads,
+        std::optional<GridSpec>{GridSpec{GridCommMode::manual, 1, dims}}
     };
 
     auto sorted = kamsta::sorting::sort_dispatch(

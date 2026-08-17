@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <random>
 #include <span>
+#include <string>
 #include <vector>
 
 #include <kamping/measurements/timer.hpp>
@@ -26,13 +27,15 @@
 #include "kamsta/utils/utils.hpp"
 
 namespace kamsta::sorting::twolevel {
-/// The grid is complete, so every rank has a direct level-two partner in its own intra-node
-/// communicator and the elements can go straight to their level-one destination.
+/// @brief Exchanges the elements along one dimension of the grid, \p level_ctx being a view of that
+/// dimension's subcommunicator and \p destinations holding a rank in it for every element.
+///
+/// The grid is complete -> each rank has a direct partner.
 template <typename T, typename ReleaseCb>
-auto exchange_level_one_impl(
+auto exchange_level_impl(
     std::span<T const>         elements,
     default_init_vector<int>&& destinations,
-    mpi::CommCtxView           ctx,
+    mpi::CommCtxView           level_ctx,
     AlltoallConfig const&      alltoall_config,
     ReleaseCb const&           release_cb
 ) -> default_init_vector<T> {
@@ -47,95 +50,62 @@ auto exchange_level_one_impl(
     };
 
     // This exchange is one dimension of the grid routing, so it must not be routed over a grid again.
-    auto const            inter_node = ctx.inter_node();
-    AlltoallConfig const  flat_config{alltoall_config.algorithm, AlltoallMode::direct};
+    AlltoallConfig const flat_config{.algorithm = alltoall_config.algorithm, .mode = AlltoallMode::direct};
 
     kamping::measurements::timer().synchronize_and_start("prepare-send");
     auto [sbuf, scounts, sdispls] =
-        mpi::prepare_send_buf(elements.size(), generate, destination, ctx.num_threads(), inter_node.comm());
+        mpi::prepare_send_buf(elements.size(), generate, destination, level_ctx.num_threads(), level_ctx.comm());
     kamping::measurements::timer().stop_and_append();
     kamping::measurements::timer().synchronize_and_start("dump");
     dump(std::move(destinations));
     release_cb();
     kamping::measurements::timer().stop_and_append();
     kamping::measurements::timer().synchronize_and_start("do-alltoallv");
-    auto res = dispatch_alltoallv(flat_config, inter_node, sbuf, scounts, sdispls);
+    auto res = dispatch_alltoallv(flat_config, level_ctx, sbuf, scounts, sdispls);
     kamping::measurements::timer().stop_and_append();
     return res;
 }
 
 template <typename T>
-auto exchange_level_one(
+auto exchange_level(
     std::span<T const>         elements,
     default_init_vector<int>&& destinations,
-    mpi::CommCtxView           ctx,
+    mpi::CommCtxView           level_ctx,
     AlltoallConfig const&      alltoall_config
 ) -> default_init_vector<T> {
     auto no_op = []() {
     };
-    return exchange_level_one_impl(elements, std::move(destinations), ctx, alltoall_config, no_op);
+    return exchange_level_impl(elements, std::move(destinations), level_ctx, alltoall_config, no_op);
 }
 
 template <typename T>
-auto exchange_level_one(
+auto exchange_level(
     default_init_vector<T>&&   elements,
     default_init_vector<int>&& destinations,
-    mpi::CommCtxView           ctx,
+    mpi::CommCtxView           level_ctx,
     AlltoallConfig const&      alltoall_config
 ) -> default_init_vector<T> {
     auto release_elements = [&]() {
         elements.clear();
         dump(std::move(elements));
     };
-    return exchange_level_one_impl(
+    return exchange_level_impl(
         std::span<T const>(elements),
         std::move(destinations),
-        ctx,
+        level_ctx,
         alltoall_config,
         release_elements
     );
 }
 
-template <typename T>
-auto exchange_level_two(
-    default_init_vector<T>&&   elements,
-    default_init_vector<int>&& destinations,
-    mpi::CommCtxView           ctx,
-    AlltoallConfig const&      alltoall_config
-) -> default_init_vector<T> {
-    using namespace kamping::params;
-    auto generate = [&](std::size_t index) {
-        return elements[index];
-    };
-
-    auto destination = [&](std::size_t index) {
-        return destinations[index];
-    };
-
-    // The other dimension of the grid routing, so likewise not routed over a grid again.
-    auto const           intra_node = ctx.intra_node();
-    AlltoallConfig const flat_config{.algorithm=alltoall_config.algorithm, .mode=AlltoallMode::direct};
-
-    auto [sbuf, scounts, sdispls] =
-        mpi::prepare_send_buf(elements.size(), generate, destination, ctx.num_threads(), intra_node.comm());
-    dump(std::move(elements));
-    dump(std::move(destinations));
-    return dispatch_alltoallv(flat_config, intra_node, sbuf, scounts, sdispls);
-}
-
+/// @brief Splits the block of ranks that still share this rank's key range into the `dim_size(level)`
+/// blocks of the next level, yielding each element's rank within the level's subcommunicator.
 template <typename T, typename Comp>
-default_init_vector<int> partition_level_one(std::span<T const> elements, mpi::CommCtxView ctx, Comp&& comp) {
-    return sorting::partition(
-        elements,
-        ctx.comm(),
-        ctx.grid().ranks_per_compute_node(),
-        std::forward<Comp>(comp)
-    );
-}
-
-template <typename T, typename Comp>
-default_init_vector<int> partition_level_two(std::span<T const> elements, mpi::CommCtxView ctx, Comp&& comp) {
-    return sorting::partition(elements, ctx.grid().intra_node_comm(), 1U, std::forward<Comp>(comp));
+auto partition_level(std::span<T const> elements, mpi::CommCtxView ctx, std::size_t level, Comp&& comp)
+    -> default_init_vector<int> {
+    auto const& grid       = ctx.grid().grid();
+    auto const& group_comm = level == 0 ? ctx.comm() : ctx.grid().group_comm(level);
+    return sorting::partition(elements, group_comm, grid.stride(level), std::forward<Comp>(comp));
 }
 
 template <typename Container, typename Comp>
@@ -146,37 +116,45 @@ auto sort_impl(
     AlltoallConfig const&     alltoall_config,
     MemoryConsumptionLogLevel memory_log_level
 ) {
-    using T = typename std::remove_cvref_t<Container>::value_type;
-    std::span<T const> elements_view(elements.data(), elements.size());
-    kamping::measurements::timer().synchronize_and_start("partition-level-one");
-    auto partitions = partition_level_one(elements_view, ctx, comp);
-    log_memory(memory_log_level, "after partition level 1", get_max_memory_mb());
-    kamping::measurements::timer().stop_and_append();
-    kamping::measurements::timer().synchronize_and_start("exchange-level-one");
-    auto recv_elements =
-        exchange_level_one(std::forward<Container>(elements), std::move(partitions), ctx, alltoall_config);
-    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "recv_elements level 1 {}", recv_elements.size());
+    using T          = typename std::remove_cvref_t<Container>::value_type;
+    auto const& grid = ctx.grid().grid();
 
-    log_memory(memory_log_level, "after exchange level 1", get_max_memory_mb());
-    kamping::measurements::timer().stop_and_append();
-    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "exchange level one");
+    // The first level that runs consumes the caller's container, every later one the buffer its
+    // predecessor produced.
+    default_init_vector<T> recv_elements;
+    bool                   consumed_input = false;
+    for (std::size_t level = 0; level < grid.num_dims(); ++level) {
+        // A dimension of size one leaves every element where it is, and `partition` returns no
+        // splitters for it.
+        if (grid.dim_size(level) <= 1U) {
+            continue;
+        }
+        auto const suffix    = std::to_string(level);
+        auto const level_ctx = ctx.with_comm(mpi::as_kamping_comm(grid.subcomm(level), ctx.num_threads()));
+        auto const to_sort =
+            consumed_input ? std::span<T const>(recv_elements) : std::span<T const>(elements.data(), elements.size());
 
-    bool const nontrivial_second_level = ctx.grid().intra_node_comm().size() > 1U;
-    kamping::measurements::timer().synchronize_and_start("partition-level-two");
-    if (nontrivial_second_level) {
-        partitions = partition_level_two(std::span<T const>(recv_elements), ctx, comp);
+        kamping::measurements::timer().synchronize_and_start("partition-level-" + suffix);
+        auto partitions = partition_level(to_sort, ctx, level, comp);
+        log_memory(memory_log_level, "after partition level " + suffix, get_max_memory_mb());
+        kamping::measurements::timer().stop_and_append();
+
+        kamping::measurements::timer().synchronize_and_start("exchange-level-" + suffix);
+        recv_elements =
+            consumed_input
+                ? exchange_level(std::move(recv_elements), std::move(partitions), level_ctx, alltoall_config)
+                : exchange_level(std::forward<Container>(elements), std::move(partitions), level_ctx, alltoall_config);
+        consumed_input = true;
+        log_memory(memory_log_level, "after exchange level " + suffix, get_max_memory_mb());
+        kamping::measurements::timer().stop_and_append();
+        SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "recv_elements level {} {}", level, recv_elements.size());
     }
-    log_memory(memory_log_level, "after partition level 2", get_max_memory_mb());
-    kamping::measurements::timer().stop_and_append();
-    kamping::measurements::timer().synchronize_and_start("exchange-level-two");
-    if (nontrivial_second_level) {
-        recv_elements = exchange_level_two(std::move(recv_elements), std::move(partitions), ctx, alltoall_config);
+    // Every dimension is trivial, i.e. the grid holds a single rank: nothing to exchange.
+    if (!consumed_input) {
+        recv_elements.resize(elements.size());
+        parallel_for(std::size_t{0}, recv_elements.size(), [&](std::size_t i) { recv_elements[i] = elements[i]; });
     }
-    log_memory(memory_log_level, "after exchange level 2", get_max_memory_mb());
-    kamping::measurements::timer().stop_and_append();
-    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "exchange level two num recv elems {}", recv_elements.size());
 
-    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "recv_elements level 2 {}", recv_elements.size());
     kamping::measurements::timer().synchronize_and_start("local-sorting");
     ips4o::parallel::sort(recv_elements.begin(), recv_elements.end(), comp);
     kamping::measurements::timer().stop_and_append();

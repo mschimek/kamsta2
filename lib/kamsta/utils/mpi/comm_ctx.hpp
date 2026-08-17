@@ -64,10 +64,23 @@ public:
     [[nodiscard]] auto ranks_per_compute_node() const -> std::size_t;
     [[nodiscard]] auto num_inter_node_comms() const -> std::size_t;
 
+    /// @brief The ranks sharing this rank's coordinates in all dimensions before \p level, i.e. those
+    /// still holding the same key range when a multi-level sort reaches that level, and therefore the
+    /// communicator its splitters have to be agreed on.
+    ///
+    /// A block of `stride(level - 1)` ranks. Only the intermediate levels get a communicator of their
+    /// own: level 0 spans everything, and the last level's block is exactly `subcomm(num_dims() - 1)`,
+    /// i.e. `intra_node_comm()`.
+    /// @pre `level >= 1 && level < num_dims()`
+    [[nodiscard]] auto group_comm(std::size_t level) const -> MultithreadComm const&;
+
 private:
     DstlGrid        grid_;
     MultithreadComm inter_node_comm_;
     MultithreadComm intra_node_comm_;
+    /// The blocks of levels `1 .. num_dims() - 2`, in that order. Empty unless the grid has more than
+    /// two dimensions — the outer and innermost levels are already covered.
+    std::vector<MultithreadComm> inner_group_comms_;
 };
 
 class CommCtxView;
@@ -124,14 +137,18 @@ public:
     /// @pre `has_grid()`
     [[nodiscard]] auto grid() const -> GridStorage const&;
 
-    /// @brief Views narrowed to the grid's two dimensions.
+    /// @brief Views narrowed to one dimension of the grid.
     ///
-    /// These deliberately carry **no** grid: the two-level sample sort's exchanges on these
-    /// communicators already *are* the grid routing, so routing them again would be wrong.
+    /// These deliberately carry **no** grid: the multi-level sample sort's exchange on such a
+    /// communicator already *is* one dimension of the grid routing, so routing it again would be wrong.
     /// @pre `has_grid()`
     [[nodiscard]] auto inter_node() const -> CommCtxView;
     /// @copydoc inter_node
     [[nodiscard]] auto intra_node() const -> CommCtxView;
+
+    /// @brief This view with \p comm swapped in, sharing the datatype pool and thread count and
+    /// carrying no grid. \p comm must outlive the returned view.
+    [[nodiscard]] auto with_comm(MultithreadComm const& comm) const -> CommCtxView;
 
 private:
     friend class CommCtx;
@@ -148,6 +165,10 @@ private:
     GridStorage const*      grid_;
     std::size_t             num_threads_;
 };
+
+/// @brief Wrap a communicator handle as a KaMPIng communicator with \p num_threads threads, so that
+/// the packing helpers can be called with it. Does not take ownership: \p comm must outlive the result.
+auto as_kamping_comm(::mpi::experimental::comm_view comm, std::size_t num_threads) -> MultithreadComm;
 
 /// @brief Appends the grid's shape to the counters: one `grid-dim-<i>` per level, outermost first,
 /// plus `intra-comm-size` for the innermost one. A no-op when no grid was built.

@@ -59,7 +59,8 @@ kamsta_add_mpi_test(
 kamsta_add_mpi_test(
     test_small_wedge_id
     FILES test_small_wedge_id.cpp
-    CORES 1 2 4 6
+    # 8 gives the multi-level sort a three-level grid, 12 one whose levels differ in size (2, 2, 3).
+    CORES 1 2 4 6 8 12
 )
 
 kamsta_add_mpi_test(
