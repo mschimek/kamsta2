@@ -93,7 +93,7 @@ auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<vo
     );
     grid_dims_opt->delimiter(',');
     auto* grid_num_dims_opt = app.add_option(
-        "--gridcomm-num-dims",
+        "--grid-comm-num-dims",
         algo_params.grid_comm_num_dims,
         "Number of levels the process grid is factored into. With --grid-comm-mode balanced the "
         "factoring is left entirely to MPI_Dims_create; with topology_aware the innermost level is the "
