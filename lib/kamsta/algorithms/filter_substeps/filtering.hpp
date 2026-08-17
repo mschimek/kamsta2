@@ -6,7 +6,7 @@
 
 #include "kamsta/algorithms/filter_substeps/rename_edges.hpp"
 #include "kamsta/datastructures/distributed_parent_array.hpp"
-#include "kamsta/utils/sorting/twolevel_samplesort.hpp"
+#include "kamsta/utils/sorting/multilevel_samplesort.hpp"
 
 namespace kamsta {
 template <typename EdgeType>

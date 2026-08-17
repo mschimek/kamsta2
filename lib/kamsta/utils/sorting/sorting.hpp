@@ -1,7 +1,7 @@
 #pragma once
 
+#include "kamsta/utils/sorting/multilevel_samplesort.hpp"
 #include "kamsta/utils/sorting/onelevel_samplesort.hpp"
-#include "kamsta/utils/sorting/twolevel_samplesort.hpp"
 
 namespace kamsta {
 namespace sorting {
@@ -29,7 +29,13 @@ auto sort_dispatch(
             memory_log_level
         );
     }
-    return sorting::twolevel::sort(std::move(elements), ctx, std::forward<Comp>(comp), alltoall_config, memory_log_level);
+    return sorting::multilevel::sort(
+        std::move(elements),
+        ctx,
+        std::forward<Comp>(comp),
+        alltoall_config,
+        memory_log_level
+    );
 }
 } // namespace sorting
 } // namespace kamsta

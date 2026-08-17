@@ -26,7 +26,7 @@
 #include "kamsta/utils/sorting/utils.hpp"
 #include "kamsta/utils/utils.hpp"
 
-namespace kamsta::sorting::twolevel {
+namespace kamsta::sorting::multilevel {
 /// @brief Exchanges the elements along one dimension of the grid, \p level_ctx being a view of that
 /// dimension's subcommunicator and \p destinations holding a rank in it for every element.
 ///
@@ -182,6 +182,6 @@ auto sort(
 ) -> default_init_vector<T> {
     return sort_impl(std::move(elements), ctx, std::forward<Comp>(comp), alltoall_config, memory_log_level);
 }
-} // namespace kamsta::sorting::twolevel
+} // namespace kamsta::sorting::multilevel
 
 //
