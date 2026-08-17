@@ -10,17 +10,10 @@
 #include <kamping/communicator.hpp>
 #include <mst_benchmark/enum_map.hpp>
 
-#include "kamsta/utils/mpi/grid_communicators.hpp"
 
 namespace mst::benchmark {
 
 namespace {
-
-auto get_max_ranks_per_node() -> std::size_t {
-    auto const& comm                       = kamping::comm_world();
-    std::size_t max_ranks_per_compute_node = kamsta::mpi::get_ranks_per_node(kamping::comm_world());
-    return comm.allreduce_single(kamping::send_buf(max_ranks_per_compute_node), kamping::op(kamping::ops::max<>{}));
-}
 
 std::map<std::string, Algorithm> const string_algorithm{
     {"boruvka", Algorithm::boruvka},
@@ -91,21 +84,22 @@ auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<vo
     app.add_option("--grid-comm-mode", algo_params.grid_comm_mode, "grid communicator mode [topology_aware, balanced, manual]")
         ->transform(CLI::CheckedTransformer(string_map<kamsta::GridCommMode>(), CLI::ignore_case, normalize_hyphens));
 
-    algo_params.innermost_communicator_size = get_max_ranks_per_node();
-    auto* innermost_comm_size_opt           = app.add_option(
-        "--innermost-communicator-size",
-        algo_params.innermost_communicator_size,
-        "size (number ranks) of the innermost communicator. Only valid with --grid-comm-mode manual."
-    );
     auto* grid_dims_opt = app.add_option(
         "--grid-dims",
         algo_params.grid_dims,
         "Comma-separated size of each grid level, outermost (largest stride) first, e.g. 8,4,2. Must "
-        "multiply to the number of ranks. Only valid with --grid-comm-mode manual, and mutually "
-        "exclusive with --innermost-communicator-size. Levels beyond the first and the last are only "
-        "used by --alltoallv-mode grid."
+        "multiply to the number of ranks. Required by --grid-comm-mode manual and only valid there; "
+        "the other modes derive their levels from --gridcomm-num-dims."
     );
     grid_dims_opt->delimiter(',');
+    auto* grid_num_dims_opt = app.add_option(
+        "--gridcomm-num-dims",
+        algo_params.grid_comm_num_dims,
+        "Number of levels the process grid is factored into. With --grid-comm-mode balanced the "
+        "factoring is left entirely to MPI_Dims_create; with topology_aware the innermost level is the "
+        "compute node and the ones before it are a balanced factoring of the node count. Not valid "
+        "with --grid-comm-mode manual, which states its levels explicitly via --grid-dims."
+    );
     app.add_option(
            "--distributed-boruvka-vertex-threshold",
            algo_params.distributed_boruvka_vertex_threshold,
@@ -225,32 +219,35 @@ auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<vo
 
     option_defaults->group(previous_group);
 
-    return [&config, innermost_comm_size_opt, grid_dims_opt] {
-        bool const given      = static_cast<bool>(*innermost_comm_size_opt);
-        bool const dims_given = static_cast<bool>(*grid_dims_opt);
-        bool const manual     = config.algo_params.grid_comm_mode == kamsta::GridCommMode::manual;
-        if ((given || dims_given) && !manual) {
-            std::cerr << "Error: --innermost-communicator-size and --grid-dims are only valid with "
-                         "--grid-comm-mode manual.\n";
+    return [&config, grid_dims_opt, grid_num_dims_opt] {
+        bool const dims_given     = static_cast<bool>(*grid_dims_opt);
+        bool const num_dims_given = static_cast<bool>(*grid_num_dims_opt);
+        bool const manual         = config.algo_params.grid_comm_mode == kamsta::GridCommMode::manual;
+        if (num_dims_given && manual) {
+            std::cerr << "Error: --gridcomm-num-dims is not valid with --grid-comm-mode manual, which states "
+                         "its levels explicitly via --grid-dims.\n";
             std::exit(1);
         }
-        if (given && dims_given) {
-            std::cerr << "Error: --innermost-communicator-size and --grid-dims are mutually exclusive.\n";
+        if (num_dims_given && config.algo_params.grid_comm_num_dims == 0) {
+            std::cerr << "Error: --gridcomm-num-dims must be at least 1.\n";
             std::exit(1);
         }
-        if (manual && !given && !dims_given) {
-            std::cerr << "Error: --grid-comm-mode manual requires --innermost-communicator-size or --grid-dims to be "
-                         "specified.\n";
+        if (dims_given && !manual) {
+            std::cerr << "Error: --grid-dims is only valid with --grid-comm-mode manual.\n";
             std::exit(1);
         }
+        if (manual && !dims_given) {
+            std::cerr << "Error: --grid-comm-mode manual requires --grid-dims to be specified.\n";
+            std::exit(1);
+        }
+        auto const world_size = kamping::comm_world().size();
         if (dims_given) {
             auto const& dims = config.algo_params.grid_dims;
             auto const  product =
                 std::accumulate(dims.begin(), dims.end(), std::size_t{1}, std::multiplies<std::size_t>{});
-            if (std::ranges::any_of(dims, [](std::size_t d) { return d == 0; })
-                || product != kamping::comm_world().size()) {
-                std::cerr << "Error: --grid-dims must be positive and multiply to the number of ranks ("
-                          << kamping::comm_world().size() << "), got " << product << ".\n";
+            if (std::ranges::any_of(dims, [](std::size_t d) { return d == 0; }) || product != world_size) {
+                std::cerr << "Error: --grid-dims must be positive and multiply to the number of ranks (" << world_size
+                          << "), got " << product << ".\n";
                 std::exit(1);
             }
         }

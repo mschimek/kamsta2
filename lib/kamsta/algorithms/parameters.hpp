@@ -63,8 +63,8 @@ struct AlgoParameters {
     }
     std::size_t                 num_threads                           = 1;
     GridCommMode                grid_comm_mode                        = GridCommMode::topology_aware;
-    std::size_t                 innermost_communicator_size           = 1;
     std::vector<std::size_t>    grid_dims;
+    std::size_t                 grid_comm_num_dims                    = 2;
     std::size_t                 distributed_boruvka_vertex_threshold  = 35'000;
     bool                        enable_multilevel_sorting             = true;
     std::size_t                 twolevel_sorting_threshold            = 1'000'000;
@@ -90,9 +90,7 @@ inline auto make_comm_ctx(AlgoParameters const& algo_params, MPI_Comm comm) -> m
         algo_params.enable_multilevel_sorting || algo_params.alltoall_config.mode == AlltoallMode::grid;
     std::optional<mpi::GridSpec> grid_spec;
     if (needs_grid) {
-        grid_spec.emplace(
-            algo_params.grid_comm_mode, algo_params.innermost_communicator_size, algo_params.grid_dims
-        );
+        grid_spec.emplace(algo_params.grid_comm_mode, algo_params.grid_dims, algo_params.grid_comm_num_dims);
     }
     return mpi::CommCtx{comm, algo_params.num_threads, grid_spec};
 }

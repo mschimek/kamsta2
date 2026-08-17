@@ -72,7 +72,7 @@ protected:
     MultithreadComm world;
 
     [[nodiscard]] auto grid_ctx() const -> CommCtx {
-        return CommCtx{MPI_COMM_WORLD, num_threads, std::optional<GridSpec>{GridSpec{GridCommMode::balanced, 1}}};
+        return CommCtx{MPI_COMM_WORLD, num_threads, std::optional<GridSpec>{GridSpec{GridCommMode::balanced}}};
     }
 };
 

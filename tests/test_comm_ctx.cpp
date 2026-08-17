@@ -1,4 +1,5 @@
 #include <cstddef>
+#include <functional>
 #include <numeric>
 #include <optional>
 #include <vector>
@@ -68,7 +69,7 @@ TEST_F(CommCtxTest, v2_view_carries_the_same_communicator_and_pool) {
 }
 
 TEST_F(CommCtxTest, balanced_grid_is_complete) {
-    CommCtx const     ctx  = make(GridSpec{GridCommMode::balanced, 1});
+    CommCtx const     ctx  = make(GridSpec{GridCommMode::balanced});
     CommCtxView const view = ctx.view();
 
     ASSERT_TRUE(view.has_grid());
@@ -80,11 +81,57 @@ TEST_F(CommCtxTest, balanced_grid_is_complete) {
 }
 
 TEST_F(CommCtxTest, topology_aware_grid_is_complete) {
-    CommCtx const ctx = make(GridSpec{GridCommMode::topology_aware, 1});
+    CommCtx const ctx = make(GridSpec{GridCommMode::topology_aware});
 
     ASSERT_TRUE(ctx.has_grid());
     auto const& grid = ctx.view().grid();
     EXPECT_EQ(grid.grid().dim_size(0) * grid.grid().dim_size(1), world.size());
+}
+
+namespace {
+
+auto dims_of(kamsta::mpi::GridStorage const& grid) -> std::vector<std::size_t> {
+    std::vector<std::size_t> dims;
+    for (std::size_t i = 0; i < grid.grid().num_dims(); ++i) {
+        dims.push_back(grid.grid().dim_size(i));
+    }
+    return dims;
+}
+
+auto product(std::vector<std::size_t> const& dims) -> std::size_t {
+    return std::accumulate(dims.begin(), dims.end(), std::size_t{1}, std::multiplies<>{});
+}
+
+} // namespace
+
+// topology_aware keeps the compute node as the innermost level and factors the node count into the
+// levels before it, for however many levels were asked for.
+TEST_F(CommCtxTest, topology_aware_grid_keeps_the_compute_node_innermost) {
+    auto const node_size = world.split_to_shared_memory().size();
+
+    for (std::size_t num_dims = 1; num_dims <= 4; ++num_dims) {
+        CommCtx const ctx  = make(GridSpec{GridCommMode::topology_aware, {}, num_dims});
+        auto const    dims = dims_of(ctx.view().grid());
+
+        EXPECT_EQ(dims.size(), num_dims);
+        EXPECT_EQ(product(dims), world.size());
+        // The ragged fallback drops to a fully balanced factoring, so only claim this for a
+        // homogeneous decomposition.
+        if (num_dims > 1 && world.size() % node_size == 0) {
+            EXPECT_EQ(dims.back(), node_size);
+            EXPECT_EQ(product(dims) / dims.back(), world.size() / node_size);
+        }
+    }
+}
+
+TEST_F(CommCtxTest, balanced_grid_honours_the_requested_number_of_levels) {
+    for (std::size_t num_dims = 1; num_dims <= 4; ++num_dims) {
+        CommCtx const ctx  = make(GridSpec{GridCommMode::balanced, {}, num_dims});
+        auto const    dims = dims_of(ctx.view().grid());
+
+        EXPECT_EQ(dims.size(), num_dims);
+        EXPECT_EQ(product(dims), world.size());
+    }
 }
 
 TEST_F(CommCtxTest, manual_grid_uses_the_requested_innermost_size) {
@@ -92,7 +139,7 @@ TEST_F(CommCtxTest, manual_grid_uses_the_requested_innermost_size) {
         if (world.size() % ranks_per_node != 0) {
             continue;
         }
-        CommCtx const ctx  = make(GridSpec{GridCommMode::manual, ranks_per_node});
+        CommCtx const ctx  = make(GridSpec{GridCommMode::manual, {world.size() / ranks_per_node, ranks_per_node}});
         auto const&   grid = ctx.view().grid();
 
         EXPECT_EQ(grid.grid().dim_size(1), ranks_per_node);
@@ -108,7 +155,7 @@ TEST_F(CommCtxTest, intra_node_group_holds_consecutive_ranks) {
         if (world.size() % ranks_per_node != 0) {
             continue;
         }
-        CommCtx const ctx  = make(GridSpec{GridCommMode::manual, ranks_per_node});
+        CommCtx const ctx  = make(GridSpec{GridCommMode::manual, {world.size() / ranks_per_node, ranks_per_node}});
         auto const&   grid = ctx.view().grid();
 
         auto const rpn   = static_cast<int>(ranks_per_node);
@@ -126,7 +173,7 @@ TEST_F(CommCtxTest, inter_node_group_holds_strided_ranks) {
         if (world.size() % ranks_per_node != 0) {
             continue;
         }
-        CommCtx const ctx  = make(GridSpec{GridCommMode::manual, ranks_per_node});
+        CommCtx const ctx  = make(GridSpec{GridCommMode::manual, {world.size() / ranks_per_node, ranks_per_node}});
         auto const&   grid = ctx.view().grid();
 
         auto const       rpn = static_cast<int>(ranks_per_node);
@@ -142,7 +189,7 @@ TEST_F(CommCtxTest, inter_node_group_holds_strided_ranks) {
 // Narrowed views deliberately carry no grid: the multi-level sample sort's exchanges on these
 // communicators already *are* the grid routing, so they must never be routed again.
 TEST_F(CommCtxTest, narrowed_views_carry_no_grid) {
-    CommCtx const     ctx  = make(GridSpec{GridCommMode::balanced, 1});
+    CommCtx const     ctx  = make(GridSpec{GridCommMode::balanced});
     CommCtxView const view = ctx.view();
     ASSERT_TRUE(view.has_grid());
 
@@ -164,7 +211,7 @@ TEST_F(CommCtxTest, group_comms_span_the_ranks_sharing_preceding_coordinates) {
         if (world.size() % ranks_per_node != 0) {
             continue;
         }
-        CommCtx const ctx  = make(GridSpec{GridCommMode::manual, ranks_per_node});
+        CommCtx const ctx  = make(GridSpec{GridCommMode::manual, {world.size() / ranks_per_node, ranks_per_node}});
         auto const&   grid = ctx.view().grid();
 
         for (std::size_t level = 1; level < grid.grid().num_dims(); ++level) {

@@ -8,12 +8,45 @@
 #include <vector>
 
 #include <dstl/factoring.hpp>
+#include <kamping/collectives/allreduce.hpp>
 #include <kamping/measurements/counter.hpp>
 #include <kassert/kassert.hpp>
 
 namespace kamsta::mpi {
 
 namespace {
+
+/// A balanced factoring of \p nnodes into \p levels dimensions, as `dstl::dims_create` does.
+auto balanced_dims(std::size_t nnodes, std::size_t levels) -> std::vector<std::size_t> {
+    std::vector<int> dims(levels, 0);
+    MPI_Dims_create(static_cast<int>(nnodes), static_cast<int>(levels), dims.data());
+    return {dims.begin(), dims.end()};
+}
+
+/// `dstl::topology_aware` widened to \p levels dimensions: the innermost one is the compute node, the
+/// preceding `levels - 1` are a balanced factoring of the node count. Falls back to a fully balanced
+/// factoring when the node decomposition is ragged, which is what `dstl::topology_aware` does too.
+struct node_aware_dims {
+    std::size_t levels;
+
+    auto operator()(::mpi::experimental::comm_view global) const -> std::vector<std::size_t> {
+        MultithreadComm const comm{global.mpi_handle(), /*take_ownership=*/false};
+        auto const            p = comm.size();
+        if (levels <= 1) {
+            return {p};
+        }
+        auto const intra = comm.split_to_shared_memory().size();
+        // Require a homogeneous decomposition: every node must hold the same number of ranks.
+        auto const min = comm.allreduce_single(kamping::send_buf(intra), kamping::op(kamping::ops::min<>{}));
+        auto const max = comm.allreduce_single(kamping::send_buf(intra), kamping::op(kamping::ops::max<>{}));
+        if (min != max || intra == 0 || p % intra != 0) {
+            return dstl::dims_create{levels}(global);
+        }
+        auto dims = balanced_dims(p / intra, levels - 1);
+        dims.push_back(intra);
+        return dims;
+    }
+};
 
 /// Map `GridCommMode` onto a dstl factoring strategy and build the grid.
 ///
@@ -25,29 +58,19 @@ auto make_dstl_grid(MPI_Comm global, GridSpec const& spec) -> GridStorage::DstlG
     auto const                           size = static_cast<std::size_t>(comm.size());
     switch (spec.mode) {
         case GridCommMode::balanced:
-            return GridStorage::DstlGrid{comm, dstl::dims_create{2}};
+            return GridStorage::DstlGrid{comm, dstl::dims_create{spec.num_dims}};
         case GridCommMode::topology_aware:
-            return GridStorage::DstlGrid{comm, dstl::topology_aware{}};
+            return GridStorage::DstlGrid{comm, node_aware_dims{spec.num_dims}};
         case GridCommMode::manual: {
-            if (!spec.dims.empty()) {
-                auto const product = std::accumulate(
-                    spec.dims.begin(), spec.dims.end(), std::size_t{1}, std::multiplies<std::size_t>{}
-                );
-                KASSERT(
-                    product == size,
-                    "the grid dimensions must multiply to the communicator size: only complete grids are supported",
-                    kamping::assert::light
-                );
-                return GridStorage::DstlGrid{comm, dstl::explicit_dims{spec.dims}};
-            }
-            std::size_t const ranks_per_compute_node = spec.innermost_communicator_size;
+            KASSERT(!spec.dims.empty(), "manual mode requires explicit grid dimensions", kamping::assert::light);
+            auto const product =
+                std::accumulate(spec.dims.begin(), spec.dims.end(), std::size_t{1}, std::multiplies<std::size_t>{});
             KASSERT(
-                ranks_per_compute_node > 0 && size % ranks_per_compute_node == 0,
-                "innermost_communicator_size must divide the communicator size: only complete grids are supported",
+                product == size,
+                "the grid dimensions must multiply to the communicator size: only complete grids are supported",
                 kamping::assert::light
             );
-            std::vector<std::size_t> const dims{size / ranks_per_compute_node, ranks_per_compute_node};
-            return GridStorage::DstlGrid{comm, dstl::explicit_dims{dims}};
+            return GridStorage::DstlGrid{comm, dstl::explicit_dims{spec.dims}};
         }
     }
     std::unreachable();

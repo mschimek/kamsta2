@@ -259,8 +259,7 @@ TEST(SmallWEdgeIdSorting, onelevel_sample_sort) {
 
 TEST(SmallWEdgeIdSorting, twolevel_sample_sort) {
     constexpr std::size_t num_edges_per_rank = 500;
-    CommCtx const         ctx{MPI_COMM_WORLD, num_threads, std::optional<GridSpec>{GridSpec{GridCommMode::balanced, 1}}
-    };
+    CommCtx const         ctx{MPI_COMM_WORLD, num_threads, std::optional<GridSpec>{GridSpec{GridCommMode::balanced}}};
 
     auto sorted = kamsta::sorting::sort_dispatch(
         generate_edges(num_edges_per_rank, ctx.view().comm().rank_signed()),
@@ -297,7 +296,7 @@ TEST(SmallWEdgeIdSorting, multilevel_sample_sort) {
     CommCtx const         ctx{
         MPI_COMM_WORLD,
         num_threads,
-        std::optional<GridSpec>{GridSpec{GridCommMode::manual, 1, dims}}
+        std::optional<GridSpec>{GridSpec{GridCommMode::manual, dims}}
     };
 
     auto sorted = kamsta::sorting::sort_dispatch(

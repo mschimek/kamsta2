@@ -62,8 +62,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     memory_log_level,
     tree_rooting_config,
     grid_comm_mode,
-    innermost_communicator_size,
     grid_dims,
+    grid_comm_num_dims,
     alltoall_config
 )
 

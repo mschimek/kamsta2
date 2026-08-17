@@ -25,12 +25,11 @@ enum class GridCommMode : std::uint8_t { topology_aware, balanced, manual };
 /// @brief Request to build a process grid over the global communicator.
 struct GridSpec {
     GridCommMode mode = GridCommMode::topology_aware;
-    /// Ranks per compute node, i.e. the size of the innermost (stride-1) dimension. Only read for
-    /// `GridCommMode::manual`, where it must divide the communicator size.
-    std::size_t innermost_communicator_size = 1;
-    /// One size per grid level, outermost first. Only read for `GridCommMode::manual`, where it takes
-    /// precedence over `innermost_communicator_size`; its product must equal the communicator size.
+    /// One size per grid level, outermost first. Required for `GridCommMode::manual`
     std::vector<std::size_t> dims;
+    /// The number of grid levels to factor the communicator into. Not read for `GridCommMode::manual`,
+    /// which states the levels explicitly.
+    std::size_t num_dims = 2;
 };
 
 /// @brief A process grid, plus the per-level blocks a multi-level sort agrees its splitters on.
