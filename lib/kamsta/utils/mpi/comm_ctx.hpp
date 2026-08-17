@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 #include <dstl/grid_comm.hpp>
 #include <dstl/tags.hpp>
@@ -27,6 +28,9 @@ struct GridSpec {
     /// Ranks per compute node, i.e. the size of the innermost (stride-1) dimension. Only read for
     /// `GridCommMode::manual`, where it must divide the communicator size.
     std::size_t innermost_communicator_size = 1;
+    /// One size per grid level, outermost first. Only read for `GridCommMode::manual`, where it takes
+    /// precedence over `innermost_communicator_size`; its product must equal the communicator size.
+    std::vector<std::size_t> dims;
 };
 
 /// @brief A process grid plus its two dimensions exposed as KaMPIng (v1) communicators.
@@ -36,6 +40,9 @@ struct GridSpec {
 ///   * `subcomm(0)` — stride `ranks_per_compute_node` — the strided *inter*-node group
 ///     `{r % k, r % k + k, ...}`, one rank per compute node;
 ///   * `subcomm(1)` — stride 1 — the consecutive *intra*-node group `[k * i, k * i + k)`.
+///
+/// `GridCommMode::manual` may request more than two dimensions; the two exposed below are then the
+/// first and the last one, and the intermediate dimensions are only seen by the grid alltoallv.
 ///
 /// The `dstl::grid_comm` owns the sub-communicator handles; the KaMPIng wrappers below borrow them.
 /// Only *complete* grids are supported — `dstl::grid_comm` rejects ragged grids at construction.
@@ -141,5 +148,9 @@ private:
     GridStorage const*      grid_;
     std::size_t             num_threads_;
 };
+
+/// @brief Appends the grid's shape to the counters: one `grid-dim-<i>` per level, outermost first,
+/// plus `intra-comm-size` for the innermost one. A no-op when no grid was built.
+void report_grid_dims(CommCtxView ctx);
 
 } // namespace kamsta::mpi

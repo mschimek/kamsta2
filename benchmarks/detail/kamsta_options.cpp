@@ -1,7 +1,10 @@
 #include "detail/kamsta_options.hpp"
 
+#include <algorithm>
 #include <cstdlib>
+#include <functional>
 #include <iostream>
+#include <numeric>
 #include <string>
 
 #include <kamping/communicator.hpp>
@@ -94,6 +97,15 @@ auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<vo
         algo_params.innermost_communicator_size,
         "size (number ranks) of the innermost communicator. Only valid with --grid-comm-mode manual."
     );
+    auto* grid_dims_opt = app.add_option(
+        "--grid-dims",
+        algo_params.grid_dims,
+        "Comma-separated size of each grid level, outermost (largest stride) first, e.g. 8,4,2. Must "
+        "multiply to the number of ranks. Only valid with --grid-comm-mode manual, and mutually "
+        "exclusive with --innermost-communicator-size. Levels beyond the first and the last are only "
+        "used by --alltoallv-mode grid."
+    );
+    grid_dims_opt->delimiter(',');
     app.add_option(
            "--distributed-boruvka-vertex-threshold",
            algo_params.distributed_boruvka_vertex_threshold,
@@ -213,15 +225,34 @@ auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<vo
 
     option_defaults->group(previous_group);
 
-    return [&config, innermost_comm_size_opt] {
-        bool const given = static_cast<bool>(*innermost_comm_size_opt);
-        if (given && config.algo_params.grid_comm_mode != kamsta::GridCommMode::manual) {
-            std::cerr << "Error: --innermost-communicator-size is only valid with --grid-comm-mode manual.\n";
+    return [&config, innermost_comm_size_opt, grid_dims_opt] {
+        bool const given      = static_cast<bool>(*innermost_comm_size_opt);
+        bool const dims_given = static_cast<bool>(*grid_dims_opt);
+        bool const manual     = config.algo_params.grid_comm_mode == kamsta::GridCommMode::manual;
+        if ((given || dims_given) && !manual) {
+            std::cerr << "Error: --innermost-communicator-size and --grid-dims are only valid with "
+                         "--grid-comm-mode manual.\n";
             std::exit(1);
         }
-        if (config.algo_params.grid_comm_mode == kamsta::GridCommMode::manual && !given) {
-            std::cerr << "Error: --grid-comm-mode manual requires --innermost-communicator-size to be specified.\n";
+        if (given && dims_given) {
+            std::cerr << "Error: --innermost-communicator-size and --grid-dims are mutually exclusive.\n";
             std::exit(1);
+        }
+        if (manual && !given && !dims_given) {
+            std::cerr << "Error: --grid-comm-mode manual requires --innermost-communicator-size or --grid-dims to be "
+                         "specified.\n";
+            std::exit(1);
+        }
+        if (dims_given) {
+            auto const& dims = config.algo_params.grid_dims;
+            auto const  product =
+                std::accumulate(dims.begin(), dims.end(), std::size_t{1}, std::multiplies<std::size_t>{});
+            if (std::ranges::any_of(dims, [](std::size_t d) { return d == 0; })
+                || product != kamping::comm_world().size()) {
+                std::cerr << "Error: --grid-dims must be positive and multiply to the number of ranks ("
+                          << kamping::comm_world().size() << "), got " << product << ".\n";
+                std::exit(1);
+            }
         }
     };
 }

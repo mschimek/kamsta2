@@ -1,9 +1,14 @@
 #include "kamsta/utils/mpi/comm_ctx.hpp"
 
+#include <cstdint>
+#include <functional>
+#include <numeric>
+#include <string>
 #include <utility>
 #include <vector>
 
 #include <dstl/factoring.hpp>
+#include <kamping/measurements/counter.hpp>
 #include <kassert/kassert.hpp>
 
 namespace kamsta::mpi {
@@ -24,6 +29,17 @@ auto make_dstl_grid(MPI_Comm global, GridSpec const& spec) -> GridStorage::DstlG
         case GridCommMode::topology_aware:
             return GridStorage::DstlGrid{comm, dstl::topology_aware{}};
         case GridCommMode::manual: {
+            if (!spec.dims.empty()) {
+                auto const product = std::accumulate(
+                    spec.dims.begin(), spec.dims.end(), std::size_t{1}, std::multiplies<std::size_t>{}
+                );
+                KASSERT(
+                    product == size,
+                    "the grid dimensions must multiply to the communicator size: only complete grids are supported",
+                    kamping::assert::light
+                );
+                return GridStorage::DstlGrid{comm, dstl::explicit_dims{spec.dims}};
+            }
             std::size_t const ranks_per_compute_node = spec.innermost_communicator_size;
             KASSERT(
                 ranks_per_compute_node > 0 && size % ranks_per_compute_node == 0,
@@ -53,7 +69,7 @@ auto as_kamping_comm(::mpi::experimental::comm_view subcomm, std::size_t num_thr
 GridStorage::GridStorage(MPI_Comm global, GridSpec const& spec, std::size_t num_threads)
     : grid_{make_dstl_grid(global, spec)},
       inter_node_comm_{as_kamping_comm(grid_.subcomm(0), num_threads)},
-      intra_node_comm_{as_kamping_comm(grid_.subcomm(1), num_threads)} {}
+      intra_node_comm_{as_kamping_comm(grid_.subcomm(grid_.num_dims() - 1), num_threads)} {}
 
 auto GridStorage::grid() const -> DstlGrid const& {
     return grid_;
@@ -68,7 +84,7 @@ auto GridStorage::intra_node_comm() const -> MultithreadComm const& {
 }
 
 auto GridStorage::ranks_per_compute_node() const -> std::size_t {
-    return grid_.dim_size(1);
+    return grid_.dim_size(grid_.num_dims() - 1);
 }
 
 auto GridStorage::num_inter_node_comms() const -> std::size_t {
@@ -135,6 +151,23 @@ auto CommCtxView::inter_node() const -> CommCtxView {
 
 auto CommCtxView::intra_node() const -> CommCtxView {
     return CommCtxView{grid().intra_node_comm(), *pool_, /*grid=*/nullptr, num_threads_};
+}
+
+void report_grid_dims(CommCtxView ctx) {
+    if (!ctx.has_grid()) {
+        return;
+    }
+    using kamping::measurements::GlobalAggregationMode;
+    std::vector<GlobalAggregationMode> const modi{GlobalAggregationMode::min, GlobalAggregationMode::max};
+    auto const&                              grid = ctx.grid().grid();
+    for (std::size_t i = 0; i < grid.num_dims(); ++i) {
+        kamping::measurements::counter().append(
+            "grid-dim-" + std::to_string(i), static_cast<std::int64_t>(grid.dim_size(i)), modi
+        );
+    }
+    kamping::measurements::counter().append(
+        "intra-comm-size", static_cast<std::int64_t>(ctx.grid().intra_node_comm().size()), modi
+    );
 }
 
 } // namespace kamsta::mpi

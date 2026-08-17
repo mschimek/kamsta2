@@ -9,19 +9,23 @@ namespace kamsta::tree_rooting {
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(TreeRootingConfig, use_aggregation)
 } // namespace kamsta::tree_rooting
 
+namespace kamsta::mpi {
+// Must live in the namespace GridCommMode is declared in, not in `kamsta`, or ADL misses it and the
+// mode is serialized as an integer.
+NLOHMANN_JSON_SERIALIZE_ENUM(
+    GridCommMode,
+    {{GridCommMode::topology_aware, "topology_aware"},
+     {GridCommMode::balanced, "balanced"},
+     {GridCommMode::manual, "manual"}}
+)
+} // namespace kamsta::mpi
+
 namespace kamsta {
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     FilterBoruvkaParamters,
     basecase_degree_threshold,
     stop_right_recursion_threshold_per_pe,
     local_edge_threshold_number
-)
-
-NLOHMANN_JSON_SERIALIZE_ENUM(
-    GridCommMode,
-    {{GridCommMode::topology_aware, "topology_aware"},
-     {GridCommMode::balanced, "balanced"},
-     {GridCommMode::manual, "manual"}}
 )
 
 NLOHMANN_JSON_SERIALIZE_ENUM(
@@ -59,6 +63,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     tree_rooting_config,
     grid_comm_mode,
     innermost_communicator_size,
+    grid_dims,
     alltoall_config
 )
 

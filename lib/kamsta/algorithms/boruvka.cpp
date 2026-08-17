@@ -76,13 +76,7 @@ auto boruvka_impl(AlgoParameters const& algo_params, std::vector<WEdge>&& edges,
     timer().synchronize_and_start("make_grid_comm");
     auto const comm_ctx = make_comm_ctx(algo_params, comm.mpi_communicator());
     auto const ctx_view = comm_ctx.view();
-    if (ctx_view.has_grid()) {
-        kamping::measurements::counter().append(
-            "intra-comm-size",
-            static_cast<std::int64_t>(ctx_view.grid().intra_node_comm().size()),
-            {kamping::measurements::GlobalAggregationMode::min, kamping::measurements::GlobalAggregationMode::max}
-        );
-    }
+    mpi::report_grid_dims(ctx_view);
     timer().stop_and_append();
 
     timer().synchronize_and_start("local_graph_reduction");
