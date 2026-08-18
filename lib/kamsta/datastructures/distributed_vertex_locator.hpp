@@ -148,6 +148,18 @@ private:
     }
 };
 
+/// @brief \ref owned_vertices for a range whose boundary vertices are already known to be shared or
+/// not, e.g. because the range is the result of a renaming and no locator describes it yet.
+inline auto owned_vertices(VertexRange range, bool shares_min_vertex, bool shares_max_vertex) -> VertexRange {
+    if (range.size() == 0u) {
+        return range;
+    }
+    VId const begin = range.begin() + (shares_min_vertex ? 1u : 0u);
+    VId const end   = range.end() - (shares_max_vertex ? 1u : 0u);
+    // a single vertex shared in both directions leaves nothing
+    return VertexRange{begin, std::max(begin, end)};
+}
+
 /// @brief The vertices of \param range that this rank does not share with another one, i.e. those
 /// whose incident edges it holds in full.
 ///
@@ -156,10 +168,7 @@ inline auto owned_vertices(VertexRange range, NeighborSplitVertexLocator const& 
     if (range.size() == 0u) {
         return range;
     }
-    VId const begin = range.begin() + (locator.is_vertex_split(range.begin()) ? 1u : 0u);
-    VId const end   = range.end() - (locator.is_vertex_split(range.end() - 1u) ? 1u : 0u);
-    // a single vertex split in both directions leaves nothing
-    return VertexRange{begin, std::max(begin, end)};
+    return owned_vertices(range, locator.is_vertex_split(range.begin()), locator.is_vertex_split(range.end() - 1u));
 }
 
 } // namespace kamsta

@@ -96,16 +96,24 @@ TEST(LocalVertexContractionTest, unsplit_boundary_vertices_are_contracted) {
 
     auto              edges = triangle_chain(comm.rank_signed(), comm.size_signed());
     VertexRange const range{std::span<WEdge const>{edges}};
-    auto const [remaining_edges, mst_edges] =
-        local_vertex_contraction(std::span<WEdge>{edges}, range, params, comm_ctx.view());
+    auto const        result = local_vertex_contraction(std::span<WEdge>{edges}, range, params, comm_ctx.view());
 
     // both light edges are incident to a boundary vertex, and both are found locally
-    EXPECT_EQ(mst_edges.size(), 2u);
-    for (auto const& edge: mst_edges) {
+    EXPECT_EQ(result.mst_edges.size(), 2u);
+    for (auto const& edge: result.mst_edges) {
         EXPECT_EQ(edge.get_weight(), 1u);
     }
     // the heavy edges to the neighbouring ranks are all that is left
-    EXPECT_EQ(remaining_edges.size(), static_cast<std::size_t>((comm.rank() > 0u) + (comm.rank() + 1u < comm.size())));
+    EXPECT_EQ(
+        result.edges.size(),
+        static_cast<std::size_t>((comm.rank() > 0u) + (comm.rank() + 1u < comm.size()))
+    );
+    // no vertex is shared here, so everything the contraction leaves is owned
+    EXPECT_EQ(result.owned_vertex_range.begin(), result.vertex_range.begin());
+    EXPECT_EQ(result.owned_vertex_range.end(), result.vertex_range.end());
+    for (auto const& edge: result.edges) {
+        EXPECT_TRUE(result.vertex_range.is_contained(edge.get_src()));
+    }
 }
 
 } // namespace

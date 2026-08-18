@@ -2,7 +2,6 @@
 
 #include "kamsta/algorithms/base_mst_algorithms.hpp"
 #include "kamsta/algorithms/local_preprocessing/misc.hpp"
-#include "kamsta/datastructures/edge_view.hpp"
 #include "kamsta/definitions.hpp"
 
 namespace kamsta {
@@ -12,50 +11,61 @@ namespace kamsta {
 /// owned of G and remove all non-MST edges of G. The remaining edges are sorted
 /// by src,dst and then returned.
 template <typename EdgeType>
-default_init_vector<EdgeType>
-discard_local_non_mst_edges(EdgeView<EdgeType> edges_view) {
-  auto gather_root_logger = spdlog::get("gather");
-  auto edges = edges_view.edges();
-  auto vertex_range = edges_view.vertex_range();
+void discard_local_non_mst_edges(
+    std::span<EdgeType>& edges, VertexRange vertex_range, VertexRange owned_vertex_range, bool sort_output
+) {
+    // extract local edges
+    std::size_t const num_local_edges =
+        parlay::count_if(edges, [&](auto const& edge) { return owned_vertex_range.is_contained(edge); });
+    default_init_vector<EdgeType> local_edges(num_local_edges);
+    parlay::filter_into_uninitialized(edges, local_edges, [&](auto const& edge) {
+        return owned_vertex_range.is_contained(edge);
+    });
+    parallel_for(0U, local_edges.size(), [&](std::size_t idx) {
+        auto& edge      = local_edges[idx];
+        auto  local_src = owned_vertex_range.to_local_index(edge.get_src());
+        auto  local_dst = owned_vertex_range.to_local_index(edge.get_dst());
+        auto  is_valid  = [&](auto id) {
+            KASSERT(id >= 0);
+            KASSERT(id < vertex_range.size());
+        };
+        is_valid(local_src);
+        is_valid(local_dst);
+        edge.set_src(local_src);
+        edge.set_dst(local_dst);
+    });
 
-  // extract local edges
-  std::size_t const num_local_edges =
-      edges_view.get_num_strictly_contained_edges();
-  default_init_vector<EdgeType> local_edges(num_local_edges);
-  parlay::filter_into_uninitialized(edges, local_edges, [&](const auto &edge) {
-    return vertex_range.is_strictly_contained(edge);
-  });
+    auto mst_edges = local_kruskal(std::span{local_edges});
+    dump(std::move(local_edges));
 
-  auto mst_edges = local_kruskal(std::span{local_edges});
-  dump(std::move(local_edges));
+    std::size_t num_surviving_local_edges = mst_edges.size();
+    std::size_t num_surviving_edges       = edges.size() - num_local_edges + (num_surviving_local_edges * 2);
+    KASSERT(num_surviving_edges <= edges.size());
+    default_init_vector<EdgeType> surviving_edges(num_surviving_edges);
 
-  std::size_t num_surviving_local_edges = mst_edges.size();
-  std::size_t num_surviving_edges =
-      edges.size() - num_local_edges + num_surviving_local_edges * 2;
-  KASSERT(num_surviving_edges <= edges.size());
-  default_init_vector<EdgeType> surviving_edges(num_surviving_edges);
+    std::size_t const num_non_local_edges =
+        parlay::filter_into_uninitialized(edges, surviving_edges, [&](auto const& edge) {
+            return !owned_vertex_range.is_contained(edge);
+        });
 
-  std::size_t const num_non_local_edges = parlay::filter_into_uninitialized(
-      edges, surviving_edges, [&](const auto &edge) {
-        return !vertex_range.is_strictly_contained(edge);
-      });
+    parallel_for(0U, mst_edges.size(), [&](std::size_t idx) {
+        auto edge       = mst_edges[idx];
+        auto global_src = owned_vertex_range.to_global_index(edge.get_src());
+        auto global_dst = owned_vertex_range.to_global_index(edge.get_dst());
+        edge.set_src(global_src);
+        edge.set_dst(global_dst);
+        surviving_edges[num_non_local_edges + (2U * idx)] = edge;
+        auto flipped_edge                                 = edge;
+        flipped_edge.set_src(edge.get_dst());
+        flipped_edge.set_dst(edge.get_src());
+        surviving_edges[num_non_local_edges + (2U * idx) + 1U] = flipped_edge;
+    });
 
-  SPDLOG_LOGGER_INFO(gather_root_logger, "mst_edges: {}", mst_edges);
-  parallel_for(0u, mst_edges.size(), [&](std::size_t i) {
-    auto const &edge = mst_edges[i];
-    surviving_edges[num_non_local_edges + 2u * i] = edge;
-    auto flipped = edge;
-    flipped.set_src(edge.get_dst());
-    flipped.set_dst(edge.get_src());
-    flipped.set_weight_and_edge_id(edge.get_weight(), edge.get_edge_id());
-    surviving_edges[num_non_local_edges + 2u * i + 1u] = flipped;
-  });
-  SPDLOG_LOGGER_INFO(gather_root_logger, "surviving edges: {}",
-                     surviving_edges);
-  ips4o::parallel::sort(surviving_edges.begin(), surviving_edges.end(),
-                        SrcDstOrder<EdgeType>{});
-  SPDLOG_LOGGER_INFO(gather_root_logger, "num non local edges: {}",
-                     num_non_local_edges);
-  return surviving_edges;
+    parallel_for(0U, surviving_edges.size(), [&](std::size_t idx) { edges[idx] = surviving_edges[idx]; });
+    dump(std::move(surviving_edges));
+    edges = edges.first(num_surviving_edges);
+    if (sort_output) {
+        ips4o::parallel::sort(edges.begin(), edges.end(), SrcDstOrder<EdgeType>{});
+    }
 }
 } // namespace kamsta

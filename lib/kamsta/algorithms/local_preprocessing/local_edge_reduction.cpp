@@ -2,6 +2,5 @@
 
 namespace kamsta {
 
-template default_init_vector<WEdgeId>
-    discard_local_non_mst_edges(EdgeView<WEdgeId>);
+template void discard_local_non_mst_edges(std::span<WEdge>&, VertexRange, VertexRange, bool);
 }

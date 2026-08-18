@@ -6,9 +6,10 @@
 #include "kamsta/algorithms/boruvka_substeps/compact_vertices.hpp"
 #include "kamsta/algorithms/boruvka_substeps/edge_processing.hpp"
 #include "kamsta/algorithms/boruvka_substeps/exchange_vertex_names.hpp"
-#include "kamsta/algorithms/parameters.hpp"
+#include "kamsta/algorithms/local_preprocessing/local_preprocessing.hpp"
 #include "kamsta/algorithms/local_preprocessing/local_reduction_boruvka.hpp"
 #include "kamsta/algorithms/local_preprocessing/local_reduction_filter_boruvka.hpp"
+#include "kamsta/algorithms/parameters.hpp"
 #include "kamsta/datastructures/distributed_graph.hpp"
 #include "kamsta/datastructures/edge_view.hpp"
 
@@ -130,25 +131,26 @@ auto write_mst_edges(std::span<GlobalEdgeId> mst_ids, std::span<EdgeType> edges,
 /// have an edge afterwards: an id in \param vertex_range that carried no edge in the first place,
 /// or whose component was contracted in full, is numbered too. Both are second-order compared to
 /// the contracted vertices this removes.
-inline void compactify_parent_array(
+///
+/// Returns the range the new ids live in, i.e. the vertex range of the contracted graph.
+inline VertexRange compactify_parent_array(
     std::span<std::atomic<VId>> parents,
     VertexRange                 vertex_range,
     VertexRange                 owned_range,
     bool                        owns_min_vertex,
     mpi::CommCtxView            ctx
 ) {
-    auto is_root = parlay::delayed_tabulate(parents.size(), [&](std::size_t i) {
+    auto       is_root = parlay::delayed_tabulate(parents.size(), [&](std::size_t i) {
         return parents[i].load(std::memory_order_relaxed) == vertex_range.to_global_index(static_cast<LocalVId>(i));
     });
-    auto const roots = parlay::pack_index<VId>(is_root);
+    auto const roots   = parlay::pack_index<VId>(is_root);
     KASSERT(
         parents.empty()
             || ((owned_range.begin() == vertex_range.begin() || is_root[0])
                 && (owned_range.end() == vertex_range.end() || is_root[parents.size() - 1u])),
         "a shared boundary vertex has to survive, it is what the ranks sharing it agree on"
     );
-    auto const name_range =
-        CompactVertices::compute_compact_name_range(roots.size(), owns_min_vertex, ctx);
+    auto const name_range = CompactVertices::compute_compact_name_range(roots.size(), owns_min_vertex, ctx);
     kamping::measurements::counter().append(
         "compactified_vertices",
         static_cast<std::int64_t>(roots.size()),
@@ -160,13 +162,15 @@ inline void compactify_parent_array(
     // the new names go into a separate array: every entry of parents points to a root, so writing
     // them back in place would race with the lookups below
     default_init_vector<VId> new_names(parents.size());
-    parallel_for(0u, roots.size(), [&](std::size_t i) {
-        new_names[roots[i]] = name_range.first_local_id + i;
-    });
+    parallel_for(0u, roots.size(), [&](std::size_t i) { new_names[roots[i]] = name_range.first_local_id + i; });
     parallel_for(0u, parents.size(), [&](std::size_t i) {
         auto const representative = parents[i].load(std::memory_order_relaxed);
         parents[i].store(new_names[vertex_range.to_local_index(representative)], std::memory_order_relaxed);
     });
+    if (roots.empty()) {
+        return VertexRange{};
+    }
+    return VertexRange{name_range.first_local_id, name_range.first_local_id + roots.size()};
 }
 
 inline void shift_parent_array(std::span<std::atomic<VId>> parents, VertexRange vertex_range) {
@@ -179,27 +183,37 @@ inline void shift_parent_array(std::span<std::atomic<VId>> parents, VertexRange 
 } // namespace internal
 
 /// @brief Contracts the locally computable part of the MST. \param edges is renamed and compacted
-/// in place; the returned span is the prefix of \param edges holding the remaining edges.
+/// in place; the edges of the returned result are the prefix of \param edges holding the remaining
+/// ones, described by the vertex ranges of the result.
+///
+/// A boundary vertex is shared with a neighbouring rank after the contraction iff it was before: a
+/// shared vertex survives, and both ranks derive the same new name for it.
 template <typename EdgeType>
 auto local_vertex_contraction(
     std::span<EdgeType>   edges,
     VertexRange           vertex_range,
     AlgoParameters const& algo_params,
     mpi::CommCtxView      ctx
-) -> std::pair<std::span<EdgeType>, default_init_vector<EdgeType>> {
+) -> LocalContractionResult<EdgeType> {
     using namespace kamping::measurements;
     timer().synchronize_and_start("sorting");
     if (!parlay::is_sorted(edges, SrcDstOrder<EdgeType>{})) {
         ips4o::parallel::sort(edges.begin(), edges.end(), SrcDstIdOrder<EdgeType>{});
     }
     timer().stop_and_append();
+    auto vertex_locator = make_vertex_locator(std::span<EdgeType const>{edges});
     auto const agg_ops = {GlobalAggregationMode::sum, GlobalAggregationMode::max, GlobalAggregationMode::min};
 
     SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "edges: {}", edges);
     default_init_vector<std::atomic<VId>> parents(vertex_range.size());
     // built upfront for split vertex detection and reused for name exchange
-    auto       vertex_locator = make_vertex_locator(std::span<EdgeType const>{edges});
-    auto const owned_range    = owned_vertices(vertex_range, vertex_locator);
+    auto const owned_range = owned_vertices(vertex_range, vertex_locator);
+    // a boundary vertex the preceding (succeeding) rank holds as well; the contraction preserves
+    // both, which is what makes the ranges returned below derivable without a second locator
+    bool const shares_min_vertex =
+        vertex_range.size() > 0u && vertex_locator.get_min_pe(vertex_range.begin()) != kamping::world_rank_signed();
+    bool const shares_max_vertex =
+        vertex_range.size() > 0u && vertex_locator.get_max_pe(vertex_range.end() - 1u) != kamping::world_rank_signed();
     timer().synchronize_and_start("local_vertex_contraction_preprocessing");
     EdgeView<EdgeType> edge_view(std::span<EdgeType const>{edges}, vertex_range, false);
     auto               min_cut_weights = compute_min_cut_weights(edge_view, owned_range);
@@ -234,8 +248,7 @@ auto local_vertex_contraction(
     timer().stop_and_append();
     timer().start("local_reduction_write_mst_edges");
     internal::shift_parent_array(std::span{parents}, vertex_range);
-    auto mst_edges_ =
-        internal::write_mst_edges(std::span{mst_edges_from_contraction}, edges, shifted_vertex_range);
+    auto mst_edges_ = internal::write_mst_edges(std::span{mst_edges_from_contraction}, edges, shifted_vertex_range);
     timer().stop_and_append();
 
     timer().synchronize_and_start("exchange_vertex_names");
@@ -247,21 +260,18 @@ auto local_vertex_contraction(
         vertex_range,
         std::move(vertex_locator)
     );
+    // without compactification the representatives keep their old names, so the range they live in
+    // is the one we started from - a superset of the surviving vertices
+    VertexRange contracted_vertex_range = vertex_range;
     if (algo_params.local_reduction.compactify_vertices) {
         timer().start("compactify_vertices");
         // renaming the representatives before they are published costs one exscan and rides on the
         // name exchange below, instead of needing a second one
-        internal::compactify_parent_array(
-            std::span{parents},
-            vertex_range,
-            owned_range,
-            graph.owns_min_vertex(),
-            ctx
-        );
+        contracted_vertex_range =
+            internal::compactify_parent_array(std::span{parents}, vertex_range, owned_range, !shares_min_vertex, ctx);
         timer().stop_and_append();
     }
-    auto remote_vertex_representatives =
-        ExchangeVertexNames{graph, ctx, algo_params.alltoall_config}.execute(parents);
+    auto remote_vertex_representatives = ExchangeVertexNames{graph, ctx, algo_params.alltoall_config}.execute(parents);
     timer().stop_and_append();
 
     timer().synchronize_and_start("rename");
@@ -278,7 +288,10 @@ auto local_vertex_contraction(
     if (algo_params.local_reduction.duplicate_removal == DuplicateRemovalMode::sampling) {
         timer().start("prefilter_parallel_edges");
         edge_processing::prefilter_parallel_edges_mutating(
-            edges, vertex_range, algo_params.local_reduction.duplicate_removal_target_set_size);
+            edges,
+            vertex_range,
+            algo_params.local_reduction.duplicate_removal_target_set_size
+        );
         counter().append("num_edges_after_prefiltering", static_cast<std::int64_t>(edges.size()), agg_ops);
         timer().stop_and_append();
     }
@@ -289,8 +302,12 @@ auto local_vertex_contraction(
     edges = DuplicateRemoval::execute_inplace(edges, ctx.comm());
     timer().stop_and_append();
     timer().stop_and_append();
-    // return std::pair{std::move(combined_edges), std::move(mst_edges_)};
-    return std::pair{edges, std::move(mst_edges_)};
+    return LocalContractionResult<EdgeType>{
+        edges,
+        std::move(mst_edges_),
+        contracted_vertex_range,
+        owned_vertices(contracted_vertex_range, shares_min_vertex, shares_max_vertex)
+    };
 }
 
 } // namespace kamsta
