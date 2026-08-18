@@ -50,7 +50,10 @@ auto exchange_level_impl(
     };
 
     // This exchange is one dimension of the grid routing, so it must not be routed over a grid again.
-    AlltoallConfig const flat_config{.algorithm = alltoall_config.algorithm, .mode = AlltoallMode::direct};
+    AlltoallConfig const flat_config{
+        .algorithm = alltoall_config.algorithm,
+        .mode      = alltoall_config.mode == AlltoallMode::grid ? AlltoallMode::direct : alltoall_config.mode
+    };
 
     kamping::measurements::timer().synchronize_and_start("prepare-send");
     auto [sbuf, scounts, sdispls] =

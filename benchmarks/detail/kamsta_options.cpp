@@ -198,8 +198,8 @@ auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<vo
     app.add_option(
            "--alltoallv-mode",
            algo_params.alltoall_config.mode,
-           "whether alltoallv exchanges are performed directly or routed over the process grid "
-           "[direct, grid]"
+           "whether alltoallv exchanges are performed directly, routed over the process grid, or routed "
+           "as two uniform-volume exchanges via relay PEs [direct, grid, two-phase]"
     )
         ->transform(CLI::CheckedTransformer(string_map<kamsta::AlltoallMode>(), CLI::ignore_case, normalize_hyphens));
     app.add_option(

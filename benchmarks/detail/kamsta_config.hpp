@@ -33,7 +33,10 @@ NLOHMANN_JSON_SERIALIZE_ENUM(
     {{AlltoallAlgorithm::builtin, "builtin"}, {AlltoallAlgorithm::pairwise, "pairwise"}}
 )
 
-NLOHMANN_JSON_SERIALIZE_ENUM(AlltoallMode, {{AlltoallMode::direct, "direct"}, {AlltoallMode::grid, "grid"}})
+NLOHMANN_JSON_SERIALIZE_ENUM(
+    AlltoallMode,
+    {{AlltoallMode::direct, "direct"}, {AlltoallMode::grid, "grid"}, {AlltoallMode::two_phase, "two_phase"}}
+)
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(AlltoallConfig, algorithm, mode, grid_threshold)
 

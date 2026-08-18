@@ -63,8 +63,11 @@ auto exchange(
     dump(std::move(elements));
     dump(std::move(destinations));
     kamping::measurements::timer().synchronize_and_start("alltoall");
-    AlltoallConfig const flat_config{.algorithm = alltoall_config.algorithm, .mode = AlltoallMode::direct};
-    auto                 recv_data = dispatch_alltoallv(flat_config, ctx, packed.data, packed.counts, packed.displs);
+    AlltoallConfig const flat_config{
+        .algorithm = alltoall_config.algorithm,
+        .mode      = alltoall_config.mode == AlltoallMode::grid ? AlltoallMode::direct : alltoall_config.mode
+    };
+    auto recv_data = dispatch_alltoallv(flat_config, ctx, packed.data, packed.counts, packed.displs);
     kamping::measurements::timer().stop_and_append();
     return recv_data;
 }

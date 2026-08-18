@@ -159,6 +159,12 @@ TEST_P(BoruvkaGraphTest, grid_alltoallv) {
     run_and_compare(params);
 }
 
+TEST_P(BoruvkaGraphTest, two_phase_alltoallv) {
+    auto params                 = make_params(kamsta::LocalReductionLevel::local_contraction);
+    params.alltoall_config.mode = kamsta::AlltoallMode::two_phase;
+    run_and_compare(params);
+}
+
 TEST_P(BoruvkaGraphTest, pairwise_alltoallv) {
     auto params                      = make_params(kamsta::LocalReductionLevel::local_contraction);
     params.alltoall_config.algorithm = kamsta::AlltoallAlgorithm::pairwise;
