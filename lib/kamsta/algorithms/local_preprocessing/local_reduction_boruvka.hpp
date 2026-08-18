@@ -3,6 +3,7 @@
 #include <kamping/measurements/timer.hpp>
 
 #include "kamsta/algorithms/boruvka_substeps/minimum_edge_computation.hpp"
+#include "kamsta/algorithms/local_mst_algorithms/utils.hpp"
 #include "kamsta/algorithms/local_preprocessing/boruvka_data_handling.hpp"
 #include "kamsta/datastructures/edge_view.hpp"
 #include "kamsta/utils/utils.hpp"
@@ -48,47 +49,6 @@ struct SwapStorage {
     default_init_vector<T> primary_data;
     default_init_vector<T> secondary_data;
 };
-
-template <typename EdgeType, typename NormalizeVertex>
-void compute_min_edges_cutedges(
-    std::span<std::atomic<LocalEdgeId>> min_edges,
-    std::span<LocalEdgeId const>        edge_ids,
-    std::span<EdgeType const>           edges,
-    std::span<VId const>                vertices,
-    NormalizeVertex&&                   normalize_vertex
-) {
-    parallel_for(0u, vertices.size(), [&](std::size_t i) {
-        VId const normalized_v = normalize_vertex(vertices[i]);
-        KASSERT(normalized_v < min_edges.size());
-        min_edges[normalized_v].store(LOCAL_EDGEID_UNDEFINED, std::memory_order_relaxed);
-    });
-
-    auto const& comp = WeightDstLocalIdOrder<EdgeType>{};
-    // iterate over all edges in parallel and try to write edge e=(v,u) as min
-    // edge for v if e has lower weight (or smaller u) than previous value.
-    parallel_for(0u, edge_ids.size(), [&](std::size_t i) {
-        KASSERT(edge_ids[i] < edges.size());
-        auto const& cur_edge             = edges[edge_ids[i]];
-        auto&       src_vertex_min_entry = min_edges[normalize_vertex(cur_edge.get_src())];
-        atomic_op::write_min(
-            src_vertex_min_entry,
-            static_cast<std::uint32_t>(edge_ids[i]),
-            edges,
-            comp,
-            LOCAL_EDGEID_UNDEFINED
-        );
-
-        // CHANGED
-        auto& dst_vertex_min_entry = min_edges[normalize_vertex(cur_edge.get_dst())];
-        atomic_op::write_min(
-            dst_vertex_min_entry,
-            static_cast<std::uint32_t>(edge_ids[i]),
-            edges,
-            comp,
-            LOCAL_EDGEID_UNDEFINED
-        );
-    });
-}
 
 /**
  * @brief Determine MST edges in a Borůvka step with cut-edge awareness and
@@ -228,15 +188,6 @@ inline void determine_mst_edges_cutedges(
     });
 }
 
-inline void
-add_mst_edges_cutedges(std::span<GlobalEdgeId const> potential_mst_edges, local_boruvka::BoruvkaResult& result) {
-    auto num_added_mst_edges =
-        parlay::filter_into_uninitialized(potential_mst_edges, result.remaining_span(), [](GlobalEdgeId id) {
-            return is_defined<GlobalEdgeId>(id);
-        });
-    result.commit(num_added_mst_edges);
-}
-
 template <typename NormalizeVertex>
 void update_parents_and_cut_weights(
     std::span<VId const>                 vertices,
@@ -244,14 +195,7 @@ void update_parents_and_cut_weights(
     std::span<std::atomic<EdgeIdWeight>> min_cut_weights,
     NormalizeVertex&&                    normalize_vertex
 ) {
-    // update parents
-    parallel_for(0, vertices.size(), [&](std::size_t i) {
-        VId const v            = vertices[i];
-        VId const normalized_v = normalize_vertex(v);
-        while (parents[normalized_v] != parents[normalize_vertex(parents[normalized_v])]) {
-            parents[normalized_v] = parents[normalize_vertex(parents[normalized_v])].load();
-        }
-    });
+    local_boruvka::update_parents(vertices, parents, normalize_vertex);
 
     // update min cut weights
     auto const comp = [](EdgeIdWeight const& lhs, EdgeIdWeight const& rhs) {
@@ -263,76 +207,6 @@ void update_parents_and_cut_weights(
         EdgeIdWeight const id_weight{min_cut_weights[normalized_v].load(std::memory_order_relaxed)};
         min_cut_weight::write_min(min_cut_weights[normalized_parent_v], id_weight, comp);
     });
-}
-
-template <typename NormalizeVertex>
-void update_parents(std::span<std::atomic<VId>> parents, NormalizeVertex&& normalize_vertex) {
-    parallel_for(0, parents.size(), [&](std::size_t i) {
-        while (parents[i] != parents[normalize_vertex(parents[i])]) {
-            parents[i] = parents[normalize_vertex(parents[i])].load();
-        }
-    });
-}
-
-inline std::size_t remove_non_root_vertices_cutedges(std::size_t n, local_boruvka::LocalBoruvkaData& data) {
-    n = parlay::pack_into_uninitialized(data.active_vertices(n), data.is_vertex_root(n), data.next_active_vertices(n));
-    data.swap_active_vertices();
-    return n;
-}
-
-template <typename EdgeType, typename NormalizeVertex>
-void relabel_edges_cutedges(
-    std::span<LocalEdgeId>            local_edge_index,
-    std::span<EdgeType>               edges,
-    std::span<std::atomic<VId> const> parents,
-    NormalizeVertex&&                 normalize_vertex
-) {
-    parallel_for(0, local_edge_index.size(), [&](size_t i) {
-        size_t edge_index = local_edge_index[i];
-        KASSERT(edge_index < edges.size());
-        auto&     edge = edges[edge_index];
-        VId const u    = normalize_vertex(static_cast<VId>(edge.get_src()));
-        VId const v    = normalize_vertex(static_cast<VId>(edge.get_dst()));
-        KASSERT(u < parents.size());
-        KASSERT(v < parents.size());
-        VId const pu = parents[u].load(std::memory_order_relaxed);
-        VId const pv = parents[v].load(std::memory_order_relaxed);
-        if (u != pu || v != pv) {
-            edge.set_src(pu);
-            edge.set_dst(pv);
-        }
-        if (pu == pv) {
-            local_edge_index[i] = set_bit(local_edge_index[i], 0);
-            // filtered out self loops
-        }
-    });
-}
-
-template <typename EdgeType>
-std::size_t remove_self_loops_cutedges(std::size_t m, local_boruvka::EdgeData<EdgeType>& edge_data) {
-    auto edge_ids         = edge_data.edge_idxs(m);
-    auto is_not_self_loop = [&](size_t i) {
-        return !(is_bit_set(edge_ids[i], 0));
-    };
-    auto self_loop_input = parlay::delayed_seq<bool>(edge_ids.size(), is_not_self_loop);
-
-    m = parlay::pack_into_uninitialized(edge_ids, self_loop_input, edge_data.next_edge_idxs(m));
-    edge_data.swap_edge_idxs();
-    return m;
-}
-
-template <typename EdgeType>
-void print_debug_output(
-    [[maybe_unused]] std::size_t                        num_active_vertices,
-    [[maybe_unused]] local_boruvka::LocalBoruvkaData&   data,
-    [[maybe_unused]] local_boruvka::EdgeData<EdgeType>& edge_data,
-    [[maybe_unused]] local_boruvka::BoruvkaResult&      result
-) {
-    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "local edges: {}", edge_data.edges());
-    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "local vertices: {}", data.active_vertices(num_active_vertices));
-    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "parents: {}", get_standard_vector(data.parents()));
-    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "min incided edges: {}", get_standard_vector(data.min_incident_edges()));
-    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "mst edges: {}", result.committed_span());
 }
 
 template <bool use_global_edge_id, typename EdgeType>
@@ -351,12 +225,14 @@ void boruvka_respecting_cutedges(
         return vertex_range.to_local_index(v);
     };
 
+    // every phase but the mst edge selection is the one of the plain local boruvka, followed by the
+    // cut weight bookkeeping where there is any
     constexpr bool debug_output = true;
     while (n > 0 && m > 0) {
         if constexpr (debug_output) {
-            print_debug_output(n, data, edge_data, boruvka_result);
+            local_boruvka::print_debug_output(n, data, edge_data, boruvka_result);
         }
-        compute_min_edges_cutedges<EdgeType>(
+        local_boruvka::compute_min_edges<EdgeType>(
             data.min_incident_edges(),
             edge_data.edge_idxs(m),
             edge_data.edges(),
@@ -375,7 +251,7 @@ void boruvka_respecting_cutedges(
             vertex_normalizer
         );
 
-        add_mst_edges_cutedges(data.potential_mst_edges(n), boruvka_result);
+        local_boruvka::add_mst_edges(data.potential_mst_edges(n), boruvka_result);
         update_parents_and_cut_weights(
             data.active_vertices(n),
             data.parents(),
@@ -383,20 +259,20 @@ void boruvka_respecting_cutedges(
             vertex_normalizer
         );
 
-        n = remove_non_root_vertices_cutedges(n, data);
+        n = local_boruvka::remove_non_root_vertices(n, data);
 
-        relabel_edges_cutedges(edge_data.edge_idxs(m), edge_data.edges(), data.parents(), vertex_normalizer);
-        m = remove_self_loops_cutedges(m, edge_data);
+        local_boruvka::relabel_edges(edge_data.edge_idxs(m), edge_data.edges(), data.parents(), vertex_normalizer);
+        m = local_boruvka::remove_self_loops(m, edge_data);
 
         if constexpr (debug_output) {
             SPDLOG_LOGGER_DEBUG(spdlog::get("root"), "after \n");
-            print_debug_output(n, data, edge_data, boruvka_result);
+            local_boruvka::print_debug_output(n, data, edge_data, boruvka_result);
         }
     }
-    update_parents(data.parents(), vertex_normalizer);
+    local_boruvka::compress_parents(data.parents(), vertex_normalizer);
 
     if constexpr (debug_output) {
-        print_debug_output(0u, data, edge_data, boruvka_result);
+        local_boruvka::print_debug_output(0u, data, edge_data, boruvka_result);
     }
 }
 
