@@ -69,6 +69,13 @@ kamsta_add_mpi_test(
     CORES 1 2 4 6
 )
 
+# the local boruvka does not communicate, so one rank is all there is to test
+kamsta_add_mpi_test(
+    test_local_boruvka
+    FILES test_local_boruvka.cpp
+    CORES 1
+)
+
 kamsta_add_mpi_test(
     test_local_vertex_contraction
     FILES test_local_vertex_contraction.cpp

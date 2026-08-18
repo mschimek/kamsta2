@@ -1,0 +1,249 @@
+#pragma once
+
+#include "kamsta/algorithms/boruvka_substeps/minimum_edge_computation.hpp"
+#include "kamsta/algorithms/local_preprocessing/boruvka_data_handling.hpp"
+#include "kamsta/datastructures/vertex_range.hpp"
+#include "kamsta/utils/utils.hpp"
+
+#if defined(__GNUC__) || defined(__clang__)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wsign-conversion"
+#endif
+#include <spdlog/spdlog.h>
+#if defined(__GNUC__) || defined(__clang__)
+    #pragma GCC diagnostic pop
+#endif
+
+/// @brief The substeps a local Boruvka is assembled from, see \ref local_boruvka.hpp for the plain
+/// one. They are the counterparts of the cut edge respecting substeps in \ref
+/// local_reduction_boruvka.hpp, without the minimal cut weights those maintain.
+namespace kamsta::local_boruvka {
+
+/// @brief Keeps only the edges (u, v) with u < v, i.e. discards the reverse of every edge and the
+/// self loops. A local mst computation needs each undirected edge exactly once, the substeps below
+/// update both of its endpoints. Returns the prefix of \param edges holding the remaining ones.
+template <typename EdgeType>
+std::span<EdgeType> discard_reverse_edges(std::span<EdgeType> edges) {
+    default_init_vector<EdgeType> kept_edges(edges.size());
+    auto const num_kept_edges = parlay::filter_into_uninitialized(edges, kept_edges, [](auto const& edge) {
+        return edge.get_src() < edge.get_dst();
+    });
+    parallel_for(0u, num_kept_edges, [&](std::size_t i) { edges[i] = kept_edges[i]; });
+    return edges.first(num_kept_edges);
+}
+
+template <typename EdgeType, typename NormalizeVertex>
+void compute_min_edges(
+    std::span<std::atomic<LocalEdgeId>> min_edges,
+    std::span<LocalEdgeId const>        edge_ids,
+    std::span<EdgeType const>           edges,
+    std::span<VId const>                vertices,
+    NormalizeVertex&&                   normalize_vertex
+) {
+    parallel_for(0u, vertices.size(), [&](std::size_t i) {
+        VId const normalized_v = normalize_vertex(vertices[i]);
+        KASSERT(normalized_v < min_edges.size());
+        min_edges[normalized_v].store(LOCAL_EDGEID_UNDEFINED, std::memory_order_relaxed);
+    });
+
+    auto const& comp = WeightDstLocalIdOrder<EdgeType>{};
+    // iterate over all edges in parallel and try to write edge e=(v,u) as min
+    // edge for v if e has lower weight (or smaller u) than previous value.
+    // each undirected edge is stored once, so both of its endpoints are updated here
+    parallel_for(0u, edge_ids.size(), [&](std::size_t i) {
+        KASSERT(edge_ids[i] < edges.size());
+        auto const& cur_edge             = edges[edge_ids[i]];
+        auto&       src_vertex_min_entry = min_edges[normalize_vertex(cur_edge.get_src())];
+        atomic_op::write_min(
+            src_vertex_min_entry,
+            static_cast<std::uint32_t>(edge_ids[i]),
+            edges,
+            comp,
+            LOCAL_EDGEID_UNDEFINED
+        );
+
+        auto& dst_vertex_min_entry = min_edges[normalize_vertex(cur_edge.get_dst())];
+        atomic_op::write_min(
+            dst_vertex_min_entry,
+            static_cast<std::uint32_t>(edge_ids[i]),
+            edges,
+            comp,
+            LOCAL_EDGEID_UNDEFINED
+        );
+    });
+}
+
+/**
+ * @brief Determine the MST edges of a Borůvka step and perform the local contractions by hooking
+ *        the smaller endpoint onto the greater one.
+ *
+ * Counterpart of \ref determine_mst_edges_cutedges without its cut edge cases, i.e. only its
+ * cases 1 and 2c remain.
+ *
+ * Hooking rule:
+ *   parent[smaller_endpoint(e)] = parent[greater_endpoint(e)]
+ *
+ * Processing cases:
+ *   1. No local edges remain -> mark vertex as exhausted and inactive.
+ *   2. Minimal local edge exists -> hook the higher-ID endpoint onto the lower-ID one.
+ *
+ * @tparam EdgeType         Edge representation type. Must provide get_src(),
+ *                          get_dst(), and get_weight().
+ * @tparam NormalizeVertex  Functor type mapping a vertex ID to a normalized
+ *                          local index in [0..n'), where n' is the initial graph size.
+ *
+ * @param vertices           IN : Global IDs of still-active vertices.
+ * @param edges              IN : Local edges of the current Borůvka graph.
+ * @param min_edge_index     IN : For each vertex v in @p vertices[0..n), contains the index of the
+ * minimal-weight incident edge in @p edges.
+ * @param parents            OUT: Hooking information across Borůvka iterations.
+ *                                Requires vertex normalization.
+ * @param remains_active     OUT: Flags indicating whether each vertex remains active in the next
+ * Borůvka round.
+ * @param is_vertex_exhausted OUT: Flags indicating whether a vertex has become isolated and should
+ * be skipped in further iterations (except in filtering approaches).
+ * @param mst_edges          OUT: For each vertex v in @p vertices[0..n), the MST edge ID selected
+ * if v is hooked onto another vertex by contracting this edge. Undefined if no such edge is
+ * selected.
+ * @param normalize_vertex   IN : Functor mapping vertex IDs to normalized indices for array access.
+ */
+template <bool use_global_edge_id, typename EdgeType, typename NormalizeVertex>
+inline void determine_mst_edges(
+    std::span<VId const>                      vertices,
+    std::span<EdgeType const>                 edges,
+    std::span<std::atomic<LocalEdgeId> const> min_edge_index,
+    std::span<std::atomic<VId>>               parents,
+    std::span<std::uint8_t>                   remains_active,
+    std::span<std::uint8_t>                   is_vertex_exhausted,
+    std::span<GlobalEdgeId>                   mst_edges,
+    NormalizeVertex&&                         normalize_vertex
+) {
+    parallel_for(0, vertices.size(), [&](size_t i) {
+        VId const         v                = vertices[i];
+        LocalEdgeId const min_edge_index_v = min_edge_index[normalize_vertex(v)].load(std::memory_order_relaxed);
+        if (!is_defined<LocalEdgeId>(min_edge_index_v)) {
+            // Case 1: no more edges incident to v
+            is_vertex_exhausted[normalize_vertex(v)] = true;
+            remains_active[i]                        = false;
+            mst_edges[i]                             = GLOBAL_EDGEID_UNDEFINED;
+            return;
+        }
+
+        // Case 2: we have edges incident to v and therefore also a minimal one
+        EdgeType const& min_edge = edges[min_edge_index_v];
+        // e = {v,u} is the minimal (undirected) edge incident to v but could be
+        // represented by (u,v)
+        VId const u = static_cast<VId>(min_edge.get_src()) ^ static_cast<VId>(min_edge.get_dst()) ^ v;
+
+        if (u > v && min_edge_index_v == min_edge_index[normalize_vertex(u)].load(std::memory_order_relaxed)) {
+            // break ties in case of pseudo-case root (lower endpoint is chosen)
+            // u will be hooked on v as v is smaller endpoint (when processing u in
+            // the overall loop)
+            parents[normalize_vertex(v)].store(v, std::memory_order_relaxed);
+            remains_active[i] = true;
+            mst_edges[i]      = GLOBAL_EDGEID_UNDEFINED;
+        } else {
+            // v is satellite: hook onto u.
+            parents[normalize_vertex(v)].store(u, std::memory_order_relaxed);
+            remains_active[i] = false;
+            if constexpr (use_global_edge_id) {
+                mst_edges[i] = min_edge.get_global_id();
+            } else {
+                mst_edges[i] = min_edge_index_v;
+            }
+        }
+    });
+}
+
+inline void add_mst_edges(std::span<GlobalEdgeId const> potential_mst_edges, BoruvkaResult& result) {
+    auto num_added_mst_edges =
+        parlay::filter_into_uninitialized(potential_mst_edges, result.remaining_span(), [](GlobalEdgeId id) {
+            return is_defined<GlobalEdgeId>(id);
+        });
+    result.commit(num_added_mst_edges);
+}
+
+template <typename NormalizeVertex>
+void update_parents(
+    std::span<VId const> vertices, std::span<std::atomic<VId>> parents, NormalizeVertex&& normalize_vertex
+) {
+    parallel_for(0, vertices.size(), [&](std::size_t i) {
+        VId const v            = vertices[i];
+        VId const normalized_v = normalize_vertex(v);
+        while (parents[normalized_v] != parents[normalize_vertex(parents[normalized_v])]) {
+            parents[normalized_v] = parents[normalize_vertex(parents[normalized_v])].load();
+        }
+    });
+}
+
+template <typename NormalizeVertex>
+void compress_parents(std::span<std::atomic<VId>> parents, NormalizeVertex&& normalize_vertex) {
+    parallel_for(0, parents.size(), [&](std::size_t i) {
+        while (parents[i] != parents[normalize_vertex(parents[i])]) {
+            parents[i] = parents[normalize_vertex(parents[i])].load();
+        }
+    });
+}
+
+inline std::size_t remove_non_root_vertices(std::size_t n, LocalBoruvkaData& data) {
+    n = parlay::pack_into_uninitialized(data.active_vertices(n), data.is_vertex_root(n), data.next_active_vertices(n));
+    data.swap_active_vertices();
+    return n;
+}
+
+template <typename EdgeType, typename NormalizeVertex>
+void relabel_edges(
+    std::span<LocalEdgeId>            local_edge_index,
+    std::span<EdgeType>               edges,
+    std::span<std::atomic<VId> const> parents,
+    NormalizeVertex&&                 normalize_vertex
+) {
+    parallel_for(0, local_edge_index.size(), [&](size_t i) {
+        size_t edge_index = local_edge_index[i];
+        KASSERT(edge_index < edges.size());
+        auto&     edge = edges[edge_index];
+        VId const u    = normalize_vertex(static_cast<VId>(edge.get_src()));
+        VId const v    = normalize_vertex(static_cast<VId>(edge.get_dst()));
+        KASSERT(u < parents.size());
+        KASSERT(v < parents.size());
+        VId const pu = parents[u].load(std::memory_order_relaxed);
+        VId const pv = parents[v].load(std::memory_order_relaxed);
+        if (u != pu || v != pv) {
+            edge.set_src(pu);
+            edge.set_dst(pv);
+        }
+        if (pu == pv) {
+            local_edge_index[i] = set_bit(local_edge_index[i], 0);
+            // filtered out self loops
+        }
+    });
+}
+
+template <typename EdgeType>
+std::size_t remove_self_loops(std::size_t m, EdgeData<EdgeType>& edge_data) {
+    auto edge_ids         = edge_data.edge_idxs(m);
+    auto is_not_self_loop = [&](size_t i) {
+        return !(is_bit_set(edge_ids[i], 0));
+    };
+    auto self_loop_input = parlay::delayed_seq<bool>(edge_ids.size(), is_not_self_loop);
+
+    m = parlay::pack_into_uninitialized(edge_ids, self_loop_input, edge_data.next_edge_idxs(m));
+    edge_data.swap_edge_idxs();
+    return m;
+}
+
+template <typename EdgeType>
+void print_debug_output(
+    [[maybe_unused]] std::size_t         num_active_vertices,
+    [[maybe_unused]] LocalBoruvkaData&   data,
+    [[maybe_unused]] EdgeData<EdgeType>& edge_data,
+    [[maybe_unused]] BoruvkaResult&      result
+) {
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "local edges: {}", edge_data.edges());
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "local vertices: {}", data.active_vertices(num_active_vertices));
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "parents: {}", get_standard_vector(data.parents()));
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "min incided edges: {}", get_standard_vector(data.min_incident_edges()));
+    SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "mst edges: {}", result.committed_span());
+}
+
+} // namespace kamsta::local_boruvka

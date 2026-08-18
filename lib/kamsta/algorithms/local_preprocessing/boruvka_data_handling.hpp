@@ -48,6 +48,11 @@ public:
     parallel_init(potential_mst_edge_,
                   [](std::size_t) { return LOCAL_EDGEID_UNDEFINED; });
   }
+  /// @brief For a Boruvka that does not respect cut edges and hence has no cut weights to track.
+  LocalBoruvkaData(std::size_t n, VertexRange vertex_range,
+                   std::span<std::atomic<VId>> parents)
+      : LocalBoruvkaData(n, vertex_range, parents, {}) {}
+
   auto active_vertices(std::size_t n_iteration) {
     KASSERT(n_iteration <= initial_n_);
     return std::span(active_vertices_.begin(), n_iteration);
