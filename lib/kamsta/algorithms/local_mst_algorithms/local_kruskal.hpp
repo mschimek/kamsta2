@@ -53,7 +53,7 @@ void kruskal_scan(
         mst_edges.push_back(get_mst_edge_object(elem));
         uf.unite(elem.get_src(), elem.get_dst());
     }
-    timer().stop_and_add();
+    timer().stop_and_append();
 }
 
 /// @brief Drops the edges whose endpoints \param uf already has in one component, i.e. the ones the
