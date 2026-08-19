@@ -3,6 +3,8 @@
 #include <cmath>
 #include <random>
 
+#include <kamping/measurements/timer.hpp>
+
 #include "kamsta/algorithms/boruvka_substeps/minimum_edge_computation.hpp"
 #include "kamsta/algorithms/local_preprocessing/boruvka_data_handling.hpp"
 #include "kamsta/datastructures/vertex_range.hpp"
@@ -308,31 +310,33 @@ Weight get_pivot(std::span<EdgeType> edges, double balance_ratio = 0.25) {
 
 template <typename EdgeType>
 auto partition(std::span<EdgeType> edges, double balance_ratio = 0.25) {
-    Weight     pivot    = get_pivot(edges, balance_ratio);
+    Weight pivot = get_pivot(edges, balance_ratio);
     auto const is_light = [&](auto const& edge) noexcept {
         return edge.get_weight() <= pivot;
     };
-    std::size_t const num_edges       = edges.size();
+    std::size_t const num_edges = edges.size();
+
     std::size_t const num_light_edges = parlay::count_if(edges, is_light);
     KASSERT(num_light_edges <= num_edges);
     if (is_unbalanced(num_edges, num_light_edges)) {
         return std::make_tuple(std::span<EdgeType>{}, std::span<EdgeType>{}, false, Weight{0});
     }
-    std::span<EdgeType>           light_range = edges.first(num_light_edges);
-    std::span<EdgeType>           heavy_range = edges.subspan(num_light_edges);
-    default_init_vector<EdgeType> light_edges(num_light_edges);
-    default_init_vector<EdgeType> heavy_edges(edges.size() - num_light_edges);
-    parlay::filter_into_uninitialized(edges, light_edges, is_light);
-    parlay::filter_into_uninitialized(edges, heavy_edges, std::not_fn(is_light));
-    parallel_for(0, heavy_edges.size(), [&](std::size_t i) { heavy_range[i] = heavy_edges[i]; });
-    parallel_for(0, light_edges.size(), [&](std::size_t i) { light_range[i] = light_edges[i]; });
-
+    auto is_light_edges = parlay::delayed_tabulate(edges.size(), [&](std::size_t idx) { return is_light(edges[idx]); });
+    auto [partitioned_edges, num_heavy] = parlay::internal::split_two(edges, is_light_edges);
+    KASSERT(num_light_edges == edges.size() - num_heavy);
+    std::span<EdgeType> light_range = edges.first(num_light_edges);
+    std::span<EdgeType> heavy_range = edges.subspan(num_light_edges);
+    // default_init_vector<EdgeType> light_edges(num_light_edges);
+    // default_init_vector<EdgeType> heavy_edges(edges.size() - num_light_edges);
+    // parlay::filter_into_uninitialized(edges, light_edges, is_light);
+    // parlay::filter_into_uninitialized(edges, heavy_edges, std::not_fn(is_light));
+    parallel_for(0, num_heavy, [&](std::size_t i) { heavy_range[i] = partitioned_edges[i]; });
+    parallel_for(0, num_light_edges, [&](std::size_t i) { light_range[i] = partitioned_edges[i + num_heavy]; });
     return std::make_tuple(light_range, heavy_range, true, pivot);
 }
 
 template <typename EdgeType>
-std::span<EdgeType>
-filter(std::span<EdgeType> edges, std::span<std::atomic<VId>> parents, VertexRange vertex_range) {
+std::span<EdgeType> filter(std::span<EdgeType> edges, std::span<std::atomic<VId>> parents, VertexRange vertex_range) {
     auto vertex_normalizer = [&](VId v) {
         return vertex_range.to_local_index(v);
     };

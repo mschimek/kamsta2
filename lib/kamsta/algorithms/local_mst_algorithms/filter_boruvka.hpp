@@ -57,7 +57,7 @@ void filter_boruvka_rec(
 
     timer().start("filter_boruvka_partition");
     auto [light_range, heavy_range, is_balanced, pivot] = local_boruvka::partition(edge_data.edges());
-    timer().stop_and_add();
+    timer().stop_and_append();
     counter().add("local_filter_boruvka_partitions", 1, agg_ops);
     // the vertices are the ones the whole recursion works on, the partitioning only splits edges
     count("local_filter_boruvka_num_partitioned_vertices", data.get_initial_n());
