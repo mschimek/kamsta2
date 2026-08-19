@@ -265,6 +265,34 @@ inline void log_boruvka_round(
     );
 }
 
+/// Logs the split a partitioning step produced, the degenerate ones included: there the numbers are
+/// what the fallback to a plain contraction is based on. \p recursion_level is as in \ref
+/// log_boruvka_round.
+inline void log_partitioning(
+    std::string const& recursion_level,
+    Weight             pivot,
+    std::size_t        num_light_edges,
+    std::size_t        num_heavy_edges,
+    bool               is_balanced
+) {
+    auto logger = spdlog::get("root");
+    if (!logger) {
+        return;
+    }
+    std::size_t const num_edges = num_light_edges + num_heavy_edges;
+    SPDLOG_LOGGER_INFO(
+        logger,
+        "{}[{}] partition{}: pivot {}, {:>12} light, {:>12} heavy edges ({:.3f} light)",
+        std::string(recursion_level.size() * 2, ' '),
+        recursion_level.empty() ? "root" : recursion_level,
+        is_balanced ? "" : " degenerate, contracting directly",
+        pivot,
+        num_light_edges,
+        num_heavy_edges,
+        num_edges == 0 ? 0.0 : static_cast<double>(num_light_edges) / static_cast<double>(num_edges)
+    );
+}
+
 template <typename EdgeType>
 void print_debug_output(
     [[maybe_unused]] std::size_t         num_active_vertices,
@@ -282,12 +310,26 @@ void print_debug_output(
 // the substeps of the filter-Kruskal style recursion around the phases above, see \ref
 // filter_boruvka.hpp and \ref local_reduction_filter_boruvka.hpp
 
-inline bool is_unbalanced(std::size_t num_edges, std::size_t num_light_edges) {
-    std::int64_t const difference = std::abs(std::int64_t(num_edges) - std::int64_t(num_light_edges));
-    double const       ratio      = static_cast<double>(difference) / static_cast<double>(num_edges);
-    return std::abs(0.5 - ratio) > 0.4;
+/// @brief The fraction of the split \ref get_pivot aimed at that a side has to actually reach for
+/// the partitioning to count as progress. At \p balance_ratio 0.5 the bounds below are the classic
+/// "neither side may hold less than 10% of the edges".
+inline constexpr double min_realized_fraction = 0.2;
+
+/// @brief Whether the partitioning degenerated, i.e. one side holds so little that recursing on it
+/// does not pay for the partitioning. Judged against \param balance_ratio, the light fraction the
+/// pivot aimed at, so that a deliberately skewed split is not rejected for being skewed.
+inline bool is_unbalanced(std::size_t num_edges, std::size_t num_light_edges, double balance_ratio) {
+    if (num_edges == 0) {
+        return true;
+    }
+    double const light_fraction = static_cast<double>(num_light_edges) / static_cast<double>(num_edges);
+    return light_fraction < min_realized_fraction * balance_ratio
+           || (1.0 - light_fraction) < min_realized_fraction * (1.0 - balance_ratio);
 }
 
+/// @brief Samples a weight splitting \param edges into a \param balance_ratio fraction of light
+/// edges and the rest heavy. A ratio below 0.5 skews the split towards the heavy side, which the
+/// filtering then thins out before it is contracted.
 template <typename EdgeType>
 Weight get_pivot(std::span<EdgeType> edges, double balance_ratio = 0.25) {
     if (edges.size() == 0) {
@@ -304,12 +346,13 @@ Weight get_pivot(std::span<EdgeType> edges, double balance_ratio = 0.25) {
         samples[i] = edges[distrib(gen)];
     }
     std::sort(samples.begin(), samples.end(), WeightOrder<EdgeType>{});
-    std::size_t const sample_idx = static_cast<std::size_t>(static_cast<double>(num_samples) * balance_ratio);
+    std::size_t const sample_idx =
+        std::min(static_cast<std::size_t>(static_cast<double>(num_samples) * balance_ratio), num_samples - 1u);
     return samples[sample_idx].get_weight();
 }
 
 template <typename EdgeType>
-auto partition(std::span<EdgeType> edges, double balance_ratio = 0.25) {
+auto partition(std::span<EdgeType> edges, double balance_ratio = 0.25, std::string const& recursion_level = "") {
     Weight pivot = get_pivot(edges, balance_ratio);
     auto const is_light = [&](auto const& edge) noexcept {
         return edge.get_weight() <= pivot;
@@ -318,7 +361,9 @@ auto partition(std::span<EdgeType> edges, double balance_ratio = 0.25) {
 
     std::size_t const num_light_edges = parlay::count_if(edges, is_light);
     KASSERT(num_light_edges <= num_edges);
-    if (is_unbalanced(num_edges, num_light_edges)) {
+    bool const is_balanced = !is_unbalanced(num_edges, num_light_edges, balance_ratio);
+    log_partitioning(recursion_level, pivot, num_light_edges, num_edges - num_light_edges, is_balanced);
+    if (!is_balanced) {
         return std::make_tuple(std::span<EdgeType>{}, std::span<EdgeType>{}, false, Weight{0});
     }
     auto is_light_edges = parlay::delayed_tabulate(edges.size(), [&](std::size_t idx) { return is_light(edges[idx]); });

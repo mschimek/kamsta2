@@ -129,6 +129,7 @@ enum class Algorithm {
 struct LocalAlgorithmsConfig {
     bool   discard_reverse_edges            = true;
     double filter_basecase_degree_threshold = 3.0;
+    double filter_balance_ratio             = 0.25;
 };
 
 /// kamsta's algorithm selection and knobs. Reaches the report through
@@ -155,7 +156,8 @@ NLOHMANN_JSON_SERIALIZE_ENUM(
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     LocalAlgorithmsConfig,
     discard_reverse_edges,
-    filter_basecase_degree_threshold
+    filter_basecase_degree_threshold,
+    filter_balance_ratio
 )
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(KamstaConfig, algorithm, algo_params, local_algorithms_config)

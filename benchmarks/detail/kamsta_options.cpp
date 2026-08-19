@@ -237,6 +237,14 @@ auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<vo
         "Avg. degree below which --algorithm local-filter-boruvka stops partitioning and contracts "
         "the remaining edges directly."
     );
+    app.add_option(
+           "--local-algorithms-filter-balance-ratio",
+           config.local_algorithms_config.filter_balance_ratio,
+           "Fraction of the edges --algorithm local-filter-boruvka puts on the light side of a "
+           "partitioning. 0.5 splits evenly; below that the pivot is skewed towards the heavy side, "
+           "so that the light phase is cheap and its components filter a larger heavy half."
+    )
+        ->check(CLI::Range(0.0, 1.0));
 
     option_defaults->group("kamsta.algo_params.tree_rooting_config");
     app.add_flag(

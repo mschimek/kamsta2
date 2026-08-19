@@ -41,6 +41,7 @@ void LocalFilterBoruvka::run() {
         edges,
         vertex_range,
         config_.local_algorithms_config.filter_basecase_degree_threshold,
+        config_.local_algorithms_config.filter_balance_ratio,
         config_.local_algorithms_config.discard_reverse_edges
     ));
 }

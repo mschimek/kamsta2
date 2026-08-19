@@ -36,3 +36,14 @@ target_compile_options(${PROJECT_NAME}_benchmark
                        PRIVATE ${KAMSTA_WARNINGS})
 target_compile_definitions(${PROJECT_NAME}_benchmark
                            PRIVATE SPDLOG_ACTIVE_LEVEL=${SPDLOG_ACTIVE_LEVEL})
+
+# Micro benchmark of a single shared-memory kernel. Optimized and assertion free regardless of the
+# preset it is configured with, so that a debug build still yields usable numbers.
+add_executable(${PROJECT_NAME}_partition_benchmark micro/partition_benchmark.cpp)
+target_link_libraries(${PROJECT_NAME}_partition_benchmark
+                      PRIVATE ${PROJECT_NAME}::mst_algorithms parlay)
+target_compile_features(${PROJECT_NAME}_partition_benchmark PRIVATE cxx_std_23)
+target_compile_options(${PROJECT_NAME}_partition_benchmark
+                       PRIVATE ${KAMSTA_WARNINGS} -O3)
+target_compile_definitions(${PROJECT_NAME}_partition_benchmark
+                           PRIVATE NDEBUG SPDLOG_ACTIVE_LEVEL=${SPDLOG_ACTIVE_LEVEL})

@@ -29,6 +29,7 @@ void filter_boruvka_rec(
     BoruvkaResult&      result,
     VertexRange const&  vertex_range,
     double              basecase_degree_threshold,
+    double              balance_ratio,
     std::string const&  recursion_level = ""
 ) {
     using namespace kamping::measurements;
@@ -56,7 +57,8 @@ void filter_boruvka_rec(
     }
 
     timer().start("filter_boruvka_partition");
-    auto [light_range, heavy_range, is_balanced, pivot] = local_boruvka::partition(edge_data.edges());
+    auto [light_range, heavy_range, is_balanced, pivot] =
+        local_boruvka::partition(edge_data.edges(), balance_ratio, recursion_level);
     timer().stop_and_append();
     counter().add("local_filter_boruvka_partitions", 1, agg_ops);
     // the vertices are the ones the whole recursion works on, the partitioning only splits edges
@@ -77,6 +79,7 @@ void filter_boruvka_rec(
             result,
             vertex_range,
             basecase_degree_threshold,
+            balance_ratio,
             recursion_level + "L"
         );
     }
@@ -95,14 +98,16 @@ void filter_boruvka_rec(
 /// local_edges_ to their representatives and reorders them by the partitioning.
 ///
 /// \param basecase_degree_threshold is the average degree below which partitioning and filtering no
-/// longer amortize and the remaining edges are contracted directly. \param discard_reverse_edges is
-/// as in \ref boruvka, except that the reordering makes the positional ids returned for
-/// `use_global_edge_id == false` useless as an index into \param local_edges_.
+/// longer amortize and the remaining edges are contracted directly. \param balance_ratio is the
+/// fraction of the edges the pivot puts on the light side, see \ref get_pivot. \param
+/// discard_reverse_edges is as in \ref boruvka, except that the reordering makes the positional ids
+/// returned for `use_global_edge_id == false` useless as an index into \param local_edges_.
 template <bool use_global_edge_id, typename EdgeType>
 default_init_vector<GlobalEdgeId> filter_boruvka(
     std::span<EdgeType> local_edges_,
     VertexRange const&  vertex_range,
     double              basecase_degree_threshold = 3.0,
+    double              balance_ratio             = 0.25,
     bool                discard_reverse_edges     = false
 ) {
     using namespace kamping::measurements;
@@ -141,7 +146,14 @@ default_init_vector<GlobalEdgeId> filter_boruvka(
     EdgeData                              edge_data(local_edges_);
     BoruvkaResult                         result(n_initial);
     timer().stop_and_add();
-    filter_boruvka_rec<use_global_edge_id>(data, edge_data, result, vertex_range, basecase_degree_threshold);
+    filter_boruvka_rec<use_global_edge_id>(
+        data,
+        edge_data,
+        result,
+        vertex_range,
+        basecase_degree_threshold,
+        balance_ratio
+    );
 
     auto mst_edge_ids = std::move(result.underlying_storage());
     mst_edge_ids.resize(result.size());
@@ -155,6 +167,7 @@ default_init_vector<EdgeType> filter_boruvka(
     std::span<EdgeType const> edges,
     VertexRange const&        vertex_range,
     double                    basecase_degree_threshold = 3.0,
+    double                    balance_ratio             = 0.25,
     bool                      discard_reverse_edges     = false
 ) {
     using namespace kamping::measurements;
@@ -173,6 +186,7 @@ default_init_vector<EdgeType> filter_boruvka(
         std::span{augmented_edges},
         vertex_range,
         basecase_degree_threshold,
+        balance_ratio,
         discard_reverse_edges
     );
 
