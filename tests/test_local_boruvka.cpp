@@ -235,7 +235,9 @@ TEST(LocalFilterBoruvkaTest, reverse_edges_are_discarded_before_contracting) {
     VertexRange const range{0u, 4u};
     auto              edges = symmetric_cycle();
 
-    auto const mst_edges = local_boruvka::filter_boruvka(std::span<WEdge const>{edges}, range, 3.0, true);
+    constexpr bool discard_reverse_edges = true;
+    auto const     mst_edges =
+        local_boruvka::filter_boruvka(std::span<WEdge const>{edges}, range, 3.0, 0.25, discard_reverse_edges);
 
     ASSERT_EQ(mst_edges.size(), 3u);
     auto mst_tuples = as_tuples(mst_edges);

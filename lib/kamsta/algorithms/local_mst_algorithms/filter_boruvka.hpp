@@ -171,30 +171,46 @@ default_init_vector<EdgeType> filter_boruvka(
     bool                      discard_reverse_edges     = false
 ) {
     using namespace kamping::measurements;
+    // discarding runs on the input edges, which are smaller than the augmented ones, and before the
+    // copy below, which then only has to write the surviving edges
+    timer().start("filter_boruvka_discard_reverse_edges");
+    default_init_vector<EdgeType> kept_storage(discard_reverse_edges ? edges.size() : 0u);
+    std::span<EdgeType const>     kept_edges = edges;
+    if (discard_reverse_edges) {
+        // sized with an upper bound, as default init touches no page of the discarded half
+        auto const num_kept_edges = parlay::filter_into_uninitialized(edges, kept_storage, [](auto const& edge) {
+            return edge.get_src() < edge.get_dst();
+        });
+        kept_storage.resize(num_kept_edges);
+        kept_edges = std::span<EdgeType const>{kept_storage};
+    }
+    timer().stop_and_add();
+
     // the partitioning reorders the copy the contraction runs on, so the position an edge came from
     // has to travel with it: the copy carries it as the edge id the contraction reports back
-    //
     timer().start("filter_boruvka_initial_copy");
-    default_init_vector<WEdgeId> augmented_edges(edges.size());
+    default_init_vector<WEdgeId> augmented_edges(kept_edges.size());
     parallel_init(augmented_edges, [&](std::size_t i) {
-        return WEdgeId{edges[i].get_src(), edges[i].get_dst(), edges[i].get_weight(), i};
+        return WEdgeId{kept_edges[i].get_src(), kept_edges[i].get_dst(), kept_edges[i].get_weight(), i};
     });
     timer().stop_and_add();
 
     constexpr bool use_global_edge_id = true;
+    constexpr bool already_discarded  = false; // the copy holds the surviving edges only
     auto const     mst_edge_ids       = local_boruvka::filter_boruvka<use_global_edge_id>(
         std::span{augmented_edges},
         vertex_range,
         basecase_degree_threshold,
         balance_ratio,
-        discard_reverse_edges
+        already_discarded
     );
 
+    // the ids index the edges the copy was taken from, not the input, as discarding renumbered them
     timer().start("filter_boruvka_write_mst_edges_back");
     default_init_vector<EdgeType> mst_edges(mst_edge_ids.size());
     parallel_init(mst_edges, [&](std::size_t i) {
-        KASSERT(mst_edge_ids[i] < edges.size());
-        return edges[mst_edge_ids[i]];
+        KASSERT(mst_edge_ids[i] < kept_edges.size());
+        return kept_edges[mst_edge_ids[i]];
     });
     timer().stop_and_add();
     return mst_edges;
