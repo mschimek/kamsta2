@@ -224,6 +224,20 @@ auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<vo
         "an allreduce per exchange; 0 disables the check and skips it."
     );
 
+    option_defaults->group("kamsta.local_algorithms");
+    app.add_flag(
+        "--local-algorithms-discard-reverse-edges,!--local-algorithms-keep-reverse-edges",
+        config.local_algorithms_config.discard_reverse_edges,
+        "Drop the edges (u, v) with u >= v before the single-rank kernels run, for an input holding "
+        "each undirected edge in both directions."
+    );
+    app.add_option(
+        "--local-algorithms-filter-basecase-degree-threshold",
+        config.local_algorithms_config.filter_basecase_degree_threshold,
+        "Avg. degree below which --algorithm local-filter-boruvka stops partitioning and contracts "
+        "the remaining edges directly."
+    );
+
     option_defaults->group("kamsta.algo_params.tree_rooting_config");
     app.add_flag(
         "--tree-rooting-use-local-aggregation,!--tree-rooting-use-no-local-aggregation",

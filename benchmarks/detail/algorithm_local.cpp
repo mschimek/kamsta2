@@ -28,25 +28,29 @@ std::vector<kamsta::WEdge> as_vector(kamsta::default_init_vector<kamsta::WEdge> 
 
 void LocalBoruvka::run() {
     auto const [edges, vertex_range] = local_input(input_edges_);
-    constexpr bool discard_reverse_edges = true;
-    mst_edges_ = as_vector(kamsta::local_boruvka::boruvka(edges, vertex_range, discard_reverse_edges));
+    mst_edges_                       = as_vector(kamsta::local_boruvka::boruvka(
+        edges,
+        vertex_range,
+        config_.local_algorithms_config.discard_reverse_edges
+    ));
 }
 
 void LocalFilterBoruvka::run() {
     auto const [edges, vertex_range] = local_input(input_edges_);
-    constexpr bool discard_reverse_edges = true;
-    mst_edges_                           = as_vector(kamsta::local_boruvka::filter_boruvka(
+    mst_edges_                       = as_vector(kamsta::local_boruvka::filter_boruvka(
         edges,
         vertex_range,
-        config_.algo_params.local_reduction.filter_basecase_degree_threshold,
-        discard_reverse_edges
+        config_.local_algorithms_config.filter_basecase_degree_threshold,
+        config_.local_algorithms_config.discard_reverse_edges
     ));
 }
 
 void LocalKruskal::run() {
     // kruskal sorts its input in place, and gets the same reduced edge set as the local Boruvkas
-    std::span<kamsta::WEdge> const edges =
-        kamsta::local_boruvka::discard_reverse_edges(std::span<kamsta::WEdge>{input_edges_});
+    std::span<kamsta::WEdge> edges{input_edges_};
+    if (config_.local_algorithms_config.discard_reverse_edges) {
+        edges = kamsta::local_boruvka::discard_reverse_edges(edges);
+    }
     mst_edges_ = kamsta::local_kruskal(edges);
 }
 

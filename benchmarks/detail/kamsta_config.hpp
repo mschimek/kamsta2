@@ -124,11 +124,19 @@ enum class Algorithm {
     local_kruskal
 };
 
+/// @brief Knobs of the single-rank kernels (local_boruvka, local_filter_boruvka, local_kruskal),
+/// which the local reduction calls with parameters of its own.
+struct LocalAlgorithmsConfig {
+    bool   discard_reverse_edges            = true;
+    double filter_basecase_degree_threshold = 3.0;
+};
+
 /// kamsta's algorithm selection and knobs. Reaches the report through
 /// AbstractAlgorithm::config_json(), the same seam a competitor binary uses.
 struct KamstaConfig {
     Algorithm              algorithm = Algorithm::boruvka;
     kamsta::AlgoParameters algo_params;
+    LocalAlgorithmsConfig  local_algorithms_config;
 };
 
 NLOHMANN_JSON_SERIALIZE_ENUM(
@@ -144,6 +152,12 @@ NLOHMANN_JSON_SERIALIZE_ENUM(
      {Algorithm::local_kruskal, "Local-Kruskal"}}
 )
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(KamstaConfig, algorithm, algo_params)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
+    LocalAlgorithmsConfig,
+    discard_reverse_edges,
+    filter_basecase_degree_threshold
+)
+
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(KamstaConfig, algorithm, algo_params, local_algorithms_config)
 
 } // namespace mst::benchmark
