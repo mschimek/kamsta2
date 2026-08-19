@@ -13,6 +13,7 @@
     #pragma GCC diagnostic ignored "-Wsign-conversion"
 #endif
 #include <spdlog/spdlog.h>
+#include <spdlog/stopwatch.h>
 #if defined(__GNUC__) || defined(__clang__)
     #pragma GCC diagnostic pop
 #endif
@@ -233,6 +234,33 @@ std::size_t remove_self_loops(std::size_t m, EdgeData<EdgeType>& edge_data) {
     m = parlay::pack_into_uninitialized(edge_ids, self_loop_input, edge_data.next_edge_idxs(m));
     edge_data.swap_edge_idxs();
     return m;
+}
+
+/// Logs the local graph a Boruvka round started on and how long the round took, the local
+/// counterpart of \ref internal::log_boruvka_round. \p recursion_level is the filter-Boruvka
+/// recursion path, so it yields the same indentation and label as the surrounding recursion log
+/// lines, and \p watch is the stopwatch started when the round began.
+inline void log_boruvka_round(
+    std::string const&       recursion_level,
+    std::size_t              iteration,
+    std::size_t              num_vertices,
+    std::size_t              num_edges,
+    spdlog::stopwatch const& watch
+) {
+    auto logger = spdlog::get("root");
+    if (!logger) {
+        return;
+    }
+    SPDLOG_LOGGER_INFO(
+        logger,
+        "{}[{}] local boruvka round {}: {:>12} vertices, {:>12} edges, {:.6} secs",
+        std::string(recursion_level.size() * 2, ' '),
+        recursion_level.empty() ? "root" : recursion_level,
+        iteration,
+        num_vertices,
+        num_edges,
+        watch
+    );
 }
 
 template <typename EdgeType>

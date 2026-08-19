@@ -28,13 +28,21 @@ void filter_boruvka_rec(
     EdgeData<EdgeType>& edge_data,
     BoruvkaResult&      result,
     VertexRange const&  vertex_range,
-    double              basecase_degree_threshold
+    double              basecase_degree_threshold,
+    std::string const&  recursion_level = ""
 ) {
     using namespace kamping::measurements;
-    auto run_boruvka = [&](EdgeData<EdgeType>& edges_of_phase) {
+    // the counters accumulate over the whole recursion, so that a rank contributes one value per
+    // key however deep it recurses
+    auto const& agg_ops = kamsta::measurements::min_max_sum_agg_ops();
+    auto        count   = [&agg_ops](std::string const& key, std::size_t value) {
+        counter().add(key, static_cast<std::int64_t>(value), agg_ops);
+    };
+    auto run_boruvka = [&](EdgeData<EdgeType>& edges_of_phase, std::string const& level) {
+        count("local_filter_boruvka_num_contracted_edges", edges_of_phase.edges().size());
         timer().start("filter_boruvka_contract");
         data.reset();
-        local_boruvka::boruvka<use_global_edge_id>(data, edges_of_phase, result, vertex_range);
+        local_boruvka::boruvka<use_global_edge_id>(data, edges_of_phase, result, vertex_range, level);
         timer().stop_and_add();
     };
 
@@ -44,16 +52,21 @@ void filter_boruvka_rec(
     // too few edges left to amortize partitioning and filtering
     if (static_cast<double>(edge_data.edges().size())
         < basecase_degree_threshold * static_cast<double>(data.get_initial_n())) {
-        return run_boruvka(edge_data);
+        return run_boruvka(edge_data, recursion_level);
     }
 
     timer().start("filter_boruvka_partition");
     auto [light_range, heavy_range, is_balanced, pivot] = local_boruvka::partition(edge_data.edges());
     timer().stop_and_add();
-    counter().add("local_filter_boruvka_partitions", 1, kamsta::measurements::min_max_sum_agg_ops());
+    counter().add("local_filter_boruvka_partitions", 1, agg_ops);
+    // the vertices are the ones the whole recursion works on, the partitioning only splits edges
+    count("local_filter_boruvka_num_partitioned_vertices", data.get_initial_n());
+    count("local_filter_boruvka_num_partitioned_edges", edge_data.edges().size());
     if (!is_balanced) {
-        return run_boruvka(edge_data);
+        return run_boruvka(edge_data, recursion_level);
     }
+    count("local_filter_boruvka_num_light_edges", light_range.size());
+    count("local_filter_boruvka_num_heavy_edges", heavy_range.size());
 
     {
         EdgeData<EdgeType> light_edges_data(light_range);
@@ -63,15 +76,18 @@ void filter_boruvka_rec(
             light_edges_data,
             result,
             vertex_range,
-            basecase_degree_threshold
+            basecase_degree_threshold,
+            recursion_level + "L"
         );
     }
     {
         timer().start("filter_boruvka_filter");
         heavy_range = local_boruvka::filter(heavy_range, data.parents(), vertex_range);
         timer().stop_and_add();
+        // how much of the heavy half the light phase made redundant
+        count("local_filter_boruvka_num_surviving_heavy_edges", heavy_range.size());
         EdgeData<EdgeType> heavy_edges_data(heavy_range);
-        run_boruvka(heavy_edges_data);
+        run_boruvka(heavy_edges_data, recursion_level + "R");
     }
 }
 
@@ -95,8 +111,16 @@ default_init_vector<GlobalEdgeId> filter_boruvka(
     for (auto const& phase: {"filter_boruvka_partition", "filter_boruvka_filter", "filter_boruvka_contract"}) {
         timer().start(phase);
         timer().stop_and_add();
-
-        counter().add("local_filter_boruvka_partitions", 0, kamsta::measurements::min_max_sum_agg_ops());
+    }
+    for (auto const& key:
+         {"local_filter_boruvka_partitions",
+          "local_filter_boruvka_num_partitioned_vertices",
+          "local_filter_boruvka_num_partitioned_edges",
+          "local_filter_boruvka_num_light_edges",
+          "local_filter_boruvka_num_heavy_edges",
+          "local_filter_boruvka_num_surviving_heavy_edges",
+          "local_filter_boruvka_num_contracted_edges"}) {
+        counter().add(key, 0, kamsta::measurements::min_max_sum_agg_ops());
     }
     if (discard_reverse_edges) {
         local_edges_ = local_boruvka::discard_reverse_edges(local_edges_);
