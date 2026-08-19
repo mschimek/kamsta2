@@ -18,15 +18,18 @@ namespace kamsta {
 struct GlobalGraphSize {
     std::size_t num_vertices;
     std::size_t num_edges;
+    /// \ref num_vertices counts a vertex whose edges are split across ranks once per rank holding
+    /// it, this one only once - so only this one measures how far the graph has been contracted.
+    std::size_t num_owned_vertices;
 };
 
 /// @brief Global vertex and edge counts, obtained in a single allreduce.
 template <typename Graph, typename Communicator>
 auto global_graph_size(Graph const& graph, Communicator const& comm) -> GlobalGraphSize {
     using namespace kamping::params;
-    std::array<std::size_t, 2> const local{graph.local_n(), graph.edges().size()};
+    std::array<std::size_t, 3> const local{graph.local_n(), graph.edges().size(), graph.num_owned_vertices()};
     auto const                       global = comm.allreduce(send_buf(local), op(kamping::ops::plus<>{}));
-    return {global[0], global[1]};
+    return {global[0], global[1], global[2]};
 }
 
 inline bool stop_distributed_boruvka(std::size_t global_num_vertices, AlgoParameters const& params) {

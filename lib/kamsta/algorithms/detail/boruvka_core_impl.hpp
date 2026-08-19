@@ -49,11 +49,12 @@ inline void log_boruvka_round(std::string const& recursion_level, std::size_t it
     }
     SPDLOG_LOGGER_INFO(
         logger,
-        "{}[{}] boruvka round {}: {:>12} vertices, {:>12} edges",
+        "{}[{}] boruvka round {}: {:>12} vertices ({:>12} owned), {:>12} edges",
         std::string(recursion_level.size() * 2, ' '),
         recursion_level.empty() ? "root" : recursion_level,
         iteration,
         global.num_vertices,
+        global.num_owned_vertices,
         global.num_edges
     );
 }
