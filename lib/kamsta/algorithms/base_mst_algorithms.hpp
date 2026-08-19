@@ -15,6 +15,8 @@
 // #include "mpi/gather.hpp"
 // #include "util/macros.hpp"
 // #include "util/timer.hpp"
+#include <kamping/measurements/timer.hpp>
+
 #include "kamsta/datastructures/union_find.hpp"
 #include "kamsta/definitions.hpp"
 #include "kamsta/edge_comparators.hpp"
@@ -39,10 +41,15 @@ inline auto local_kruskal(std::span<EdgeType> edges, GetMSTEdge&& get_mst_edge_o
     if (edges.empty()) {
         return mst_edges;
     }
+    kamping::measurements::timer().start("local_kruskal_init");
     VId const   max_vertex = get_maximum_vertex(edges);
     std::size_t n          = static_cast<std::size_t>(max_vertex) + 1;
     UnionFind   uf(n);
+    kamping::measurements::timer().stop_and_append();
+    kamping::measurements::timer().start("local_kruskal_sorting");
     ips4o::parallel::sort(edges.begin(), edges.end(), comp);
+    kamping::measurements::timer().stop_and_append();
+    kamping::measurements::timer().start("local_kruskal_mst_edges");
     mst_edges.reserve(n - 1);
     for (auto& elem: edges) {
         if (uf.find(elem.get_src()) == uf.find(elem.get_dst()))
@@ -50,6 +57,7 @@ inline auto local_kruskal(std::span<EdgeType> edges, GetMSTEdge&& get_mst_edge_o
         mst_edges.push_back(get_mst_edge_object(elem));
         uf.unite(elem.get_src(), elem.get_dst());
     }
+    kamping::measurements::timer().stop_and_append();
     return mst_edges;
 }
 } // namespace internal

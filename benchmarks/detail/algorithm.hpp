@@ -91,4 +91,12 @@ public:
     void run() override;
 };
 
+/// @brief Sequential Kruskal on the rank's own edges, the base case the local reduction falls back
+/// to. Single rank only, as \ref LocalBoruvka.
+class LocalKruskal : public KamstaAlgorithm {
+public:
+    using KamstaAlgorithm::KamstaAlgorithm;
+    void run() override;
+};
+
 } // namespace mst::benchmark

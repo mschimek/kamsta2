@@ -120,7 +120,8 @@ enum class Algorithm {
     /// the shared-memory kernels of the local reduction, which communicate not at all and therefore
     /// only compute an mst on a single rank
     local_boruvka,
-    local_filter_boruvka
+    local_filter_boruvka,
+    local_kruskal
 };
 
 /// kamsta's algorithm selection and knobs. Reaches the report through
@@ -139,7 +140,8 @@ NLOHMANN_JSON_SERIALIZE_ENUM(
      {Algorithm::boruvka_allreduce, "Boruvka-Allreduce"},
      {Algorithm::gather_kruskal, "Gather-Kruskal"},
      {Algorithm::local_boruvka, "Local-Boruvka"},
-     {Algorithm::local_filter_boruvka, "Local-Filter-Boruvka"}}
+     {Algorithm::local_filter_boruvka, "Local-Filter-Boruvka"},
+     {Algorithm::local_kruskal, "Local-Kruskal"}}
 )
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(KamstaConfig, algorithm, algo_params)

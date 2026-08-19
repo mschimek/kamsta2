@@ -7,7 +7,7 @@ target_sources(
           detail/algorithm_filter_boruvka.cpp
           detail/algorithm_boruvka_allreduce.cpp
           detail/algorithm_gather_kruskal.cpp
-          detail/algorithm_local_boruvka.cpp
+          detail/algorithm_local.cpp
           detail/algorithm_factory.cpp
           detail/kamsta_options.cpp
           detail/result_verification.cpp

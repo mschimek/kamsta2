@@ -2,8 +2,10 @@
 
 #include <span>
 
+#include "kamsta/algorithms/base_mst_algorithms.hpp"
 #include "kamsta/algorithms/local_mst_algorithms/filter_boruvka.hpp"
 #include "kamsta/algorithms/local_mst_algorithms/local_boruvka.hpp"
+#include "kamsta/algorithms/local_mst_algorithms/utils.hpp"
 
 namespace mst::benchmark {
 
@@ -39,6 +41,13 @@ void LocalFilterBoruvka::run() {
         config_.algo_params.local_reduction.filter_basecase_degree_threshold,
         discard_reverse_edges
     ));
+}
+
+void LocalKruskal::run() {
+    // kruskal sorts its input in place, and gets the same reduced edge set as the local Boruvkas
+    std::span<kamsta::WEdge> const edges =
+        kamsta::local_boruvka::discard_reverse_edges(std::span<kamsta::WEdge>{input_edges_});
+    mst_edges_ = kamsta::local_kruskal(edges);
 }
 
 } // namespace mst::benchmark

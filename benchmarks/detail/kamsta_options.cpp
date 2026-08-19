@@ -23,11 +23,13 @@ std::map<std::string, Algorithm> const string_algorithm{
     {"boruvka-allreduce", Algorithm::boruvka_allreduce},
     {"gather-kruskal", Algorithm::gather_kruskal},
     {"local-boruvka", Algorithm::local_boruvka},
-    {"local-filter-boruvka", Algorithm::local_filter_boruvka}
+    {"local-filter-boruvka", Algorithm::local_filter_boruvka},
+    {"local-kruskal", Algorithm::local_kruskal}
 };
 
 bool is_single_rank_only(Algorithm algorithm) {
-    return algorithm == Algorithm::local_boruvka || algorithm == Algorithm::local_filter_boruvka;
+    return algorithm == Algorithm::local_boruvka || algorithm == Algorithm::local_filter_boruvka
+           || algorithm == Algorithm::local_kruskal;
 }
 
 } // namespace
@@ -42,8 +44,9 @@ auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<vo
     app.add_option(
            "--algorithm",
            config.algorithm,
-           "algorithm to use for mst computation. local-boruvka and local-filter-boruvka are the "
-           "shared-memory kernels of the local reduction and require a single rank."
+           "algorithm to use for mst computation. local-boruvka, local-filter-boruvka and "
+           "local-kruskal are the shared-memory kernels of the local reduction and require a single "
+           "rank."
     )
         ->transform(CLI::CheckedTransformer(string_algorithm, CLI::ignore_case, normalize_hyphens));
 

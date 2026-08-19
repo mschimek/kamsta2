@@ -253,7 +253,7 @@ inline void log_boruvka_round(
     }
     SPDLOG_LOGGER_INFO(
         logger,
-        "{}[{}] local boruvka round {}: {:>12} vertices, {:>12} edges, {:.6} secs",
+        "{}[{}] local boruvka round {}: {:>12} vertices, {:>12} edges in {} secs.",
         std::string(recursion_level.size() * 2, ' '),
         recursion_level.empty() ? "root" : recursion_level,
         iteration,
