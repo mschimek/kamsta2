@@ -1,6 +1,6 @@
 #pragma once
 
-#include "kamsta/algorithms/base_mst_algorithms.hpp"
+#include "kamsta/algorithms/local_mst_algorithms/local_kruskal.hpp"
 #include "kamsta/algorithms/local_preprocessing/misc.hpp"
 #include "kamsta/definitions.hpp"
 

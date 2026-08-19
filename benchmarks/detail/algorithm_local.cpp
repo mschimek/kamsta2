@@ -2,9 +2,9 @@
 
 #include <span>
 
-#include "kamsta/algorithms/base_mst_algorithms.hpp"
 #include "kamsta/algorithms/local_mst_algorithms/filter_boruvka.hpp"
 #include "kamsta/algorithms/local_mst_algorithms/local_boruvka.hpp"
+#include "kamsta/algorithms/local_mst_algorithms/local_kruskal.hpp"
 #include "kamsta/algorithms/local_mst_algorithms/utils.hpp"
 
 namespace mst::benchmark {

@@ -7,9 +7,9 @@
 #include <gtest/gtest.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
 
-#include "kamsta/algorithms/base_mst_algorithms.hpp"
 #include "kamsta/algorithms/local_mst_algorithms/filter_boruvka.hpp"
 #include "kamsta/algorithms/local_mst_algorithms/local_boruvka.hpp"
+#include "kamsta/algorithms/local_mst_algorithms/local_kruskal.hpp"
 #include "kamsta/definitions.hpp"
 
 namespace {
