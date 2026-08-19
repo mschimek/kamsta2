@@ -76,4 +76,19 @@ public:
     void run() override;
 };
 
+/// @brief The local Boruvka of the local reduction, run on the rank's own edges. It communicates
+/// nothing, so its result is an mst only on a single rank - which \ref add_kamsta_options enforces.
+class LocalBoruvka : public KamstaAlgorithm {
+public:
+    using KamstaAlgorithm::KamstaAlgorithm;
+    void run() override;
+};
+
+/// @brief Filtering counterpart of \ref LocalBoruvka, see there.
+class LocalFilterBoruvka : public KamstaAlgorithm {
+public:
+    using KamstaAlgorithm::KamstaAlgorithm;
+    void run() override;
+};
+
 } // namespace mst::benchmark

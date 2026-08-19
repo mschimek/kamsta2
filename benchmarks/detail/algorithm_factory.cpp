@@ -16,6 +16,10 @@ auto get_algorithm(KamstaConfig const& config) -> std::unique_ptr<KamstaAbstract
             return std::make_unique<BoruvkaAllreduce>(config);
         case Algorithm::gather_kruskal:
             return std::make_unique<GatheringKruskal>(config);
+        case Algorithm::local_boruvka:
+            return std::make_unique<LocalBoruvka>(config);
+        case Algorithm::local_filter_boruvka:
+            return std::make_unique<LocalFilterBoruvka>(config);
     }
     return std::make_unique<Boruvka>(config);
 }

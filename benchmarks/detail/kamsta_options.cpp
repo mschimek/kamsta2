@@ -1,4 +1,4 @@
-#include "detail/kamsta_options.hpp"
+include "detail/kamsta_options.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -21,8 +21,14 @@ std::map<std::string, Algorithm> const string_algorithm{
     {"filter-boruvka", Algorithm::filter_boruvka},
     {"filter-boruvka-debug", Algorithm::filter_boruvka_debug},
     {"boruvka-allreduce", Algorithm::boruvka_allreduce},
-    {"gather-kruskal", Algorithm::gather_kruskal}
+    {"gather-kruskal", Algorithm::gather_kruskal},
+    {"local-boruvka", Algorithm::local_boruvka},
+    {"local-filter-boruvka", Algorithm::local_filter_boruvka}
 };
+
+bool is_single_rank_only(Algorithm algorithm) {
+    return algorithm == Algorithm::local_boruvka || algorithm == Algorithm::local_filter_boruvka;
+}
 
 } // namespace
 
@@ -33,7 +39,12 @@ auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<vo
     auto& algo_params = config.algo_params;
 
     option_defaults->group("kamsta");
-    app.add_option("--algorithm", config.algorithm, "algorithm to use for mst computation")
+    app.add_option(
+           "--algorithm",
+           config.algorithm,
+           "algorithm to use for mst computation. local-boruvka and local-filter-boruvka are the "
+           "shared-memory kernels of the local reduction and require a single rank."
+    )
         ->transform(CLI::CheckedTransformer(string_algorithm, CLI::ignore_case, normalize_hyphens));
 
     option_defaults->group("kamsta.algo_params");
@@ -241,6 +252,12 @@ auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<vo
             std::exit(1);
         }
         auto const world_size = kamping::comm_world().size();
+        if (is_single_rank_only(config.algorithm) && world_size != 1u) {
+            std::cerr << "Error: --algorithm " << nlohmann::json(config.algorithm).get<std::string>()
+                      << " does not communicate and computes an mst on a single rank only, but was started on "
+                      << world_size << " ranks.\n";
+            std::exit(1);
+        }
         if (dims_given) {
             auto const& dims = config.algo_params.grid_dims;
             auto const  product =

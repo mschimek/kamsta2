@@ -8,6 +8,7 @@
 #include <spdlog/sinks/stdout_color_sinks.h>
 
 #include "kamsta/algorithms/base_mst_algorithms.hpp"
+#include "kamsta/algorithms/local_mst_algorithms/filter_boruvka.hpp"
 #include "kamsta/algorithms/local_mst_algorithms/local_boruvka.hpp"
 #include "kamsta/definitions.hpp"
 
@@ -200,11 +201,41 @@ std::vector<WEdge> symmetric_cycle() {
     };
 }
 
+TEST(LocalFilterBoruvkaTest, mst_edges_are_returned_without_touching_the_input) {
+    VertexRange const  range{0u, 4u};
+    std::vector<WEdge> edges{
+        WEdge{0u, 1u, 1u},
+        WEdge{1u, 2u, 2u},
+        WEdge{2u, 3u, 3u},
+        WEdge{3u, 0u, 4u}
+    };
+    auto const original_edges = as_tuples(edges);
+
+    auto const mst_edges = local_boruvka::filter_boruvka(std::span<WEdge const>{edges}, range);
+
+    EXPECT_EQ(as_tuples(edges), original_edges);
+    auto mst_tuples = as_tuples(mst_edges);
+    std::sort(mst_tuples.begin(), mst_tuples.end());
+    EXPECT_EQ(mst_tuples, (std::vector<EdgeTuple>{{0u, 1u, 1u}, {1u, 2u, 2u}, {2u, 3u, 3u}}));
+}
+
 TEST(LocalBoruvkaTest, reverse_edges_are_discarded_before_contracting) {
     VertexRange const range{0u, 4u};
     auto              edges = symmetric_cycle();
 
     auto const mst_edges = local_boruvka::boruvka(std::span<WEdge const>{edges}, range, true);
+
+    ASSERT_EQ(mst_edges.size(), 3u);
+    auto mst_tuples = as_tuples(mst_edges);
+    std::sort(mst_tuples.begin(), mst_tuples.end());
+    EXPECT_EQ(mst_tuples, (std::vector<EdgeTuple>{{0u, 1u, 1u}, {1u, 2u, 2u}, {2u, 3u, 3u}}));
+}
+
+TEST(LocalFilterBoruvkaTest, reverse_edges_are_discarded_before_contracting) {
+    VertexRange const range{0u, 4u};
+    auto              edges = symmetric_cycle();
+
+    auto const mst_edges = local_boruvka::filter_boruvka(std::span<WEdge const>{edges}, range, 3.0, true);
 
     ASSERT_EQ(mst_edges.size(), 3u);
     auto mst_tuples = as_tuples(mst_edges);
@@ -295,18 +326,21 @@ TEST_P(LocalBoruvkaRandomGraphTest, matches_kruskal) {
         ASSERT_EQ(rep_src, rep_dst) << "edge " << edge << " is not spanned";
     }
 
+    auto const weight_of = [](auto const& mst) {
+        return std::accumulate(mst.begin(), mst.end(), std::uint64_t{0}, [](std::uint64_t sum, WEdge const& edge) {
+            return sum + edge.get_weight();
+        });
+    };
+
     // the overload returning the edges themselves finds the same mst
     auto const mst_edges = local_boruvka::boruvka(std::span<WEdge const>{original_edges}, range);
     EXPECT_EQ(mst_edges.size(), expected_size);
-    EXPECT_EQ(
-        std::accumulate(
-            mst_edges.begin(),
-            mst_edges.end(),
-            std::uint64_t{0},
-            [](std::uint64_t sum, WEdge const& edge) { return sum + edge.get_weight(); }
-        ),
-        expected_weight
-    );
+    EXPECT_EQ(weight_of(mst_edges), expected_weight);
+
+    // and so does the filtering variant, which partitions whenever the graph is dense enough
+    auto const filter_mst_edges = local_boruvka::filter_boruvka(std::span<WEdge const>{original_edges}, range);
+    EXPECT_EQ(filter_mst_edges.size(), expected_size);
+    EXPECT_EQ(weight_of(filter_mst_edges), expected_weight);
 }
 
 INSTANTIATE_TEST_SUITE_P(

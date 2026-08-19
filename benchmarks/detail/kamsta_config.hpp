@@ -110,7 +110,18 @@ NLOHMANN_JSON_SERIALIZE_ENUM(CompressionLevel, {{CompressionLevel::do_not_compre
 
 namespace mst::benchmark {
 
-enum class Algorithm { boruvka, boruvka_debug, filter_boruvka, filter_boruvka_debug, boruvka_allreduce, gather_kruskal };
+enum class Algorithm {
+    boruvka,
+    boruvka_debug,
+    filter_boruvka,
+    filter_boruvka_debug,
+    boruvka_allreduce,
+    gather_kruskal,
+    /// the shared-memory kernels of the local reduction, which communicate not at all and therefore
+    /// only compute an mst on a single rank
+    local_boruvka,
+    local_filter_boruvka
+};
 
 /// kamsta's algorithm selection and knobs. Reaches the report through
 /// AbstractAlgorithm::config_json(), the same seam a competitor binary uses.
@@ -126,7 +137,9 @@ NLOHMANN_JSON_SERIALIZE_ENUM(
      {Algorithm::filter_boruvka, "Filter-Boruvka"},
      {Algorithm::filter_boruvka_debug, "Filter-Boruvka-Debug"},
      {Algorithm::boruvka_allreduce, "Boruvka-Allreduce"},
-     {Algorithm::gather_kruskal, "Gather-Kruskal"}}
+     {Algorithm::gather_kruskal, "Gather-Kruskal"},
+     {Algorithm::local_boruvka, "Local-Boruvka"},
+     {Algorithm::local_filter_boruvka, "Local-Filter-Boruvka"}}
 )
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(KamstaConfig, algorithm, algo_params)

@@ -1,0 +1,44 @@
+#include "detail/algorithm.hpp"
+
+#include <span>
+
+#include "kamsta/algorithms/local_mst_algorithms/filter_boruvka.hpp"
+#include "kamsta/algorithms/local_mst_algorithms/local_boruvka.hpp"
+
+namespace mst::benchmark {
+
+namespace {
+/// @brief The input edges as the local kernels want to see them: the generated graph holds each
+/// undirected edge in both directions, they want it once, and \ref KamstaAlgorithm::process_input
+/// has sorted the edges by (src, dst) already.
+auto local_input(std::vector<kamsta::WEdge> const& edges) {
+    constexpr bool is_sorted = true;
+    return std::pair{
+        std::span<kamsta::WEdge const>{edges},
+        kamsta::VertexRange{std::span<kamsta::WEdge const>{edges}, is_sorted}
+    };
+}
+
+std::vector<kamsta::WEdge> as_vector(kamsta::default_init_vector<kamsta::WEdge> const& edges) {
+    return std::vector<kamsta::WEdge>(edges.begin(), edges.end());
+}
+} // namespace
+
+void LocalBoruvka::run() {
+    auto const [edges, vertex_range] = local_input(input_edges_);
+    constexpr bool discard_reverse_edges = true;
+    mst_edges_ = as_vector(kamsta::local_boruvka::boruvka(edges, vertex_range, discard_reverse_edges));
+}
+
+void LocalFilterBoruvka::run() {
+    auto const [edges, vertex_range] = local_input(input_edges_);
+    constexpr bool discard_reverse_edges = true;
+    mst_edges_                           = as_vector(kamsta::local_boruvka::filter_boruvka(
+        edges,
+        vertex_range,
+        config_.algo_params.local_reduction.filter_basecase_degree_threshold,
+        discard_reverse_edges
+    ));
+}
+
+} // namespace mst::benchmark

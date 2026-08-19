@@ -1,0 +1,149 @@
+#pragma once
+
+#include <span>
+
+#include <kamping/measurements/counter.hpp>
+#include <kamping/measurements/timer.hpp>
+
+#include "kamsta/algorithms/local_mst_algorithms/local_boruvka.hpp"
+#include "kamsta/algorithms/local_mst_algorithms/utils.hpp"
+#include "kamsta/algorithms/local_preprocessing/boruvka_data_handling.hpp"
+#include "kamsta/datastructures/vertex_range.hpp"
+#include "kamsta/utils/measurements.hpp"
+
+/// @brief The filtering counterpart of \ref local_boruvka.hpp, mirroring \ref
+/// local_reduction_filter_boruvka.hpp without its cut edges.
+namespace kamsta::local_boruvka {
+
+/// @brief Filter-Kruskal style recursion around \ref boruvka: contract the light edges first, then
+/// filter the heavy ones against the resulting components before contracting them as well. Every
+/// phase appends to \param result.
+///
+/// \ref LocalBoruvkaData::reset() reactivates all vertices for the next phase. Vertices that were
+/// deactivated or exhausted before drop out again in the first round of that phase, as the relabeled
+/// edges no longer reference them.
+template <bool use_global_edge_id, typename EdgeType>
+void filter_boruvka_rec(
+    LocalBoruvkaData&   data,
+    EdgeData<EdgeType>& edge_data,
+    BoruvkaResult&      result,
+    VertexRange const&  vertex_range,
+    double              basecase_degree_threshold
+) {
+    using namespace kamping::measurements;
+    auto run_boruvka = [&](EdgeData<EdgeType>& edges_of_phase) {
+        timer().start("filter_boruvka_contract");
+        data.reset();
+        local_boruvka::boruvka<use_global_edge_id>(data, edges_of_phase, result, vertex_range);
+        timer().stop_and_add();
+    };
+
+    if (data.get_initial_n() <= 1 || edge_data.edges().empty()) {
+        return;
+    }
+    // too few edges left to amortize partitioning and filtering
+    if (static_cast<double>(edge_data.edges().size())
+        < basecase_degree_threshold * static_cast<double>(data.get_initial_n())) {
+        return run_boruvka(edge_data);
+    }
+
+    timer().start("filter_boruvka_partition");
+    auto [light_range, heavy_range, is_balanced, pivot] = local_boruvka::partition(edge_data.edges());
+    timer().stop_and_add();
+    counter().add("local_filter_boruvka_partitions", 1, kamsta::measurements::min_max_sum_agg_ops());
+    if (!is_balanced) {
+        return run_boruvka(edge_data);
+    }
+
+    {
+        EdgeData<EdgeType> light_edges_data(light_range);
+        data.reset();
+        filter_boruvka_rec<use_global_edge_id>(
+            data,
+            light_edges_data,
+            result,
+            vertex_range,
+            basecase_degree_threshold
+        );
+    }
+    {
+        timer().start("filter_boruvka_filter");
+        heavy_range = local_boruvka::filter(heavy_range, data.parents(), vertex_range);
+        timer().stop_and_add();
+        EdgeData<EdgeType> heavy_edges_data(heavy_range);
+        run_boruvka(heavy_edges_data);
+    }
+}
+
+/// @brief Filtering counterpart of \ref boruvka. Note that it renames the endpoints of \param
+/// local_edges_ to their representatives and reorders them by the partitioning.
+///
+/// \param basecase_degree_threshold is the average degree below which partitioning and filtering no
+/// longer amortize and the remaining edges are contracted directly. \param discard_reverse_edges is
+/// as in \ref boruvka, except that the reordering makes the positional ids returned for
+/// `use_global_edge_id == false` useless as an index into \param local_edges_.
+template <bool use_global_edge_id, typename EdgeType>
+default_init_vector<GlobalEdgeId> filter_boruvka(
+    std::span<EdgeType> local_edges_,
+    VertexRange const&  vertex_range,
+    double              basecase_degree_threshold = 3.0,
+    bool                discard_reverse_edges     = false
+) {
+    using namespace kamping::measurements;
+    // a rank whose recursion bails out early never reaches some of the phases, so their keys are
+    // created here on every rank - kamping requires the timer tree to be identical across the ranks
+    for (auto const& phase: {"filter_boruvka_partition", "filter_boruvka_filter", "filter_boruvka_contract"}) {
+        timer().start(phase);
+        timer().stop_and_add();
+
+        counter().add("local_filter_boruvka_partitions", 0, kamsta::measurements::min_max_sum_agg_ops());
+    }
+    if (discard_reverse_edges) {
+        local_edges_ = local_boruvka::discard_reverse_edges(local_edges_);
+    }
+
+    std::size_t const                     n_initial = vertex_range.size();
+    default_init_vector<std::atomic<VId>> parents(n_initial);
+    LocalBoruvkaData                      data(n_initial, vertex_range, std::span{parents});
+    EdgeData                              edge_data(local_edges_);
+    BoruvkaResult                         result(n_initial);
+    filter_boruvka_rec<use_global_edge_id>(data, edge_data, result, vertex_range, basecase_degree_threshold);
+
+    auto mst_edge_ids = std::move(result.underlying_storage());
+    mst_edge_ids.resize(result.size());
+    return mst_edge_ids;
+}
+
+/// @brief Computes the mst edges of the graph defined by \param edges, filtering as \ref
+/// filter_boruvka does. Unlike the overload above it leaves \param edges alone, see \ref boruvka.
+template <typename EdgeType>
+default_init_vector<EdgeType> filter_boruvka(
+    std::span<EdgeType const> edges,
+    VertexRange const&        vertex_range,
+    double                    basecase_degree_threshold = 3.0,
+    bool                      discard_reverse_edges     = false
+) {
+    // the partitioning reorders the copy the contraction runs on, so the position an edge came from
+    // has to travel with it: the copy carries it as the edge id the contraction reports back
+    default_init_vector<WEdgeId> augmented_edges(edges.size());
+    parallel_init(augmented_edges, [&](std::size_t i) {
+        return WEdgeId{edges[i].get_src(), edges[i].get_dst(), edges[i].get_weight(), i};
+    });
+
+    constexpr bool use_global_edge_id = true;
+    auto const     mst_edge_ids       = local_boruvka::filter_boruvka<use_global_edge_id>(
+        std::span{augmented_edges},
+        vertex_range,
+        basecase_degree_threshold,
+        discard_reverse_edges
+    );
+
+    default_init_vector<EdgeType> mst_edges(mst_edge_ids.size());
+    parallel_init(mst_edges, [&](std::size_t i) {
+        KASSERT(mst_edge_ids[i] < edges.size());
+        return edges[mst_edge_ids[i]];
+    });
+    return mst_edges;
+}
+
+} // namespace kamsta::local_boruvka
