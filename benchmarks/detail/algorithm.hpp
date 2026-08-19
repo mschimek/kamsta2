@@ -99,4 +99,11 @@ public:
     void run() override;
 };
 
+/// @brief Filtering counterpart of \ref LocalKruskal, see there.
+class LocalFilterKruskal : public KamstaAlgorithm {
+public:
+    using KamstaAlgorithm::KamstaAlgorithm;
+    void run() override;
+};
+
 } // namespace mst::benchmark

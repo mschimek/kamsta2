@@ -121,11 +121,13 @@ enum class Algorithm {
     /// only compute an mst on a single rank
     local_boruvka,
     local_filter_boruvka,
-    local_kruskal
+    local_kruskal,
+    local_filter_kruskal
 };
 
-/// @brief Knobs of the single-rank kernels (local_boruvka, local_filter_boruvka, local_kruskal),
-/// which the local reduction calls with parameters of its own.
+/// @brief Knobs of the single-rank kernels (local_boruvka, local_filter_boruvka, local_kruskal,
+/// local_filter_kruskal), which the local reduction calls with parameters of its own. The two
+/// filtering variants share the parameters of their common recursion.
 struct LocalAlgorithmsConfig {
     bool   discard_reverse_edges            = true;
     double filter_basecase_degree_threshold = 3.0;
@@ -150,7 +152,8 @@ NLOHMANN_JSON_SERIALIZE_ENUM(
      {Algorithm::gather_kruskal, "Gather-Kruskal"},
      {Algorithm::local_boruvka, "Local-Boruvka"},
      {Algorithm::local_filter_boruvka, "Local-Filter-Boruvka"},
-     {Algorithm::local_kruskal, "Local-Kruskal"}}
+     {Algorithm::local_kruskal, "Local-Kruskal"},
+     {Algorithm::local_filter_kruskal, "Local-Filter-Kruskal"}}
 )
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(

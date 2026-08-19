@@ -47,12 +47,20 @@ void LocalFilterBoruvka::run() {
 }
 
 void LocalKruskal::run() {
-    // kruskal sorts its input in place, and gets the same reduced edge set as the local Boruvkas
-    std::span<kamsta::WEdge> edges{input_edges_};
-    if (config_.local_algorithms_config.discard_reverse_edges) {
-        edges = kamsta::local_boruvka::discard_reverse_edges(edges);
-    }
-    mst_edges_ = kamsta::local_kruskal(edges);
+    // kruskal sorts its input in place, so it gets the edges themselves, not the const view above
+    mst_edges_ = kamsta::local_kruskal(
+        std::span<kamsta::WEdge>{input_edges_},
+        config_.local_algorithms_config.discard_reverse_edges
+    );
+}
+
+void LocalFilterKruskal::run() {
+    mst_edges_ = kamsta::filter_kruskal(
+        std::span<kamsta::WEdge>{input_edges_},
+        config_.local_algorithms_config.filter_basecase_degree_threshold,
+        config_.local_algorithms_config.filter_balance_ratio,
+        config_.local_algorithms_config.discard_reverse_edges
+    );
 }
 
 } // namespace mst::benchmark

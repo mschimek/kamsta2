@@ -245,6 +245,25 @@ TEST(LocalFilterBoruvkaTest, reverse_edges_are_discarded_before_contracting) {
     EXPECT_EQ(mst_tuples, (std::vector<EdgeTuple>{{0u, 1u, 1u}, {1u, 2u, 2u}, {2u, 3u, 3u}}));
 }
 
+TEST(LocalKruskalTest, reverse_edges_are_discarded_before_scanning) {
+    auto edges = symmetric_cycle();
+
+    constexpr bool discard_reverse_edges = true;
+    auto const     mst_edges             = local_kruskal(std::span<WEdge>{edges}, discard_reverse_edges);
+
+    // kruskal commits the edges in increasing weight order, so the result needs no sorting
+    EXPECT_EQ(as_tuples(mst_edges), (std::vector<EdgeTuple>{{0u, 1u, 1u}, {1u, 2u, 2u}, {2u, 3u, 3u}}));
+}
+
+TEST(LocalFilterKruskalTest, reverse_edges_are_discarded_before_scanning) {
+    auto edges = symmetric_cycle();
+
+    constexpr bool discard_reverse_edges = true;
+    auto const     mst_edges = filter_kruskal(std::span<WEdge>{edges}, 3.0, 0.25, discard_reverse_edges);
+
+    EXPECT_EQ(as_tuples(mst_edges), (std::vector<EdgeTuple>{{0u, 1u, 1u}, {1u, 2u, 2u}, {2u, 3u, 3u}}));
+}
+
 TEST(LocalBoruvkaTest, discarding_reverse_edges_compacts_the_id_based_input) {
     VertexRange const range{0u, 4u};
     auto              edges = symmetric_cycle();
@@ -343,6 +362,18 @@ TEST_P(LocalBoruvkaRandomGraphTest, matches_kruskal) {
     auto const filter_mst_edges = local_boruvka::filter_boruvka(std::span<WEdge const>{original_edges}, range);
     EXPECT_EQ(filter_mst_edges.size(), expected_size);
     EXPECT_EQ(weight_of(filter_mst_edges), expected_weight);
+
+    // filter-Kruskal scans the light edges before the heavy ones, i.e. in the very order plain
+    // Kruskal sorts them into, so the two agree edge for edge and not just on the total weight
+    auto shifted_edges = original_edges;
+    for (auto& edge: shifted_edges) {
+        edge.set_src(range.to_local_index(edge.get_src()));
+        edge.set_dst(range.to_local_index(edge.get_dst()));
+    }
+    auto       kruskal_input      = shifted_edges;
+    auto const kruskal_mst        = local_kruskal(std::span<WEdge>{kruskal_input});
+    auto const filter_kruskal_mst = filter_kruskal(std::span<WEdge>{shifted_edges});
+    EXPECT_EQ(as_tuples(filter_kruskal_mst), as_tuples(kruskal_mst));
 }
 
 INSTANTIATE_TEST_SUITE_P(

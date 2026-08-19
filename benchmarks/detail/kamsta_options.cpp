@@ -24,12 +24,13 @@ std::map<std::string, Algorithm> const string_algorithm{
     {"gather-kruskal", Algorithm::gather_kruskal},
     {"local-boruvka", Algorithm::local_boruvka},
     {"local-filter-boruvka", Algorithm::local_filter_boruvka},
-    {"local-kruskal", Algorithm::local_kruskal}
+    {"local-kruskal", Algorithm::local_kruskal},
+    {"local-filter-kruskal", Algorithm::local_filter_kruskal}
 };
 
 bool is_single_rank_only(Algorithm algorithm) {
     return algorithm == Algorithm::local_boruvka || algorithm == Algorithm::local_filter_boruvka
-           || algorithm == Algorithm::local_kruskal;
+           || algorithm == Algorithm::local_kruskal || algorithm == Algorithm::local_filter_kruskal;
 }
 
 } // namespace
@@ -44,9 +45,9 @@ auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<vo
     app.add_option(
            "--algorithm",
            config.algorithm,
-           "algorithm to use for mst computation. local-boruvka, local-filter-boruvka and "
-           "local-kruskal are the shared-memory kernels of the local reduction and require a single "
-           "rank."
+           "algorithm to use for mst computation. local-boruvka, local-filter-boruvka, local-kruskal "
+           "and local-filter-kruskal are the shared-memory kernels of the local reduction and require "
+           "a single rank."
     )
         ->transform(CLI::CheckedTransformer(string_algorithm, CLI::ignore_case, normalize_hyphens));
 
@@ -234,15 +235,16 @@ auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<vo
     app.add_option(
         "--local-algorithms-filter-basecase-degree-threshold",
         config.local_algorithms_config.filter_basecase_degree_threshold,
-        "Avg. degree below which --algorithm local-filter-boruvka stops partitioning and contracts "
-        "the remaining edges directly."
+        "Avg. degree below which --algorithm local-filter-boruvka and local-filter-kruskal stop "
+        "partitioning and contract resp. scan the remaining edges directly."
     );
     app.add_option(
            "--local-algorithms-filter-balance-ratio",
            config.local_algorithms_config.filter_balance_ratio,
-           "Fraction of the edges --algorithm local-filter-boruvka puts on the light side of a "
-           "partitioning. 0.5 splits evenly; below that the pivot is skewed towards the heavy side, "
-           "so that the light phase is cheap and its components filter a larger heavy half."
+           "Fraction of the edges --algorithm local-filter-boruvka and local-filter-kruskal put on "
+           "the light side of a partitioning. 0.5 splits evenly; below that the pivot is skewed "
+           "towards the heavy side, so that the light phase is cheap and its components filter a "
+           "larger heavy half."
     )
         ->check(CLI::Range(0.0, 1.0));
 
