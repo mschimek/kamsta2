@@ -41,7 +41,8 @@ preprocessing_inplace(AlgoParameters const& algo_params, std::span<WEdge> edges,
             discard_local_non_mst_edges(edges, vertex_range, owned_vertex_range, true);
             break;
         }
-        case kamsta::LocalReductionLevel::local_contraction: {
+        case kamsta::LocalReductionLevel::local_contraction:
+        case kamsta::LocalReductionLevel::reduce_edges_then_contract: {
             // edges is contracted in place, only its prefix remains
             auto contraction_result = local_vertex_contraction(edges, vertex_range, algo_params, ctx);
             edges                   = contraction_result.edges;

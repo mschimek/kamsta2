@@ -6,6 +6,7 @@
 #include "kamsta/algorithms/boruvka_substeps/compact_vertices.hpp"
 #include "kamsta/algorithms/boruvka_substeps/edge_processing.hpp"
 #include "kamsta/algorithms/boruvka_substeps/exchange_vertex_names.hpp"
+#include "kamsta/algorithms/local_mst_algorithms/filter_boruvka.hpp"
 #include "kamsta/algorithms/local_preprocessing/local_preprocessing.hpp"
 #include "kamsta/algorithms/local_preprocessing/local_reduction_boruvka.hpp"
 #include "kamsta/algorithms/local_preprocessing/local_reduction_filter_boruvka.hpp"
@@ -50,7 +51,8 @@ auto get_relevant_local_edges(
     EdgeView<EdgeType>                   view,
     std::span<std::atomic<EdgeIdWeight>> min_cut_weights,
     VertexRange                          owned_range,
-    bool                                 compact = true
+    bool                                 compact                  = true,
+    bool                                 apply_cut_weight_filter  = true
 ) {
     auto const& range     = view.vertex_range();
     auto        normalize = [&](VId v) {
@@ -59,6 +61,11 @@ auto get_relevant_local_edges(
     auto predicate = [&](auto const& edge) {
         if (!owned_range.is_contained(edge) || (edge.get_src() > edge.get_dst())) {
             return false;
+        }
+        // the cut weights only say which edges the contraction can pick, so an edge they exclude is
+        // still an mst candidate. Dropping them is only sound for a caller that keeps them elsewhere
+        if (!apply_cut_weight_filter) {
+            return true;
         }
         auto const w = edge.get_weight();
         bool const is_heavier_than_cut_edge_src =
@@ -106,7 +113,79 @@ auto get_edges_leaving_owned_range(EdgeView<EdgeType> view, VertexRange owned_ra
     return cut_edges;
 }
 
+/// @brief The local mst of \param relevant_edges, i.e. of the edges inside the owned range, as the
+/// smaller instance the cut edge respecting contraction then runs on. An edge the local mst leaves
+/// out is the heaviest edge of a cycle, so no mst of the whole graph contains it either. \param
+/// relevant_edges is consumed: the filtering renames and reorders it.
+template <typename EdgeType>
+default_init_vector<LocalWEdgeId> reduce_to_local_mst(
+    std::span<LocalWEdgeId>   relevant_edges,
+    std::span<EdgeType const> edges,
+    VertexRange               vertex_range,
+    VertexRange               shifted_vertex_range,
+    double                    basecase_degree_threshold
+) {
+    constexpr bool use_global_edge_id = true; // the ids of relevant_edges index into edges
+    auto const     mst_ids            = local_boruvka::filter_boruvka<use_global_edge_id>(
+        relevant_edges,
+        shifted_vertex_range,
+        basecase_degree_threshold
+    );
+    default_init_vector<LocalWEdgeId> reduced_edges(mst_ids.size());
+    parallel_init(reduced_edges, [&](std::size_t i) {
+        auto const id = mst_ids[i];
+        KASSERT(id < edges.size());
+        auto const& edge = edges[id];
+        return LocalWEdgeId{
+            static_cast<LocalVId>(vertex_range.to_local_index(edge.get_src())),
+            static_cast<LocalVId>(vertex_range.to_local_index(edge.get_dst())),
+            edge.get_weight(),
+            static_cast<LocalEdgeId>(id)
+        };
+    });
+    return reduced_edges;
+}
+
 namespace internal {
+/// @brief Replaces \param edges by the ones that can still end up in the mst: those leaving the
+/// owned range, followed by \param reduced_edges back in the global id space and with their reverse
+/// edge. An edge inside the owned range that the local mst left out is the heaviest edge of a cycle,
+/// so no mst of the whole graph contains it either. Returns the prefix of \param edges holding them.
+///
+/// \param reduced_edges are the ones the contraction ran on, so their endpoints are representatives
+/// already - which the renaming below maps to themselves. The ones it contracted are self loops by
+/// now and are left out here instead of being removed after the renaming.
+template <typename EdgeType>
+std::span<EdgeType> keep_mst_candidates(
+    std::span<EdgeType>           edges,
+    std::span<EdgeType const>     non_relevant_edges,
+    std::span<LocalWEdgeId const> reduced_edges,
+    VertexRange                   vertex_range
+) {
+    auto const is_needed = parlay::delayed_tabulate(reduced_edges.size(), [&](std::size_t i) {
+        return reduced_edges[i].get_src() != reduced_edges[i].get_dst();
+    });
+    auto const        surviving = parlay::pack_index<std::uint64_t>(is_needed);
+    std::size_t const offset    = non_relevant_edges.size();
+    std::size_t const num_edges = offset + (2u * surviving.size());
+    KASSERT(num_edges <= edges.size());
+    parallel_for(0u, offset, [&](std::size_t i) { edges[i] = non_relevant_edges[i]; });
+    parallel_for(0u, surviving.size(), [&](std::size_t i) {
+        auto const& reduced = reduced_edges[surviving[i]];
+        auto const  src     = vertex_range.to_global_index(reduced.get_src());
+        auto const  dst     = vertex_range.to_global_index(reduced.get_dst());
+        EdgeType    edge;
+        edge.set_weight(reduced.get_weight());
+        edge.set_src(src);
+        edge.set_dst(dst);
+        edges[offset + (2u * i)] = edge;
+        edge.set_src(dst);
+        edge.set_dst(src);
+        edges[offset + (2u * i) + 1u] = edge;
+    });
+    return edges.first(num_edges);
+}
+
 template <typename EdgeType>
 auto write_mst_edges(std::span<GlobalEdgeId> mst_ids, std::span<EdgeType> edges, VertexRange vertex_range) {
     default_init_vector<EdgeType> mst(mst_ids.size());
@@ -218,15 +297,38 @@ auto local_vertex_contraction(
     EdgeView<EdgeType> edge_view(std::span<EdgeType const>{edges}, vertex_range, false);
     auto               min_cut_weights = compute_min_cut_weights(edge_view, owned_range);
     timer().start("local_vertex_contraction_alternative_edges");
-    auto relevant_edges     = get_relevant_local_edges(edge_view, min_cut_weights, owned_range);
+    // discarding the edges the local mst leaves out is only sound if it saw all of them, so this
+    // policy takes every edge inside the owned range, not just the ones the cut weights allow
+    bool const reduce_edges = algo_params.local_reduction.level == LocalReductionLevel::reduce_edges_then_contract;
+    constexpr bool compact  = true;
+    auto relevant_edges = get_relevant_local_edges(edge_view, min_cut_weights, owned_range, compact, !reduce_edges);
     auto non_relevant_edges = get_edges_leaving_owned_range(edge_view, owned_range);
     timer().stop_and_append();
     timer().stop_and_append();
     timer().synchronize_and_start("local_vertex_contraction_boruvka");
 
-    VertexRange    shifted_vertex_range{0u, vertex_range.size()};
-    constexpr bool use_global_id     = true;
-    auto           run_local_boruvka = [&]() {
+    VertexRange                       shifted_vertex_range{0u, vertex_range.size()};
+    constexpr bool                    use_global_id = true;
+    default_init_vector<LocalWEdgeId> reduced_edges;
+    auto                              run_local_boruvka = [&]() {
+        if (reduce_edges) {
+            timer().start("local_vertex_contraction_edge_reduction");
+            reduced_edges = reduce_to_local_mst(
+                std::span{relevant_edges},
+                std::span<EdgeType const>{edges},
+                vertex_range,
+                shifted_vertex_range,
+                algo_params.local_reduction.filter_basecase_degree_threshold
+            );
+            counter().append("num_relevant_edges_after_local_mst", static_cast<std::int64_t>(reduced_edges.size()), agg_ops);
+            timer().stop_and_append();
+            return boruvka_respecting_cutedges<use_global_id>(
+                std::span{reduced_edges},
+                shifted_vertex_range,
+                min_cut_weights,
+                std::span{parents}
+            );
+        }
         if (algo_params.local_reduction.use_filtering) {
             return local_boruvka::filter_boruvka_respecting_cutedges<use_global_id>(
                 std::span{relevant_edges},
@@ -250,6 +352,18 @@ auto local_vertex_contraction(
     internal::shift_parent_array(std::span{parents}, vertex_range);
     auto mst_edges_ = internal::write_mst_edges(std::span{mst_edges_from_contraction}, edges, shifted_vertex_range);
     timer().stop_and_append();
+
+    if (reduce_edges) {
+        timer().start("local_reduction_discard_non_mst_edges");
+        edges = internal::keep_mst_candidates(
+            edges,
+            std::span<EdgeType const>{non_relevant_edges},
+            std::span<LocalWEdgeId const>{reduced_edges},
+            vertex_range
+        );
+        counter().append("num_edges_after_local_edge_reduction", static_cast<std::int64_t>(edges.size()), agg_ops);
+        timer().stop_and_append();
+    }
 
     timer().synchronize_and_start("exchange_vertex_names");
     constexpr bool compact_vertices = false;

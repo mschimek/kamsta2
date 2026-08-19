@@ -30,7 +30,8 @@ enum class LocalReductionLevel : std::uint8_t {
     local_edge_reduction,
     local_contraction,
     local_contraction_with_filtering,
-    local_contraction_then_kruskal
+    local_contraction_then_kruskal,
+    reduce_edges_then_contract
 };
 enum class VertexCompactificationLevel { do_not_compact_in_first_round, compact_in_first_round };
 enum class DuplicateRemovalMode : std::uint8_t { sorting, sampling };

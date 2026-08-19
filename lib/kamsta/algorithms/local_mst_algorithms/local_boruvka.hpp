@@ -31,6 +31,15 @@ void boruvka(
         return vertex_range.to_local_index(v);
     };
 
+    // the round count differs between ranks, so the round measurements accumulate over all rounds -
+    // a rank contributes one value per key however often it goes around. The keys are created here,
+    // as a rank whose loop does not run at all still has to contribute them
+    auto const& agg_ops = kamsta::measurements::min_max_sum_agg_ops();
+    counter().add("local_boruvka_round_num_vertices", 0, agg_ops);
+    counter().add("local_boruvka_round_num_edges", 0, agg_ops);
+    timer().start("local_boruvka_round");
+    timer().stop_and_add();
+
     // the edge and vertex types live in namespace kamsta, so every call here is qualified to keep
     // ADL from pulling in the cut edge respecting counterparts
     constexpr bool debug_output = true;
@@ -42,19 +51,9 @@ void boruvka(
         std::size_t const num_vertices = n;
         std::size_t const num_edges    = m;
         spdlog::stopwatch round_watch;
-        // one entry per round, taken before the round shrinks the graph. Purely local measurements:
-        // the round count differs between ranks, so aggregating them requires a single rank - which
-        // is what the local mst algorithms are restricted to anyway
-        counter().append(
-            "local_boruvka_round_num_vertices",
-            static_cast<std::int64_t>(n),
-            kamsta::measurements::min_max_sum_agg_ops()
-        );
-        counter().append(
-            "local_boruvka_round_num_edges",
-            static_cast<std::int64_t>(m),
-            kamsta::measurements::min_max_sum_agg_ops()
-        );
+        // the sizes the rounds start on, taken before the round shrinks the graph
+        counter().add("local_boruvka_round_num_vertices", static_cast<std::int64_t>(n), agg_ops);
+        counter().add("local_boruvka_round_num_edges", static_cast<std::int64_t>(m), agg_ops);
         timer().start("local_boruvka_round");
         local_boruvka::compute_min_edges<EdgeType>(
             data.min_incident_edges(),
@@ -81,7 +80,7 @@ void boruvka(
 
         local_boruvka::relabel_edges(edge_data.edge_idxs(m), edge_data.edges(), data.parents(), vertex_normalizer);
         m = local_boruvka::remove_self_loops(m, edge_data);
-        timer().stop_and_append();
+        timer().stop_and_add();
         local_boruvka::log_boruvka_round(recursion_level, round, num_vertices, num_edges, round_watch);
 
         if constexpr (debug_output) {

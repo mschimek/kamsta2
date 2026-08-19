@@ -53,7 +53,7 @@ void kruskal_scan(
         mst_edges.push_back(get_mst_edge_object(elem));
         uf.unite(elem.get_src(), elem.get_dst());
     }
-    timer().stop_and_append();
+    timer().stop_and_add();
 }
 
 /// @brief Drops the edges whose endpoints \param uf already has in one component, i.e. the ones the
@@ -143,7 +143,7 @@ void filter_kruskal_rec(
     timer().start("filter_kruskal_partition");
     auto [light_range, heavy_range, is_balanced, pivot] =
         local_boruvka::partition(edges, balance_ratio, recursion_level);
-    timer().stop_and_append();
+    timer().stop_and_add();
     counter().add("local_filter_kruskal_partitions", 1, agg_ops);
     count("local_filter_kruskal_num_partitioned_edges", edges.size());
     if (!is_balanced) {

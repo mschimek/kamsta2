@@ -59,7 +59,7 @@ void filter_boruvka_rec(
     timer().start("filter_boruvka_partition");
     auto [light_range, heavy_range, is_balanced, pivot] =
         local_boruvka::partition(edge_data.edges(), balance_ratio, recursion_level);
-    timer().stop_and_append();
+    timer().stop_and_add();
     counter().add("local_filter_boruvka_partitions", 1, agg_ops);
     // the vertices are the ones the whole recursion works on, the partitioning only splits edges
     count("local_filter_boruvka_num_partitioned_vertices", data.get_initial_n());
@@ -117,11 +117,15 @@ default_init_vector<GlobalEdgeId> filter_boruvka(
          {"filter_boruvka_init_data",
           "filter_boruvka_discard_reverse_edges",
           "filter_boruvka_partition",
-          "filter_boruvka_filter",
-          "filter_boruvka_contract"}) {
+          "filter_boruvka_filter"}) {
         timer().start(phase);
         timer().stop_and_add();
     }
+    // the contraction measures its rounds within its own scope, so that key is nested as well
+    timer().start("filter_boruvka_contract");
+    timer().start("local_boruvka_round");
+    timer().stop_and_add();
+    timer().stop_and_add();
     for (auto const& key:
          {"local_filter_boruvka_partitions",
           "local_filter_boruvka_num_partitioned_vertices",
@@ -129,7 +133,9 @@ default_init_vector<GlobalEdgeId> filter_boruvka(
           "local_filter_boruvka_num_light_edges",
           "local_filter_boruvka_num_heavy_edges",
           "local_filter_boruvka_num_surviving_heavy_edges",
-          "local_filter_boruvka_num_contracted_edges"}) {
+          "local_filter_boruvka_num_contracted_edges",
+          "local_boruvka_round_num_vertices",
+          "local_boruvka_round_num_edges"}) {
         counter().add(key, 0, kamsta::measurements::min_max_sum_agg_ops());
     }
 

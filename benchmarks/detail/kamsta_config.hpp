@@ -95,7 +95,8 @@ NLOHMANN_JSON_SERIALIZE_ENUM(
     {{LocalReductionLevel::none, "none"},
      {LocalReductionLevel::local_edge_reduction, "local_edge_contraction"},
      {LocalReductionLevel::local_contraction, "local_contraction"},
-     {LocalReductionLevel::local_contraction_then_kruskal, "local_contraction_then_kruskal"}}
+     {LocalReductionLevel::local_contraction_then_kruskal, "local_contraction_then_kruskal"},
+     {LocalReductionLevel::reduce_edges_then_contract, "reduce_edges_then_contract"}}
 )
 
 NLOHMANN_JSON_SERIALIZE_ENUM(
