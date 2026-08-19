@@ -108,7 +108,12 @@ default_init_vector<GlobalEdgeId> filter_boruvka(
     using namespace kamping::measurements;
     // a rank whose recursion bails out early never reaches some of the phases, so their keys are
     // created here on every rank - kamping requires the timer tree to be identical across the ranks
-    for (auto const& phase: {"filter_boruvka_partition", "filter_boruvka_filter", "filter_boruvka_contract"}) {
+    for (auto const& phase:
+         {"filter_boruvka_init_data",
+          "filter_boruvka_discard_reverse_edges",
+          "filter_boruvka_partition",
+          "filter_boruvka_filter",
+          "filter_boruvka_contract"}) {
         timer().start(phase);
         timer().stop_and_add();
     }
@@ -122,15 +127,20 @@ default_init_vector<GlobalEdgeId> filter_boruvka(
           "local_filter_boruvka_num_contracted_edges"}) {
         counter().add(key, 0, kamsta::measurements::min_max_sum_agg_ops());
     }
+
+    timer().start("filter_boruvka_discard_reverse_edges");
     if (discard_reverse_edges) {
         local_edges_ = local_boruvka::discard_reverse_edges(local_edges_);
     }
+    timer().stop_and_add();
 
+    timer().start("filter_boruvka_init_data");
     std::size_t const                     n_initial = vertex_range.size();
     default_init_vector<std::atomic<VId>> parents(n_initial);
     LocalBoruvkaData                      data(n_initial, vertex_range, std::span{parents});
     EdgeData                              edge_data(local_edges_);
     BoruvkaResult                         result(n_initial);
+    timer().stop_and_add();
     filter_boruvka_rec<use_global_edge_id>(data, edge_data, result, vertex_range, basecase_degree_threshold);
 
     auto mst_edge_ids = std::move(result.underlying_storage());
@@ -147,12 +157,16 @@ default_init_vector<EdgeType> filter_boruvka(
     double                    basecase_degree_threshold = 3.0,
     bool                      discard_reverse_edges     = false
 ) {
+    using namespace kamping::measurements;
     // the partitioning reorders the copy the contraction runs on, so the position an edge came from
     // has to travel with it: the copy carries it as the edge id the contraction reports back
+    //
+    timer().start("filter_boruvka_initial_copy");
     default_init_vector<WEdgeId> augmented_edges(edges.size());
     parallel_init(augmented_edges, [&](std::size_t i) {
         return WEdgeId{edges[i].get_src(), edges[i].get_dst(), edges[i].get_weight(), i};
     });
+    timer().stop_and_add();
 
     constexpr bool use_global_edge_id = true;
     auto const     mst_edge_ids       = local_boruvka::filter_boruvka<use_global_edge_id>(
@@ -162,11 +176,13 @@ default_init_vector<EdgeType> filter_boruvka(
         discard_reverse_edges
     );
 
+    timer().start("filter_boruvka_write_mst_edges_back");
     default_init_vector<EdgeType> mst_edges(mst_edge_ids.size());
     parallel_init(mst_edges, [&](std::size_t i) {
         KASSERT(mst_edge_ids[i] < edges.size());
         return edges[mst_edge_ids[i]];
     });
+    timer().stop_and_add();
     return mst_edges;
 }
 
