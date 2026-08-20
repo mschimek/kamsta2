@@ -1,17 +1,33 @@
 #pragma once
 
+#include <atomic>
 #include <span>
 
 #include <kassert/kassert.hpp>
 
-#include "kamsta/parlay/warnings_guard/primitives.hpp"
-
 #include "kamsta/datastructures/growt.hpp"
+#include "kamsta/datastructures/vertex_range.hpp"
 #include "kamsta/definitions.hpp"
 #include "kamsta/edge_comparators.hpp"
-#include "kamsta/datastructures/vertex_range.hpp"
+#include "kamsta/parlay/warnings_guard/primitives.hpp"
+#include "kamsta/utils/parallelism.hpp"
 
 namespace kamsta {
+
+/// @brief Flags every vertex of \param vertex_range that is not the source of one of \param edges,
+/// indexed by local id.
+template <typename EdgeType>
+auto get_isolated_lookup_table(std::span<EdgeType const> edges, VertexRange vertex_range)
+    -> default_init_vector<std::uint8_t> {
+    default_init_vector<std::uint8_t> is_isolated(vertex_range.size());
+    parallel_for(0U, is_isolated.size(), [&](std::size_t idx) { is_isolated[idx] = 1U; });
+    parallel_for(0U, edges.size(), [&](std::size_t idx) {
+        auto src       = edges[idx].get_src();
+        auto local_src = vertex_range.to_local_index(src);
+        std::atomic_ref<std::uint8_t>{is_isolated[local_src]}.store(0U, std::memory_order_relaxed);
+    });
+    return is_isolated;
+}
 
 class TrivialVertexStorage {
 public:

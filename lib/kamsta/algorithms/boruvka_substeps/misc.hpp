@@ -24,28 +24,8 @@ struct GlobalGraphSize {
     std::size_t num_owned_vertices;
     /// The vertices that actually carry an edge, counted once - the only one of the three that
     /// measures how far the graph has been contracted.
-    std::size_t num_distinct_vertices;
+    std::size_t num_non_isolated_vertices;
 };
-
-/// @brief The vertices of \param graph that are incident to one of its edges, counted once each. The
-/// vertex a preceding rank holds as well is left to that rank, as in `num_owned_vertices()`.
-template <typename Graph>
-auto num_distinct_local_vertices(Graph const& graph) -> std::size_t {
-    if (graph.local_n() == 0u) {
-        return 0u;
-    }
-    default_init_vector<std::uint8_t> is_incident(graph.local_n());
-    parallel_init(is_incident, [](std::size_t) { return std::uint8_t{0}; });
-    auto const& edges = graph.edges();
-    parallel_for(0u, edges.size(), [&](std::size_t i) {
-        // the edges of a vertex are spread over the threads, so several of them write its flag
-        std::atomic_ref<std::uint8_t>{is_incident[graph.get_local_id(edges[i].get_src())]}
-            .store(1u, std::memory_order_relaxed);
-    });
-    auto const num_incident = parlay::count(is_incident, std::uint8_t{1});
-    bool const min_vertex_is_incident = is_incident.front() != 0u;
-    return num_incident - ((graph.owns_min_vertex() || !min_vertex_is_incident) ? 0u : 1u);
-}
 
 /// @brief Global vertex and edge counts, obtained in a single allreduce.
 template <typename Graph, typename Communicator>
@@ -55,7 +35,7 @@ auto global_graph_size(Graph const& graph, Communicator const& comm) -> GlobalGr
         graph.local_n(),
         graph.edges().size(),
         graph.num_owned_vertices(),
-        num_distinct_local_vertices(graph)
+        graph.num_owned_non_isolated_vertices()
     };
     auto const global = comm.allreduce(send_buf(local), op(kamping::ops::plus<>{}));
     return {global[0], global[1], global[2], global[3]};
