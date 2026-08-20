@@ -64,6 +64,12 @@ kamsta_add_mpi_test(
 )
 
 kamsta_add_mpi_test(
+    test_largest_component
+    FILES test_largest_component.cpp
+    CORES 1 2 4 6
+)
+
+kamsta_add_mpi_test(
     test_compact_vertices
     FILES test_compact_vertices.cpp
     CORES 1 2 4 6

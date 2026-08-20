@@ -89,6 +89,12 @@ auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<vo
             CLI::CheckedTransformer(string_map<kamsta::VertexNameExchangeMode>(), CLI::ignore_case, normalize_hyphens)
         );
     app.add_flag(
+        "--output-largest-component",
+        algo_params.output_largest_component,
+        "Log the name and the size of the largest component after each contraction of a Boruvka "
+        "round. Costs an alltoallv and an allreduce per round."
+    );
+    app.add_flag(
         "--disable-multilevel-sorting{false}",
         algo_params.enable_multilevel_sorting,
         "Always sort in one level, regardless of --sorting-threshold. Also skips building the process "

@@ -19,6 +19,7 @@
 #include "kamsta/algorithms/boruvka_substeps/component_root_computation.hpp"
 #include "kamsta/algorithms/boruvka_substeps/edge_processing.hpp"
 #include "kamsta/algorithms/boruvka_substeps/exchange_vertex_names.hpp"
+#include "kamsta/algorithms/boruvka_substeps/largest_component.hpp"
 #include "kamsta/algorithms/boruvka_substeps/minimum_edge_computation.hpp"
 #include "kamsta/algorithms/boruvka_substeps/misc.hpp"
 #include "kamsta/algorithms/dense_mst_algorithms/boruvka_allreduce.hpp"
@@ -57,6 +58,33 @@ inline void log_boruvka_round(std::string const& recursion_level, std::size_t it
         global.num_owned_vertices,
         global.num_non_isolated_vertices,
         global.num_edges
+    );
+}
+
+/// Logs the largest component of a contracted Boruvka round if \c output_largest_component asks for
+/// it. Collective, and has to run before the marks of \p vertex_representatives are cleared.
+template <typename Graph>
+void log_largest_component(
+    Graph const&                 graph,
+    VertexRepresentatives const& vertex_representatives,
+    std::size_t                  iteration,
+    AlgoParameters const&        algo_params,
+    mpi::CommCtxView             ctx
+) {
+    if (!algo_params.output_largest_component) {
+        return;
+    }
+    auto const component = largest_component(graph, vertex_representatives, ctx, algo_params.alltoall_config);
+    auto       logger    = spdlog::get("root");
+    if (!logger) {
+        return;
+    }
+    SPDLOG_LOGGER_INFO(
+        logger,
+        "boruvka round {}: largest component {} holds {} vertices",
+        iteration,
+        component.name,
+        component.size
     );
 }
 
@@ -119,6 +147,16 @@ auto boruvka_step(
             vertex_representatives.to_string(graph)
         );
         timer().stop_and_append();
+
+        // the counter was incremented at the start of the step, so this is the round \ref
+        // log_boruvka_round announced
+        internal::log_largest_component(
+            graph,
+            vertex_representatives,
+            stats.distributed_boruvka_iterations - 1U,
+            algo_params,
+            ctx
+        );
 
         timer().synchronize_and_start("update_parent_array");
         if (parent_array) {

@@ -60,6 +60,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     edge_width,
     edge_id_encoding,
     vertex_name_exchange,
+    output_largest_component,
     memory_log_level,
     tree_rooting_config,
     grid_comm_mode,
