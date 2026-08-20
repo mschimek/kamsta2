@@ -14,6 +14,7 @@
 using kamsta::AlltoallConfig;
 using kamsta::AlltoallMode;
 using kamsta::ComponentSize;
+using kamsta::count_incident_edges;
 using kamsta::default_init_vector;
 using kamsta::largest_component;
 using kamsta::VertexRepresentatives;
@@ -91,6 +92,12 @@ protected:
         return largest_component(graph, representatives, ctx.view(), config());
     }
 
+    [[nodiscard]] static auto
+    incident_edges(Graph const& graph, VertexRepresentatives const& representatives, VId component) -> std::uint64_t {
+        CommCtx const ctx = make_ctx();
+        return count_incident_edges(graph, representatives, component, ctx.view());
+    }
+
     static void expect_component(ComponentSize const& component, VId name, std::uint64_t size) {
         EXPECT_EQ(component.name, name);
         EXPECT_EQ(component.size, size);
@@ -136,6 +143,11 @@ TEST_P(LargestComponentTest, counts_a_shared_vertex_once) {
     };
     auto const representatives = make_representatives(graph, name_of, never_isolated);
     expect_component(run(graph, representatives), 800U, world.size() + 1U);
+    // one edge per rank leaves the odd vertex, plus the one leaving vertex 0 on the first rank
+    EXPECT_EQ(incident_edges(graph, representatives, 800U), world.size() + 1U);
+    // 1600 holds the remaining two edges per rank; the two of a shared vertex sit on different
+    // ranks, so each is counted exactly once
+    EXPECT_EQ(incident_edges(graph, representatives, 1600U), 2U * world.size() - 1U);
 }
 
 /// 1600 is carried by the isolated vertices only, so it must not show up at all - it would win over
@@ -150,6 +162,7 @@ TEST_P(LargestComponentTest, skips_isolated_vertices) {
     };
     auto const representatives = make_representatives(graph, name_of, is_even);
     expect_component(run(graph, representatives), 800U, world.size());
+    EXPECT_EQ(incident_edges(graph, representatives, 800U), world.size());
 }
 
 INSTANTIATE_TEST_SUITE_P(

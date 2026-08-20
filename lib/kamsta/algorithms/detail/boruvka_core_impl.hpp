@@ -63,10 +63,12 @@ inline void log_boruvka_round(std::string const& recursion_level, std::size_t it
 
 /// Logs the largest component of a contracted Boruvka round if \c output_largest_component asks for
 /// it. Collective, and has to run before the marks of \p vertex_representatives are cleared.
+/// Labelled like \ref log_boruvka_round, whose line it belongs to.
 template <typename Graph>
 void log_largest_component(
     Graph const&                 graph,
     VertexRepresentatives const& vertex_representatives,
+    std::string const&           recursion_level,
     std::size_t                  iteration,
     AlgoParameters const&        algo_params,
     mpi::CommCtxView             ctx
@@ -75,16 +77,20 @@ void log_largest_component(
         return;
     }
     auto const component = largest_component(graph, vertex_representatives, ctx, algo_params.alltoall_config);
-    auto       logger    = spdlog::get("root");
+    auto const num_incident_edges = count_incident_edges(graph, vertex_representatives, component.name, ctx);
+    auto       logger             = spdlog::get("root");
     if (!logger) {
         return;
     }
     SPDLOG_LOGGER_INFO(
         logger,
-        "boruvka round {}: largest component {} holds {} vertices",
+        "{}[{}] boruvka round {}: largest component {} holds {} vertices and {} incident edges",
+        std::string(recursion_level.size() * 2, ' '),
+        recursion_level.empty() ? "root" : recursion_level,
         iteration,
         component.name,
-        component.size
+        component.size,
+        num_incident_edges
     );
 }
 
@@ -153,6 +159,7 @@ auto boruvka_step(
         internal::log_largest_component(
             graph,
             vertex_representatives,
+            stats.name_suffix,
             stats.distributed_boruvka_iterations - 1U,
             algo_params,
             ctx

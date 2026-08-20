@@ -127,4 +127,29 @@ auto largest_component(
     return largest_component(std::span<VId const>{component_names}, ctx, alltoall_config);
 }
 
+/// @brief The global number of edges incident to \p component, i.e. those whose source belongs to
+/// it. Collective.
+///
+/// The edges of a vertex several ranks share are split between them, so summing the local counts
+/// counts each edge once - unlike the vertices, which \ref counted_component_names has to filter.
+template <typename Graph>
+auto count_incident_edges(
+    Graph const& graph, VertexRepresentatives const& vertex_representatives, VId component, mpi::CommCtxView ctx
+) -> std::uint64_t {
+    kamping::measurements::timer().start("count_local_incident_edges");
+    auto const local_count = parlay::count_if(graph.edges(), [&](auto const& edge) {
+        auto const local_id = graph.get_local_id(edge.get_src());
+        return vertex_representatives[local_id].get_vertex_value() == component;
+    });
+    kamping::measurements::timer().stop_and_append();
+
+    kamping::measurements::timer().synchronize_and_start("allreduce_incident_edges");
+    auto const global_count = ctx.comm().allreduce_single(
+        kamping::send_buf(static_cast<std::uint64_t>(local_count)),
+        kamping::op(kamping::ops::plus<>{})
+    );
+    kamping::measurements::timer().stop_and_append();
+    return global_count;
+}
+
 } // namespace kamsta
