@@ -17,6 +17,7 @@ using kamsta::ComponentSize;
 using kamsta::count_incident_edges;
 using kamsta::default_init_vector;
 using kamsta::largest_component;
+using kamsta::largest_component_by_degree;
 using kamsta::VertexRepresentatives;
 using kamsta::VId;
 using kamsta::VID_UNDEFINED;
@@ -33,12 +34,15 @@ constexpr std::size_t num_threads = 1;
 using Graph = kamsta::DistributedGraph<WEdge, false>;
 
 /// Rank r holds the vertices 2r, 2r + 1 and 2r + 2, so it shares its smallest and its largest one
-/// with its neighbours - and of the two ranks sharing a vertex, the smaller one owns it.
-auto make_graph(std::size_t rank) -> Graph {
-    VId const                first = 2U * rank;
+/// with its neighbours - and of the two ranks sharing a vertex, the smaller one owns it. The odd
+/// vertex in the middle carries \p odd_degree edges, the even ones a single one each.
+auto make_graph(std::size_t rank, std::size_t odd_degree = 1U) -> Graph {
+    VId const                  first = 2U * rank;
     default_init_vector<WEdge> edges;
     edges.emplace_back(first, 1000U, 1U);
-    edges.emplace_back(first + 1U, 1000U, 1U);
+    for (std::size_t i = 0; i < odd_degree; ++i) {
+        edges.emplace_back(first + 1U, 100U + i, 1U);
+    }
     // the smallest dst of the shared vertex, so that the edges stay globally sorted
     edges.emplace_back(first + 2U, 0U, 1U);
     return Graph{std::move(edges)};
@@ -90,6 +94,12 @@ protected:
     [[nodiscard]] auto run(Graph const& graph, VertexRepresentatives const& representatives) const -> ComponentSize {
         CommCtx const ctx = make_ctx();
         return largest_component(graph, representatives, ctx.view(), config());
+    }
+
+    [[nodiscard]] auto
+    run_by_degree(Graph const& graph, VertexRepresentatives const& representatives) const -> ComponentSize {
+        CommCtx const ctx = make_ctx();
+        return largest_component_by_degree(graph, representatives, ctx.view(), config());
     }
 
     [[nodiscard]] static auto
@@ -163,6 +173,36 @@ TEST_P(LargestComponentTest, skips_isolated_vertices) {
     auto const representatives = make_representatives(graph, name_of, is_even);
     expect_component(run(graph, representatives), 800U, world.size());
     EXPECT_EQ(incident_edges(graph, representatives, 800U), world.size());
+}
+
+/// The two variants have to disagree here: 1600 holds the p + 1 even vertices but only their 2p
+/// edges, while 800 holds the p odd ones - which carry three edges each. The shared vertices show
+/// that the degree side sums over the ranks instead of picking an owner: each even vertex between
+/// two ranks has one of its two edges on either side.
+TEST_P(LargestComponentTest, weighs_a_component_by_its_edges) {
+    auto const graph   = make_graph(world.rank(), 3U);
+    auto const name_of = [](VId vertex) -> VId {
+        return vertex % 2U == 0U ? 1600U : 800U;
+    };
+    auto const representatives = make_representatives(graph, name_of, never_isolated);
+
+    expect_component(run(graph, representatives), 1600U, world.size() + 1U);
+    expect_component(run_by_degree(graph, representatives), 800U, 3U * world.size());
+    EXPECT_EQ(incident_edges(graph, representatives, 1600U), 2U * world.size());
+}
+
+/// The odd vertices carry no edges at all here, which is what an isolated vertex looks like in the
+/// csr. 800 must not win on the tie-break of names although it holds the p of them.
+TEST_P(LargestComponentTest, a_component_without_edges_contributes_nothing) {
+    auto const graph   = make_graph(world.rank(), 0U);
+    auto const is_odd  = [](VId vertex) {
+        return vertex % 2U == 1U;
+    };
+    auto const name_of = [&](VId vertex) -> VId {
+        return is_odd(vertex) ? 800U : 1600U;
+    };
+    auto const representatives = make_representatives(graph, name_of, is_odd);
+    expect_component(run_by_degree(graph, representatives), 1600U, 2U * world.size());
 }
 
 INSTANTIATE_TEST_SUITE_P(

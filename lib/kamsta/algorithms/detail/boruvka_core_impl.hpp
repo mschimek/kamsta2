@@ -78,19 +78,31 @@ void log_largest_component(
     }
     auto const component = largest_component(graph, vertex_representatives, ctx, algo_params.alltoall_config);
     auto const num_incident_edges = count_incident_edges(graph, vertex_representatives, component.name, ctx);
-    auto       logger             = spdlog::get("root");
+    auto const by_degree = largest_component_by_degree(graph, vertex_representatives, ctx, algo_params.alltoall_config);
+    auto       logger    = spdlog::get("root");
     if (!logger) {
         return;
     }
+    auto const indentation = std::string(recursion_level.size() * 2, ' ');
+    auto const label       = recursion_level.empty() ? "root" : recursion_level;
     SPDLOG_LOGGER_INFO(
         logger,
-        "{}[{}] boruvka round {}: largest component {} holds {} vertices and {} incident edges",
-        std::string(recursion_level.size() * 2, ' '),
-        recursion_level.empty() ? "root" : recursion_level,
+        "{}[{}] boruvka round {}: largest component by vertices {} holds {} vertices and {} incident edges",
+        indentation,
+        label,
         iteration,
         component.name,
         component.size,
         num_incident_edges
+    );
+    SPDLOG_LOGGER_INFO(
+        logger,
+        "{}[{}] boruvka round {}: largest component by degree {} holds {} incident edges",
+        indentation,
+        label,
+        iteration,
+        by_degree.name,
+        by_degree.size
     );
 }
 
