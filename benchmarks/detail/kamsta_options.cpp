@@ -77,6 +77,17 @@ auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<vo
            "final exchange resolving the mst edge ids unnecessary, but requires 32 bit vertex ids."
     )
         ->transform(CLI::CheckedTransformer(string_map<kamsta::EdgeIdEncoding>(), CLI::ignore_case, normalize_hyphens));
+    app.add_option(
+           "--vertex-name-exchange",
+           algo_params.vertex_name_exchange,
+           "How a Boruvka round learns the new names of the dst vertices a rank does not own [push, "
+           "pull]. push sends the new name of each src vertex to the ranks holding the corresponding "
+           "back edges; pull requests it from the owner of the dst vertex, which also answers where no "
+           "back edge exists."
+    )
+        ->transform(
+            CLI::CheckedTransformer(string_map<kamsta::VertexNameExchangeMode>(), CLI::ignore_case, normalize_hyphens)
+        );
     app.add_flag(
         "--disable-multilevel-sorting{false}",
         algo_params.enable_multilevel_sorting,

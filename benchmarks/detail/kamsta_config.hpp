@@ -59,6 +59,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     filter_parameters,
     edge_width,
     edge_id_encoding,
+    vertex_name_exchange,
     memory_log_level,
     tree_rooting_config,
     grid_comm_mode,
@@ -75,6 +76,11 @@ NLOHMANN_JSON_SERIALIZE_ENUM(
 NLOHMANN_JSON_SERIALIZE_ENUM(
     EdgeIdEncoding,
     {{EdgeIdEncoding::positional, "positional"}, {EdgeIdEncoding::packed_endpoints, "packed_endpoints"}}
+)
+
+NLOHMANN_JSON_SERIALIZE_ENUM(
+    VertexNameExchangeMode,
+    {{VertexNameExchangeMode::push, "push"}, {VertexNameExchangeMode::pull, "pull"}}
 )
 
 NLOHMANN_JSON_SERIALIZE_ENUM(

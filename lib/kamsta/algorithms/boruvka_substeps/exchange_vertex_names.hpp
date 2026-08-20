@@ -11,7 +11,9 @@
 #include "kamsta/datastructures/growt.hpp"
 #include "kamsta/definitions.hpp"
 #include "kamsta/edge_comparators.hpp"
+#include "kamsta/parlay/warnings_guard/hash_table.hpp"
 #include "kamsta/utils/mpi/comm_ctx.hpp"
+#include "kamsta/utils/mpi/request_reply_patterns.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
 
 namespace kamsta {
@@ -168,4 +170,102 @@ private:
   mpi::CommCtxView ctx_;
   AlltoallConfig alltoall_config_;
 };
+
+/// @brief Pull counterpart of \ref ExchangeVertexNames returning the same lookup map.
+///
+/// Instead of pushing the new name of each local src vertex to the ranks holding the corresponding
+/// back edges, each rank requests the new names of the dst vertices it does not own itself from
+/// their owners. Every request is answered, so the map holds an entry for each such dst even where
+/// the back edge does not exist.
+template <typename Graph>
+class ExchangeVertexNamesPull : public ConstructOnly {
+    struct Reply {
+        VId name;
+        VId new_name;
+    };
+
+public:
+    ExchangeVertexNamesPull(Graph& graph, mpi::CommCtxView ctx, AlltoallConfig const& alltoall_config)
+        : graph_{graph},
+          ctx_{ctx},
+          alltoall_config_{alltoall_config} {}
+
+    auto execute(VertexRepresentatives const& vertex_representatives) && {
+        auto get_vertex_representative = [&](std::size_t local_id) {
+            return vertex_representatives[local_id].get_vertex_value();
+        };
+        return execute_impl(get_vertex_representative);
+    }
+
+    auto execute(std::span<VId const> vertex_representatives) && {
+        auto get_vertex_representative = [&](std::size_t local_id) {
+            KASSERT(local_id < vertex_representatives.size());
+            return vertex_representatives[local_id];
+        };
+        return execute_impl(get_vertex_representative);
+    }
+
+    auto execute(std::span<std::atomic<VId> const> vertex_representatives) && {
+        auto get_vertex_representative = [&](std::size_t local_id) {
+            KASSERT(local_id < vertex_representatives.size());
+            return vertex_representatives[local_id].load(std::memory_order_relaxed);
+        };
+        return execute_impl(get_vertex_representative);
+    }
+
+private:
+    template <typename Op>
+    auto execute_impl(Op&& get_vertex_representative) {
+        kamping::measurements::timer().start("make_aggregated_requests");
+        auto request_table = make_aggregated_requests();
+        auto requests      = request_table.entries();
+        kamping::measurements::timer().stop_and_append();
+
+        auto get_target_rank = [&](VId const& vertex) { return graph_.vertex_locator().get_min_pe(vertex); };
+        auto make_reply      = [&](VId const& vertex) {
+            KASSERT(graph_.is_local(vertex), "requested vertex " << vertex << " is not local");
+            return Reply{vertex, get_vertex_representative(graph_.get_local_id(vertex))};
+        };
+        auto [replies, _] = mpi::request_reply<Reply>(
+            requests,
+            get_target_rank,
+            make_reply,
+            ctx_.num_threads(),
+            ctx_,
+            alltoall_config_
+        );
+
+        kamping::measurements::timer().start("write_to_map");
+        std::size_t const        map_size = static_cast<std::size_t>(static_cast<double>(replies.size()) * 1.1);
+        growt::GlobalVIdMap<VId> map{map_size};
+        parallel_for(0, replies.size(), [&](std::size_t i) {
+            auto const& reply = replies[i];
+            static_assert(sizeof(VId) >= 8);
+            map.insert(reply.name + 1, reply.new_name);
+        });
+        kamping::measurements::timer().stop_and_append();
+        return map;
+    }
+
+    /// @brief The distinct dst vertices of the local edges whose new names this rank does not know
+    /// itself, i.e. those outside its vertex range.
+    auto make_aggregated_requests() {
+        auto const&                                  edges = graph_.edges();
+        parlay::hashtable<parlay::hash_numeric<VId>> request_buffer(edges.size(), parlay::hash_numeric<VId>{});
+        auto const                                   range = graph_.get_range();
+        parallel_for(0, edges.size(), [&](std::size_t i) {
+            VId const dst = edges[i].get_dst();
+            if (!range.is_contained(dst)) {
+                request_buffer.insert(dst);
+            }
+        });
+        return request_buffer;
+    }
+
+private:
+    Graph&           graph_;
+    mpi::CommCtxView ctx_;
+    AlltoallConfig   alltoall_config_;
+};
+
 } // namespace kamsta

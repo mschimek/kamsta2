@@ -149,7 +149,9 @@ auto boruvka_step(
         SPDLOG_DEBUG("before exchange component roots");
         {
             auto remote_vertex_representatives =
-                ExchangeVertexNames{graph, ctx, algo_params.alltoall_config}.execute(vertex_representatives);
+                algo_params.vertex_name_exchange == VertexNameExchangeMode::pull
+                    ? ExchangeVertexNamesPull{graph, ctx, algo_params.alltoall_config}.execute(vertex_representatives)
+                    : ExchangeVertexNames{graph, ctx, algo_params.alltoall_config}.execute(vertex_representatives);
             timer().stop_and_append();
 
             timer().synchronize_and_start("rename_edges");

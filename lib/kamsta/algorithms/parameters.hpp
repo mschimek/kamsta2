@@ -35,6 +35,7 @@ enum class LocalReductionLevel : std::uint8_t {
 };
 enum class VertexCompactificationLevel { do_not_compact_in_first_round, compact_in_first_round };
 enum class DuplicateRemovalMode : std::uint8_t { sorting, sampling };
+enum class VertexNameExchangeMode : std::uint8_t { push, pull };
 using mpi::GridCommMode;
 
 /// @brief Everything controlling the local reduction applied before the distributed phases.
@@ -77,6 +78,7 @@ struct AlgoParameters {
     MemoryConsumptionLogLevel   memory_log_level        = MemoryConsumptionLogLevel::none;
     EdgeWidth                   edge_width              = EdgeWidth::adaptive;
     EdgeIdEncoding              edge_id_encoding        = EdgeIdEncoding::positional;
+    VertexNameExchangeMode      vertex_name_exchange    = VertexNameExchangeMode::push;
     tree_rooting::TreeRootingConfig tree_rooting_config;
     AlltoallConfig                  alltoall_config;
 };
