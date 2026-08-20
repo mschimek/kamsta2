@@ -130,9 +130,10 @@ enum class Algorithm {
 /// local_filter_kruskal), which the local reduction calls with parameters of its own. The two
 /// filtering variants share the parameters of their common recursion.
 struct LocalAlgorithmsConfig {
-    bool   discard_reverse_edges            = true;
-    double filter_basecase_degree_threshold = 3.0;
-    double filter_balance_ratio             = 0.25;
+    bool              discard_reverse_edges            = true;
+    double            filter_basecase_degree_threshold = 3.0;
+    double            filter_balance_ratio             = 0.25;
+    kamsta::EdgeWidth edge_width                       = kamsta::EdgeWidth::bits64;
 };
 
 /// kamsta's algorithm selection and knobs. Reaches the report through
@@ -161,7 +162,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     LocalAlgorithmsConfig,
     discard_reverse_edges,
     filter_basecase_degree_threshold,
-    filter_balance_ratio
+    filter_balance_ratio,
+    edge_width
 )
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(KamstaConfig, algorithm, algo_params, local_algorithms_config)

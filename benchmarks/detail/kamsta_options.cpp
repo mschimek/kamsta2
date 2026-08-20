@@ -247,6 +247,15 @@ auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<vo
            "larger heavy half."
     )
         ->check(CLI::Range(0.0, 1.0));
+    app.add_option(
+           "--local-algorithms-edge-width",
+           config.local_algorithms_config.edge_width,
+           "Edge record --algorithm local-filter-boruvka augments its input with [adaptive, bits32, "
+           "bits64]. bits32 stores both endpoints and the edge id in 32 bits (16 byte edges instead "
+           "of 32) and requires the local vertex and edge counts to fit; adaptive picks it whenever "
+           "the input allows."
+    )
+        ->transform(CLI::CheckedTransformer(string_map<kamsta::EdgeWidth>(), CLI::ignore_case, normalize_hyphens));
 
     option_defaults->group("kamsta.algo_params.tree_rooting_config");
     app.add_flag(

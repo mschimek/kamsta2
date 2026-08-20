@@ -1,10 +1,13 @@
 #pragma once
 
+#include <cstdlib>
 #include <span>
+#include <type_traits>
 
 #include <kamping/measurements/counter.hpp>
 #include <kamping/measurements/timer.hpp>
 
+#include "kamsta/algorithms/edge_width.hpp"
 #include "kamsta/algorithms/local_mst_algorithms/local_boruvka.hpp"
 #include "kamsta/algorithms/local_mst_algorithms/utils.hpp"
 #include "kamsta/algorithms/local_preprocessing/boruvka_data_handling.hpp"
@@ -166,15 +169,106 @@ default_init_vector<GlobalEdgeId> filter_boruvka(
     return mst_edge_ids;
 }
 
+/// @brief Whether the contraction of \ref filter_boruvka may run on \ref LocalWEdgeId, i.e. whether
+/// the shifted vertex ids and the positional edge ids both fit into 32 bits. \p edge_width is the
+/// request, `bits32` on an instance that does not fit is a configuration error and aborts rather
+/// than silently truncating.
+inline bool use_small_augmented_edge(EdgeWidth edge_width, std::size_t num_vertices, std::size_t num_edges) {
+    bool const fits = num_vertices <= LOCAL_VID_MAX && num_edges <= LOCAL_EDGEID_MAX;
+    switch (edge_width) {
+        case EdgeWidth::bits64:
+            return false;
+        case EdgeWidth::bits32:
+            if (!fits) {
+                spdlog::error(
+                    "32 bit local filter-Boruvka requested, but its {} vertices / {} edges exceed "
+                    "the {} / {} representable in LocalWEdgeId",
+                    num_vertices,
+                    num_edges,
+                    LOCAL_VID_MAX,
+                    LOCAL_EDGEID_MAX
+                );
+                std::abort();
+            }
+            return true;
+        case EdgeWidth::adaptive:
+            return fits;
+    }
+    return false;
+}
+
+namespace internal {
+
+/// @brief The body of \ref filter_boruvka once the reverse edges are gone: contracts a copy of
+/// \param edges made of \p AugmentedEdge records and returns the input edges it picked.
+///
+/// The partitioning reorders that copy, so the position an edge came from has to travel with it:
+/// the copy carries it as the edge id the contraction reports back. The endpoints are shifted into
+/// [0, vertex_range.size()) on the way, which is what lets a 32-bit record hold them however large
+/// the global ids are - the contraction only ever writes representatives of that same range back.
+template <typename AugmentedEdge, typename EdgeType>
+default_init_vector<EdgeType> filter_boruvka_on(
+    std::span<EdgeType const> edges,
+    VertexRange const&        vertex_range,
+    double                    basecase_degree_threshold,
+    double                    balance_ratio
+) {
+    using namespace kamping::measurements;
+    // the record decides how wide its fields are, both are filled from the same shifted values
+    using VertexIdType = std::remove_cvref_t<decltype(std::declval<AugmentedEdge const&>().get_src())>;
+    using EdgeIdType   = std::remove_cvref_t<decltype(std::declval<AugmentedEdge const&>().get_edge_id())>;
+
+    timer().start("filter_boruvka_initial_copy");
+    VertexRange const                  shifted_vertex_range{0u, vertex_range.size()};
+    default_init_vector<AugmentedEdge> augmented_edges(edges.size());
+    parallel_init(augmented_edges, [&](std::size_t i) {
+        return AugmentedEdge{
+            static_cast<VertexIdType>(vertex_range.to_local_index(edges[i].get_src())),
+            static_cast<VertexIdType>(vertex_range.to_local_index(edges[i].get_dst())),
+            edges[i].get_weight(),
+            static_cast<EdgeIdType>(i)
+        };
+    });
+    timer().stop_and_add();
+
+    constexpr bool use_global_edge_id = true;
+    constexpr bool already_discarded  = false; // the copy holds the surviving edges only
+    auto const     mst_edge_ids       = local_boruvka::filter_boruvka<use_global_edge_id>(
+        std::span{augmented_edges},
+        shifted_vertex_range,
+        basecase_degree_threshold,
+        balance_ratio,
+        already_discarded
+    );
+
+    // the ids index the edges the copy was taken from, not the input, as discarding renumbered them
+    timer().start("filter_boruvka_write_mst_edges_back");
+    default_init_vector<EdgeType> mst_edges(mst_edge_ids.size());
+    parallel_init(mst_edges, [&](std::size_t i) {
+        KASSERT(mst_edge_ids[i] < edges.size());
+        return edges[mst_edge_ids[i]];
+    });
+    timer().stop_and_add();
+    return mst_edges;
+}
+
+} // namespace internal
+
 /// @brief Computes the mst edges of the graph defined by \param edges, filtering as \ref
 /// filter_boruvka does. Unlike the overload above it leaves \param edges alone, see \ref boruvka.
+///
+/// \param edge_width picks the record the contraction runs on: `bits64` the 32-byte \ref WEdgeId,
+/// `bits32` the 16-byte \ref LocalWEdgeId, which holds both endpoints and the edge id in 32 bits
+/// and therefore needs at most `LOCAL_VID_MAX` vertices and `LOCAL_EDGEID_MAX` edges. `adaptive`
+/// takes the small one whenever the instance allows.
 template <typename EdgeType>
 default_init_vector<EdgeType> filter_boruvka(
     std::span<EdgeType const> edges,
     VertexRange const&        vertex_range,
     double                    basecase_degree_threshold = 3.0,
     double                    balance_ratio             = 0.25,
-    bool                      discard_reverse_edges     = false
+    bool                      discard_reverse_edges     = false,
+    EdgeWidth                 edge_width                = EdgeWidth::bits64
 ) {
     using namespace kamping::measurements;
     // discarding runs on the input edges, which are smaller than the augmented ones, and before the
@@ -192,34 +286,17 @@ default_init_vector<EdgeType> filter_boruvka(
     }
     timer().stop_and_add();
 
-    // the partitioning reorders the copy the contraction runs on, so the position an edge came from
-    // has to travel with it: the copy carries it as the edge id the contraction reports back
-    timer().start("filter_boruvka_initial_copy");
-    default_init_vector<WEdgeId> augmented_edges(kept_edges.size());
-    parallel_init(augmented_edges, [&](std::size_t i) {
-        return WEdgeId{kept_edges[i].get_src(), kept_edges[i].get_dst(), kept_edges[i].get_weight(), i};
-    });
-    timer().stop_and_add();
-
-    constexpr bool use_global_edge_id = true;
-    constexpr bool already_discarded  = false; // the copy holds the surviving edges only
-    auto const     mst_edge_ids       = local_boruvka::filter_boruvka<use_global_edge_id>(
-        std::span{augmented_edges},
-        vertex_range,
-        basecase_degree_threshold,
-        balance_ratio,
-        already_discarded
-    );
-
-    // the ids index the edges the copy was taken from, not the input, as discarding renumbered them
-    timer().start("filter_boruvka_write_mst_edges_back");
-    default_init_vector<EdgeType> mst_edges(mst_edge_ids.size());
-    parallel_init(mst_edges, [&](std::size_t i) {
-        KASSERT(mst_edge_ids[i] < kept_edges.size());
-        return kept_edges[mst_edge_ids[i]];
-    });
-    timer().stop_and_add();
-    return mst_edges;
+    bool const use_small_edges = use_small_augmented_edge(edge_width, vertex_range.size(), kept_edges.size());
+    counter().add("local_filter_boruvka_edge_width_bits", use_small_edges ? 32 : 64);
+    if (use_small_edges) {
+        return internal::filter_boruvka_on<LocalWEdgeId>(
+            kept_edges,
+            vertex_range,
+            basecase_degree_threshold,
+            balance_ratio
+        );
+    }
+    return internal::filter_boruvka_on<WEdgeId>(kept_edges, vertex_range, basecase_degree_threshold, balance_ratio);
 }
 
 } // namespace kamsta::local_boruvka

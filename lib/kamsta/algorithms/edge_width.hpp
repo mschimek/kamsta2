@@ -23,10 +23,13 @@
 
 namespace kamsta {
 
-/// @brief Which edge record the distributed phases run on.
+/// @brief Which edge record a phase runs on.
 ///
-/// `bits32` uses \ref SmallWEdgeId (20 bytes instead of 32), which requires every vertex id to fit
-/// into 32 bits. `adaptive` picks it whenever the input allows.
+/// In the distributed phases `bits32` uses \ref SmallWEdgeId (20 bytes instead of 32), which
+/// requires every vertex id to fit into 32 bits. The local filter-Boruvka reads the same enum for
+/// the record it augments its input with, where `bits32` means \ref LocalWEdgeId (16 bytes instead
+/// of 32) and narrows the edge ids as well, see \ref local_boruvka::use_small_augmented_edge.
+/// `adaptive` picks the small record whenever the input allows.
 enum class EdgeWidth : std::uint8_t { adaptive, bits32, bits64 };
 
 /// @brief Largest vertex id occurring in \p edges, over all ranks. Considers both endpoints and

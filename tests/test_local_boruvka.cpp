@@ -219,6 +219,40 @@ TEST(LocalFilterBoruvkaTest, mst_edges_are_returned_without_touching_the_input) 
     EXPECT_EQ(mst_tuples, (std::vector<EdgeTuple>{{0u, 1u, 1u}, {1u, 2u, 2u}, {2u, 3u, 3u}}));
 }
 
+TEST(LocalFilterBoruvkaTest, thirty_two_bit_edges_find_the_same_mst) {
+    // ids far above 2^32, so only the shift into [0, n) makes them fit into LocalWEdgeId
+    VId const          first_vertex = VId{1} << 40u;
+    VertexRange const  range{first_vertex, first_vertex + 4u};
+    std::vector<WEdge> edges{
+        WEdge{first_vertex + 0u, first_vertex + 1u, 1u},
+        WEdge{first_vertex + 1u, first_vertex + 2u, 2u},
+        WEdge{first_vertex + 2u, first_vertex + 3u, 3u},
+        WEdge{first_vertex + 3u, first_vertex + 0u, 4u}
+    };
+    auto const original_edges = as_tuples(edges);
+
+    auto const mst_edges = local_boruvka::filter_boruvka(
+        std::span<WEdge const>{edges},
+        range,
+        3.0,
+        0.25,
+        false,
+        EdgeWidth::bits32
+    );
+
+    EXPECT_EQ(as_tuples(edges), original_edges);
+    auto mst_tuples = as_tuples(mst_edges);
+    std::sort(mst_tuples.begin(), mst_tuples.end());
+    EXPECT_EQ(
+        mst_tuples,
+        (std::vector<EdgeTuple>{
+            {first_vertex + 0u, first_vertex + 1u, 1u},
+            {first_vertex + 1u, first_vertex + 2u, 2u},
+            {first_vertex + 2u, first_vertex + 3u, 3u}
+        })
+    );
+}
+
 TEST(LocalBoruvkaTest, reverse_edges_are_discarded_before_contracting) {
     VertexRange const range{0u, 4u};
     auto              edges = symmetric_cycle();
@@ -362,6 +396,21 @@ TEST_P(LocalBoruvkaRandomGraphTest, matches_kruskal) {
     auto const filter_mst_edges = local_boruvka::filter_boruvka(std::span<WEdge const>{original_edges}, range);
     EXPECT_EQ(filter_mst_edges.size(), expected_size);
     EXPECT_EQ(weight_of(filter_mst_edges), expected_weight);
+
+    // the 16-byte record the contraction may run on instead has to find the same mst edge for edge
+    auto const small_mst_edges = local_boruvka::filter_boruvka(
+        std::span<WEdge const>{original_edges},
+        range,
+        3.0,
+        0.25,
+        false,
+        EdgeWidth::bits32
+    );
+    auto small_tuples = as_tuples(small_mst_edges);
+    auto filter_tuples = as_tuples(filter_mst_edges);
+    std::sort(small_tuples.begin(), small_tuples.end());
+    std::sort(filter_tuples.begin(), filter_tuples.end());
+    EXPECT_EQ(small_tuples, filter_tuples);
 
     // filter-Kruskal scans the light edges before the heavy ones, i.e. in the very order plain
     // Kruskal sorts them into, so the two agree edge for edge and not just on the total weight
