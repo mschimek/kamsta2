@@ -187,7 +187,7 @@ std::span<EdgeType> keep_mst_candidates(
 }
 
 template <typename EdgeType>
-auto write_mst_edges(std::span<GlobalEdgeId> mst_ids, std::span<EdgeType> edges, VertexRange vertex_range) {
+auto write_mst_edges(std::span<GlobalEdgeId> mst_ids, std::span<EdgeType> edges) {
     default_init_vector<EdgeType> mst(mst_ids.size());
     parallel_for(0u, mst_ids.size(), [&](std::size_t i) {
         auto const index = mst_ids[i];
@@ -350,7 +350,7 @@ auto local_vertex_contraction(
     timer().stop_and_append();
     timer().start("local_reduction_write_mst_edges");
     internal::shift_parent_array(std::span{parents}, vertex_range);
-    auto mst_edges_ = internal::write_mst_edges(std::span{mst_edges_from_contraction}, edges, shifted_vertex_range);
+    auto mst_edges_ = internal::write_mst_edges(std::span{mst_edges_from_contraction}, edges);
     timer().stop_and_append();
 
     if (reduce_edges) {

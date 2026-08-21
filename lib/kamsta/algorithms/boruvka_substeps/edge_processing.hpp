@@ -220,7 +220,8 @@ Weight determine_pivot(std::span<EdgeType const> edges, std::size_t target_set_s
   std::uniform_int_distribution<std::size_t> distrib(0, edges.size() - 1);
   std::size_t const                          sample_size =
       std::min(edges.size(),
-               std::max(std::size_t{2000}, static_cast<std::size_t>(edges.size() * 0.005)));
+               std::max(std::size_t{2000},
+                        static_cast<std::size_t>(static_cast<double>(edges.size()) * 0.005)));
   default_init_vector<EdgeType> sample(sample_size);
   for (std::size_t i = 0; i < sample_size; ++i) {
     sample[i] = edges[distrib(gen)];

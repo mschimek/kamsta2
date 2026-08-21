@@ -146,9 +146,9 @@ auto MemoryAwareGridRouting<Communicator>::is_next_hop_direct(std::size_t sender
     }
     std::int64_t const inter_node_distance = static_cast<std::int64_t>(grid_comm_->inter_node_rank(receiver))
                                              - static_cast<std::int64_t>(grid_comm_->inter_node_rank(sender));
-    auto receiver_proxy = static_cast<std::size_t>(
-        static_cast<int64_t>(sender) + (inter_node_distance * grid_comm_->ranks_per_compute_node())
-    );
+    auto const ranks_per_node = static_cast<std::int64_t>(grid_comm_->ranks_per_compute_node());
+    auto receiver_proxy =
+        static_cast<std::size_t>(static_cast<std::int64_t>(sender) + (inter_node_distance * ranks_per_node));
     return receiver_proxy < grid_comm_->global_comm().size();
 }
 

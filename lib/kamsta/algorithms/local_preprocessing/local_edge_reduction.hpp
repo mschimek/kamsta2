@@ -50,8 +50,8 @@ void discard_local_non_mst_edges(
 
     parallel_for(0U, mst_edges.size(), [&](std::size_t idx) {
         auto edge       = mst_edges[idx];
-        auto global_src = owned_vertex_range.to_global_index(edge.get_src());
-        auto global_dst = owned_vertex_range.to_global_index(edge.get_dst());
+        auto global_src = owned_vertex_range.to_global_index(static_cast<LocalVId>(edge.get_src()));
+        auto global_dst = owned_vertex_range.to_global_index(static_cast<LocalVId>(edge.get_dst()));
         edge.set_src(global_src);
         edge.set_dst(global_dst);
         surviving_edges[num_non_local_edges + (2U * idx)] = edge;

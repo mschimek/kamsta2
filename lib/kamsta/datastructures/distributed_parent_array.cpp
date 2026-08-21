@@ -18,54 +18,6 @@
 #include "kamsta/utils/utils.hpp"
 
 namespace kamsta {
-namespace {
-template <typename T>
-T set_MSB(T t) {
-    static_assert(std::is_integral_v<T>);
-    static_assert(std::is_unsigned_v<T>);
-    constexpr T zero             = 0u;
-    constexpr T ones             = ~zero;
-    constexpr T all_ones_but_MSB = ones >> 1;
-    constexpr T only_MSB_set     = ~all_ones_but_MSB;
-    return t | only_MSB_set;
-}
-
-template <typename T>
-T reset_MSB(T t) {
-    static_assert(std::is_integral_v<T>);
-    static_assert(std::is_unsigned_v<T>);
-    constexpr T zero             = 0u;
-    constexpr T ones             = ~zero;
-    constexpr T all_ones_but_MSB = ones >> 1;
-    return t & all_ones_but_MSB;
-}
-
-template <typename T>
-bool is_MSB_set(T t) {
-    static_assert(std::is_integral_v<T>);
-    static_assert(std::is_unsigned_v<T>);
-    constexpr T zero             = 0u;
-    constexpr T ones             = ~zero;
-    constexpr T all_ones_but_MSB = ones >> 1;
-    constexpr T only_MSB_set     = ~all_ones_but_MSB;
-    return (t & only_MSB_set) != static_cast<T>(0);
-}
-
-void mark_as_root(VId& v) {
-    v = set_MSB(v);
-}
-bool is_root(VId const& v) {
-    return is_MSB_set(v);
-}
-void reset_mark(VId& v) {
-    v = reset_MSB(v);
-}
-
-struct VertexParent {
-    VId vertex;
-    VId parent;
-};
-} // namespace
 
 ParentArray::ParentArray(
     tree_rooting::TreeRootingConfig config, AlltoallConfig alltoall_config, mpi::CommCtxView ctx, std::size_t n
