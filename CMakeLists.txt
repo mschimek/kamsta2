@@ -193,7 +193,7 @@ if(KAMSTA_BUILD_BENCHMARKS)
   FetchContent_Declare(
     mst_benchmark_support
     GIT_REPOSITORY https://github.com/mschimek/mst_benchmark_support.git
-    GIT_TAG bf99cf70f)
+    GIT_TAG 69318f2)
   FetchContent_MakeAvailable(mst_benchmark_support)
 
   # cmake/presets/mst-benchmark-support-flags.json is a verbatim copy of the support library's
