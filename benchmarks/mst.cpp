@@ -1,9 +1,9 @@
+// Standalone kamsta benchmark. Everything below the CLI lives in kamsta::benchmark_adapter, so the
+// mst_benchmark repo builds the same binary from its own copy of this file.
+
 #include <CLI/App.hpp>
 #include <CLI/Config.hpp>
 #include <CLI/Formatter.hpp>
-#include <backward.hpp>
-#include <kamping/communicator.hpp>
-
 #include <mst_benchmark/memory_monitoring.hpp>
 #include <mst_benchmark/parsing.hpp>
 #include <mst_benchmark/run_experiments.hpp>
@@ -17,43 +17,34 @@
     #pragma GCC diagnostic pop
 #endif
 
-#include "detail/algorithm_factory.hpp"
-#include "detail/kamsta_options.hpp"
-#include "detail/result_verification.hpp"
+#include "mst_algo/kamsta.hpp"
 
 int main(int argc, char** argv) {
     using namespace mst::benchmark;
+    using Algo                          = mst_algo::Kamsta;
     auto const entry_memory_consumption = get_max_memory_mb();
 
     kamping::Environment env;
     kamping::logging::setup_logging();
-    // the handler is freed upon destruction of this object
-    backward::MPIErrorHandler mpi_error_handler(MPI_COMM_WORLD);
-    // enable backward for non-MPI failures
-    backward::SignalHandling sh;
 
-    CLI::App     app{"MST Benchmark"};
-    Parameters   params;
-    KamstaConfig config;
+    CLI::App      app{"MST Benchmark"};
+    Parameters    params;
+    Algo::Options options;
     add_common_options(app, params);
-    auto const validate_kamsta_options = add_kamsta_options(app, config);
+    auto const validate_algorithm_options = Algo::add_options(app, options);
     try {
         app.parse(argc, argv);
     } catch (CLI::ParseError const& e) {
         return app.exit(e);
     }
     finalize(params);
-    validate_kamsta_options();
-    apply_common_parameters(params, config);
+    Algo::setup(argc, argv, params, options);
+    validate_algorithm_options();
 
     log_memory(params.memory_log_level, "at entry", entry_memory_consumption);
     log_memory(params.memory_log_level, "after initialization", get_max_memory_mb());
 
-    AlgorithmFactory<kamsta::WEdge> const factory = [&config](Parameters const&) { return get_algorithm(config); };
-    Verifier<kamsta::WEdge> const         verifier =
-        [](std::vector<kamsta::WEdge> const& mst, std::vector<kamsta::WEdge> const& input) {
-            return check_result(mst, input);
-        };
+    run_experiments<Algo::Edge>(params, Algo::factory(options), Algo::verifier());
 
-    run_experiments<kamsta::WEdge>(params, factory, verifier);
+    Algo::teardown();
 }

@@ -1,7 +1,11 @@
 cmake_minimum_required(VERSION 3.26)
 project(kamsta LANGUAGES CXX)
 
-option(KAMSTA_BUILD_BENCHMARKS "Build benchmarks" ${PROJECT_IS_TOP_LEVEL})
+option(KAMSTA_BUILD_BENCHMARKS "Build the benchmark executable" ${PROJECT_IS_TOP_LEVEL})
+# Defaults ON as a subproject too: this library is what the mst_benchmark repo consumes, and it
+# builds no executable of its own.
+option(KAMSTA_BUILD_BENCHMARK_ADAPTER
+       "Build the mst_benchmark adapter library (kamsta::benchmark_adapter)" ON)
 # Must not default to ON: as a subproject this would build kamsta's gtest suite and call
 # enable_testing()/include(CTest) from a subdirectory of the consumer.
 option(KAMSTA_BUILD_TESTS "Build tests" ${PROJECT_IS_TOP_LEVEL})
@@ -32,11 +36,16 @@ FetchContent_Declare(
   GIT_TAG v1.16.0
   GIT_SHALLOW ON
   SYSTEM EXCLUDE_FROM_ALL)
-FetchContent_Declare(
-  kaval
-  GIT_REPOSITORY https://github.com/niklas-uhl/kaval.git
-  GIT_TAG main
-  SOURCE_DIR ${CMAKE_CURRENT_LIST_DIR}/kaval)
+# Experiment runner, not a build dependency: no target comes out of it, and SOURCE_DIR writes into
+# this repo. As a subproject that checkout is the consumer's business, so only fetch it standalone.
+if(PROJECT_IS_TOP_LEVEL)
+  FetchContent_Declare(
+    kaval
+    GIT_REPOSITORY https://github.com/niklas-uhl/kaval.git
+    GIT_TAG main
+    SOURCE_DIR ${CMAKE_CURRENT_LIST_DIR}/kaval)
+  FetchContent_MakeAvailable(kaval)
+endif()
 
 FetchContent_Declare(
   kamping
@@ -65,7 +74,7 @@ FetchContent_Declare(
   GIT_TAG c891653
   SYSTEM EXCLUDE_FROM_ALL)
 
-FetchContent_MakeAvailable(kaval kamping kamping_v2 kassert fmt spdlog bakward-mpi)
+FetchContent_MakeAvailable(kamping kamping_v2 kassert fmt spdlog bakward-mpi)
 
 # TODO fix in kamping_v2: mpi-core defines KAMPING_ASSERT_ASSERTION_LEVEL as a fallback for being used
 # without kamping v1, but does not guard it on kamping v1 being absent. We link both, so both values
@@ -128,6 +137,15 @@ FetchContent_Declare(
   SYSTEM EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(kadis)
 
+# Unconditional, although only the benchmarks use the harness itself: KaGen comes with it, and both
+# base_target below and tests/ link KaGen::KaGen regardless of the benchmark options. The declare is
+# first-wins, so an enclosing project's pin takes precedence over this one.
+FetchContent_Declare(
+  mst_benchmark_support
+  GIT_REPOSITORY https://github.com/mschimek/mst_benchmark_support.git
+  GIT_TAG 28f079a0)
+FetchContent_MakeAvailable(mst_benchmark_support)
+
 message(STATUS "CMAKE_CXX_FLAGS after configuring deps:  ${CMAKE_CXX_FLAGS}")
 message(
   STATUS
@@ -189,16 +207,13 @@ endif()
 
 add_subdirectory(lib)
 
-if(KAMSTA_BUILD_BENCHMARKS)
-  FetchContent_Declare(
-    mst_benchmark_support
-    GIT_REPOSITORY https://github.com/mschimek/mst_benchmark_support.git
-    GIT_TAG 28f079a0)
-  FetchContent_MakeAvailable(mst_benchmark_support)
-
-  # cmake/presets/mst-benchmark-support-flags.json is a verbatim copy of the support library's
-  # own flags preset. It has to be a copy: CMakePresets "include" is resolved before configure,
-  # so it cannot point into the not-yet-fetched source tree. Warn when the copy goes stale.
+# cmake/presets/mst-benchmark-support-flags.json is a verbatim copy of the support library's own
+# flags preset. It has to be a copy: CMakePresets "include" is resolved before configure, so it
+# cannot point into the not-yet-fetched source tree. Warn when the copy goes stale.
+#
+# Only relevant standalone. As a subproject the enclosing project owns the presets, and its own copy
+# is the one that has to stay in sync.
+if(PROJECT_IS_TOP_LEVEL)
   FetchContent_GetProperties(mst_benchmark_support SOURCE_DIR _mst_bs_src)
   execute_process(
     COMMAND ${CMAKE_COMMAND} -E compare_files
@@ -210,7 +225,9 @@ if(KAMSTA_BUILD_BENCHMARKS)
     message(WARNING "cmake/presets/mst-benchmark-support-flags.json differs from the fetched "
                     "mst_benchmark_support copy — re-sync it to keep the build flags aligned.")
   endif()
+endif()
 
+if(KAMSTA_BUILD_BENCHMARKS OR KAMSTA_BUILD_BENCHMARK_ADAPTER)
   add_subdirectory(benchmarks)
 endif()
 
