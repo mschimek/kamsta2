@@ -69,17 +69,17 @@ public:
     /// twice - cheaper here than materializing them, as both only touch two fields.
     template <typename EdgeType>
     void add_defined(std::span<EdgeType const> candidates) {
-        auto is_mst_edge = parlay::delayed_tabulate(candidates.size(), [&](std::size_t i) {
+        auto is_mst_edge = parlay::delayed_tabulate(candidates.size(), [&](std::size_t i) noexcept {
             return is_defined<GlobalEdgeId>(candidates[i].get_edge_id());
         });
         if (stores_edges()) {
-            auto edges = parlay::delayed_tabulate(candidates.size(), [&](std::size_t i) {
+            auto edges = parlay::delayed_tabulate(candidates.size(), [&](std::size_t i) noexcept {
                 auto const id = candidates[i].get_edge_id();
                 return WEdge{unpack_src(id), unpack_dst(id), candidates[i].get_weight()};
             });
             append_packed(edges_, edges, is_mst_edge);
         } else {
-            auto ids = parlay::delayed_tabulate(candidates.size(), [&](std::size_t i) {
+            auto ids = parlay::delayed_tabulate(candidates.size(), [&](std::size_t i) noexcept {
                 return candidates[i].get_edge_id();
             });
             append_packed(ids_, ids, is_mst_edge);

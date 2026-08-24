@@ -245,7 +245,7 @@ void relabel_edges(std::size_t m, std::span<LocalEdgeId> local_edge_index,
 template <typename EdgeIds>
 std::size_t remove_self_loops(std::size_t m, EdgeIds &edge_ids,
                               EdgeIds &next_edge_ids) {
-  auto is_not_self_loop = [&](size_t i) {
+  auto is_not_self_loop = [&](size_t i) noexcept {
     return !(is_bit_set(edge_ids[i], 0));
   };
   auto self_loop_input = parlay::delayed_seq<bool>(m, is_not_self_loop);

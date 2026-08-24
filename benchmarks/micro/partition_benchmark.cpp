@@ -40,7 +40,8 @@ PartitionRanges<EdgeType> partition_split_two(std::span<EdgeType> edges, Weight 
     auto const is_light = [&](auto const& edge) noexcept {
         return edge.get_weight() <= pivot;
     };
-    auto is_light_edges = parlay::delayed_tabulate(edges.size(), [&](std::size_t idx) { return is_light(edges[idx]); });
+    auto is_light_edges =
+        parlay::delayed_tabulate(edges.size(), [&](std::size_t idx) noexcept { return is_light(edges[idx]); });
     auto [partitioned_edges, num_heavy] = parlay::internal::split_two(edges, is_light_edges);
     std::span<EdgeType> light_range     = edges.first(num_light);
     std::span<EdgeType> heavy_range     = edges.subspan(num_light);

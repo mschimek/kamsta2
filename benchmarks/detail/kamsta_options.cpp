@@ -305,7 +305,7 @@ auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<vo
             auto const& dims = config.algo_params.grid_dims;
             auto const  product =
                 std::accumulate(dims.begin(), dims.end(), std::size_t{1}, std::multiplies<std::size_t>{});
-            if (std::ranges::any_of(dims, [](std::size_t d) { return d == 0; }) || product != world_size) {
+            if (std::ranges::any_of(dims, [](std::size_t d) noexcept { return d == 0; }) || product != world_size) {
                 std::cerr << "Error: --grid-dims must be positive and multiply to the number of ranks (" << world_size
                           << "), got " << product << ".\n";
                 std::exit(1);

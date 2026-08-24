@@ -162,7 +162,7 @@ std::span<EdgeType> keep_mst_candidates(
     std::span<LocalWEdgeId const> reduced_edges,
     VertexRange                   vertex_range
 ) {
-    auto const is_needed = parlay::delayed_tabulate(reduced_edges.size(), [&](std::size_t i) {
+    auto const is_needed = parlay::delayed_tabulate(reduced_edges.size(), [&](std::size_t i) noexcept {
         return reduced_edges[i].get_src() != reduced_edges[i].get_dst();
     });
     auto const        surviving = parlay::pack_index<std::uint64_t>(is_needed);
@@ -219,7 +219,7 @@ inline VertexRange compactify_parent_array(
     bool                        owns_min_vertex,
     mpi::CommCtxView            ctx
 ) {
-    auto       is_root = parlay::delayed_tabulate(parents.size(), [&](std::size_t i) {
+    auto       is_root = parlay::delayed_tabulate(parents.size(), [&](std::size_t i) noexcept {
         return parents[i].load(std::memory_order_relaxed) == vertex_range.to_global_index(static_cast<LocalVId>(i));
     });
     auto const roots   = parlay::pack_index<VId>(is_root);

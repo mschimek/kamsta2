@@ -228,7 +228,7 @@ void relabel_edges(
 template <typename EdgeType>
 std::size_t remove_self_loops(std::size_t m, EdgeData<EdgeType>& edge_data) {
     auto edge_ids         = edge_data.edge_idxs(m);
-    auto is_not_self_loop = [&](size_t i) {
+    auto is_not_self_loop = [&](size_t i) noexcept {
         return !(is_bit_set(edge_ids[i], 0));
     };
     auto self_loop_input = parlay::delayed_seq<bool>(edge_ids.size(), is_not_self_loop);
@@ -366,7 +366,8 @@ auto partition(std::span<EdgeType> edges, double balance_ratio = 0.25, std::stri
     if (!is_balanced) {
         return std::make_tuple(std::span<EdgeType>{}, std::span<EdgeType>{}, false, Weight{0});
     }
-    auto is_light_edges = parlay::delayed_tabulate(edges.size(), [&](std::size_t idx) { return is_light(edges[idx]); });
+    auto is_light_edges =
+        parlay::delayed_tabulate(edges.size(), [&](std::size_t idx) noexcept { return is_light(edges[idx]); });
     auto [partitioned_edges, num_heavy] = parlay::internal::split_two(edges, is_light_edges);
     KASSERT(num_light_edges == edges.size() - num_heavy);
     std::span<EdgeType> light_range = edges.first(num_light_edges);

@@ -129,7 +129,7 @@ default_init_vector<EdgeType>
 boruvka(std::span<EdgeType const> edges, VertexRange const& vertex_range, bool discard_reverse_edges = false) {
     // the copy the contraction consumes may hold a subset of the input only, so its ids are mapped
     // back through the positions they were taken from
-    auto const is_needed = parlay::delayed_tabulate(edges.size(), [&](std::size_t i) {
+    auto const is_needed = parlay::delayed_tabulate(edges.size(), [&](std::size_t i) noexcept {
         return !discard_reverse_edges || edges[i].get_src() < edges[i].get_dst();
     });
     auto const                    input_positions = parlay::pack_index<std::uint64_t>(is_needed);
