@@ -90,6 +90,13 @@ auto add_kamsta_options(CLI::App& app, KamstaConfig& config) -> std::function<vo
         "which two level sorting is used."
     );
     app.add_flag(
+        "--redistribute-input",
+        algo_params.redistribute_input,
+        "Sort the input edges globally before the first Boruvka round of --algorithm boruvka. Off by "
+        "default, as the input is expected to already be distributed as a contiguous block of the "
+        "global (src, dst) order; the Boruvka rounds redistribute regardless."
+    );
+    app.add_flag(
         "--unsplit-neighborhoods",
         algo_params.unsplit_neighborhoods,
         "After each global redistribution, hand the edges of a vertex spanning multiple ranks to the "

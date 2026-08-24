@@ -93,9 +93,11 @@ auto boruvka_impl(AlgoParameters const& algo_params, std::vector<WEdge>&& edges,
     log_memory(algo_params.memory_log_level, "after copy", get_max_memory_mb());
     timer().stop_and_append();
 
-    timer().synchronize_and_start("redistribute-edges");
-    reduced_edges = redistribute_edges(algo_params, std::move(reduced_edges), SrcDstIdOrder<WEdge>{}, ctx_view);
-    timer().stop_and_append();
+    if (algo_params.redistribute_input) {
+        timer().synchronize_and_start("redistribute-edges");
+        reduced_edges = redistribute_edges(algo_params, std::move(reduced_edges), SrcDstIdOrder<WEdge>{}, ctx_view);
+        timer().stop_and_append();
+    }
     log_memory(algo_params.memory_log_level, "after reduction", get_max_memory_mb());
     timer().synchronize_and_start("select_edge_width");
     bool const uses_small_edge_type =
