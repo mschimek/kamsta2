@@ -275,11 +275,6 @@ auto local_vertex_contraction(
     mpi::CommCtxView      ctx
 ) -> LocalContractionResult<EdgeType> {
     using namespace kamping::measurements;
-    timer().synchronize_and_start("sorting");
-    if (!parlay::is_sorted(edges, SrcDstOrder<EdgeType>{})) {
-        ips4o::parallel::sort(edges.begin(), edges.end(), SrcDstIdOrder<EdgeType>{});
-    }
-    timer().stop_and_append();
     auto vertex_locator = make_vertex_locator(std::span<EdgeType const>{edges});
     auto const agg_ops = {GlobalAggregationMode::sum, GlobalAggregationMode::max, GlobalAggregationMode::min};
 
@@ -368,7 +363,6 @@ auto local_vertex_contraction(
     timer().synchronize_and_start("exchange_vertex_names");
     constexpr bool compact_vertices = false;
 
-    // no sort needed here: edges is sorted by (src, dst) above and filtering preserves that order
     DistributedGraph<EdgeType, compact_vertices> graph(
         std::move(non_relevant_edges),
         vertex_range,

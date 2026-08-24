@@ -11,10 +11,9 @@ namespace mst::benchmark {
 
 namespace {
 /// @brief The input edges as the local kernels want to see them: the generated graph holds each
-/// undirected edge in both directions, they want it once, and \ref KamstaAlgorithm::process_input
-/// has sorted the edges by (src, dst) already.
+/// undirected edge in both directions, they want it once.
 auto local_input(std::vector<kamsta::WEdge> const& edges) {
-    constexpr bool is_sorted = true;
+    constexpr bool is_sorted = false;
     return std::pair{
         std::span<kamsta::WEdge const>{edges},
         kamsta::VertexRange{std::span<kamsta::WEdge const>{edges}, is_sorted}
