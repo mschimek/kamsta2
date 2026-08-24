@@ -15,17 +15,20 @@ namespace kamsta {
 inline std::pair<std::span<WEdge>, default_init_vector<WEdge>>
 preprocessing_inplace(AlgoParameters const& algo_params, std::span<WEdge> edges, mpi::CommCtxView ctx) {
     using namespace kamping::measurements;
-    auto report_number_mst_edges = [](std::size_t num) {
-        auto const agg_ops = {GlobalAggregationMode::sum, GlobalAggregationMode::max, GlobalAggregationMode::min};
+    auto const agg_ops           = {GlobalAggregationMode::sum, GlobalAggregationMode::max, GlobalAggregationMode::min};
+    auto       report_number_mst_edges = [&](std::size_t num) {
         counter().append("locally_computed_mst_edges", static_cast<std::int64_t>(num), agg_ops);
     };
     SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), fmt ::runtime("graph input: {}"), edges);
+    EdgeView<WEdge> edge_view(std::span<WEdge const>{edges}, false);
+    auto const      vertex_range = edge_view.vertex_range();
+    counter().append("num_edges_before_local_reduction", static_cast<std::int64_t>(edges.size()), agg_ops);
+    counter().append("num_vertices_before_local_reduction", static_cast<std::int64_t>(vertex_range.size()), agg_ops);
     default_init_vector<WEdge> mst_edges;
     if (algo_params.local_reduction.level == LocalReductionLevel::none) {
         report_number_mst_edges(0U);
         return std::make_pair(edges, std::move(mst_edges));
     }
-    EdgeView<WEdge> edge_view(std::span<WEdge const>{edges}, false);
     // execute local preprocessing only if the graph is sufficiently local
     auto const edge_stats = compute_edge_stats(edge_view.edges().size(), edge_view.get_num_strictly_contained_edges());
     if (edge_stats.local_edge_ratio() < algo_params.local_reduction.edge_threshold) {
@@ -33,7 +36,6 @@ preprocessing_inplace(AlgoParameters const& algo_params, std::span<WEdge> edges,
         return std::make_pair(edges, std::move(mst_edges));
     }
 
-    auto vertex_range = edge_view.vertex_range();
     switch (algo_params.local_reduction.level) {
         case kamsta::LocalReductionLevel::local_edge_reduction: {
             auto const vertex_locator     = make_vertex_locator(std::span<WEdge const>{edges});
