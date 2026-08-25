@@ -66,6 +66,7 @@ auto exchange(
     AlltoallConfig const flat_config{.algorithm = alltoall_config.algorithm, .mode = AlltoallMode::direct};
     auto                 recv_data = dispatch_alltoallv(flat_config, ctx, packed.data, packed.counts, packed.displs);
     kamping::measurements::timer().stop_and_append();
+    sorting::report_exchange_volume(packed.data.size(), recv_data.size());
     return recv_data;
 }
 template <typename Container, typename Comp>

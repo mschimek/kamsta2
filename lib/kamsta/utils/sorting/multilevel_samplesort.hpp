@@ -63,6 +63,7 @@ auto exchange_level_impl(
     kamping::measurements::timer().synchronize_and_start("do-alltoallv");
     auto res = dispatch_alltoallv(flat_config, level_ctx, sbuf, scounts, sdispls);
     kamping::measurements::timer().stop_and_append();
+    sorting::report_exchange_volume(sbuf.size(), res.size());
     return res;
 }
 

@@ -23,11 +23,26 @@
 #include "kamping/collectives/exscan.hpp"
 #include "kamping/mpi_datatype.hpp"
 #include "kamsta/definitions.hpp"
+#include "kamsta/utils/measurements.hpp"
 #include "kamsta/utils/memory_monitoring.hpp"
 #include "kamsta/utils/mpi_utils.hpp"
 
 namespace kamsta {
 namespace sorting {
+
+inline void report_exchange_volume(std::size_t num_sent, std::size_t num_recv) {
+    using kamping::measurements::counter;
+    counter().append(
+        "num_sent_elements_in_exchange",
+        static_cast<std::int64_t>(num_sent),
+        measurements::min_max_sum_agg_ops()
+    );
+    counter().append(
+        "num_recv_elements_in_exchange",
+        static_cast<std::int64_t>(num_recv),
+        measurements::min_max_sum_agg_ops()
+    );
+}
 template <typename T>
 std::vector<T> sample(std::span<T const> elements, std::size_t sample_size, std::size_t seed) {
     std::mt19937   gen(seed);
