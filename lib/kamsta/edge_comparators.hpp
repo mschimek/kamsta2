@@ -107,6 +107,13 @@ struct SrcDstIdOrder<WEdge> {
     }
 };
 
+template<>
+struct SrcDstIdOrder<SmallWEdge> {
+    bool operator()(SmallWEdge const& lhs, SmallWEdge const& rhs) const {
+        return std::make_tuple(lhs.get_src(), lhs.get_dst()) < std::make_tuple(rhs.get_src(), rhs.get_dst());
+    }
+};
+
 template <typename EdgeType>
 struct SrcDstWeightOrder {
     bool operator()(EdgeType const& lhs, EdgeType const& rhs) const {

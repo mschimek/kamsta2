@@ -75,7 +75,8 @@ inline bool use_small_edge_type(EdgeWidth edge_width, VId max_vertex_id) {
 
 /// @brief Records the edge width a run settled on, so measurements stay attributable.
 inline void report_edge_width(bool uses_small_edge_type) {
-    kamping::measurements::counter().add("edge_width_bits", uses_small_edge_type ? 32 : 64);
+    kamping::measurements::counter()
+        .add("edge_width_bits", uses_small_edge_type ? 32 : 64, {kamping::measurements::GlobalAggregationMode::max});
 }
 
 /// @brief Decides how the global edge ids of a run are derived.
@@ -93,10 +94,7 @@ inline EdgeIdEncoding select_edge_id_encoding(EdgeIdEncoding requested, bool use
 
 /// @brief Records the edge id encoding a run settled on, so measurements stay attributable.
 inline void report_edge_id_encoding(EdgeIdEncoding encoding) {
-    kamping::measurements::counter().add(
-        "packed_edge_ids",
-        encoding == EdgeIdEncoding::packed_endpoints ? 1 : 0
-    );
+    kamping::measurements::counter().add("packed_edge_ids", encoding == EdgeIdEncoding::packed_endpoints ? 1 : 0);
 }
 
 } // namespace kamsta

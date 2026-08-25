@@ -168,6 +168,55 @@ static_assert(
     "packed edge ids must never collide with GLOBAL_EDGEID_UNDEFINED"
 );
 
+/// @brief 12-byte counterpart of \ref WEdge for graphs whose vertex ids fit into 32 bits.
+struct SmallWEdge {
+    std::uint32_t src_;
+    std::uint32_t dst_;
+    Weight        weight_;
+
+    Weight get_weight() const {
+        return weight_;
+    }
+    void set_weight(Weight weight) {
+        weight_ = weight;
+    }
+    VId get_src() const {
+        return src_;
+    }
+    void set_src(VId src) {
+        KASSERT(src <= SMALL_VID_MAX, "source vertex id " << src << " does not fit into SmallWEdge");
+        src_ = static_cast<std::uint32_t>(src);
+    }
+    VId get_dst() const {
+        return dst_;
+    }
+    void set_dst(VId dst) {
+        KASSERT(dst <= SMALL_VID_MAX, "destination vertex id " << dst << " does not fit into SmallWEdge");
+        dst_ = static_cast<std::uint32_t>(dst);
+    }
+
+    SmallWEdge() noexcept = default;
+    SmallWEdge(VId src, VId dst, Weight weight) noexcept {
+        set_src(src);
+        set_dst(dst);
+        set_weight(weight);
+    }
+    explicit SmallWEdge(WEdge const& edge) noexcept : SmallWEdge(edge.get_src(), edge.get_dst(), edge.get_weight()) {}
+
+    explicit operator WEdge() const {
+        return WEdge{get_src(), get_dst(), get_weight()};
+    }
+
+    friend std::ostream& operator<<(std::ostream& out, SmallWEdge const& edge) {
+        return out << "(" << edge.get_src() << ", " << edge.get_dst() << ", " << edge.get_weight() << ")";
+    }
+};
+
+static_assert(sizeof(SmallWEdge) == 12);
+static_assert(alignof(SmallWEdge) == 4);
+static_assert(std::is_trivially_copyable_v<SmallWEdge>);
+static_assert(std::is_trivially_default_constructible_v<SmallWEdge>);
+
 /// @brief 20-byte counterpart of \ref WEdgeId for graphs whose vertex ids fit into 32 bits.
 ///
 /// The global edge id keeps its full 64-bit range but is stored as two 32-bit halves, so the
@@ -593,6 +642,7 @@ struct parallel {};
 } // namespace kamsta
 
 template <> struct fmt::formatter<kamsta::WEdge> : fmt::ostream_formatter {};
+template <> struct fmt::formatter<kamsta::SmallWEdge> : fmt::ostream_formatter {};
 template <> struct fmt::formatter<kamsta::WEdgeId> : fmt::ostream_formatter {};
 template <>
 struct fmt::formatter<kamsta::SmallWEdgeId> : fmt::ostream_formatter {};

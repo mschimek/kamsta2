@@ -47,19 +47,25 @@ default_init_vector<EdgeType> make_augmented_edges(Edges const& edges, EdgeIdEnc
 ///
 /// With packed endpoints every record already describes its edge. With positional ids each id has
 /// to be sent back to the rank owning that position in \param reference_edges.
-inline std::vector<WEdge> resolve_mst_edges(
-    MstEdges const&        mst_edges,
-    std::span<WEdge const> reference_edges,
-    mpi::CommCtxView       ctx,
-    AlltoallConfig const&  alltoall_config
+template <typename RefEdgeType>
+std::vector<WEdge> resolve_mst_edges(
+    MstEdges const&             mst_edges,
+    std::span<RefEdgeType const> reference_edges,
+    mpi::CommCtxView            ctx,
+    AlltoallConfig const&       alltoall_config
 ) {
     if (mst_edges.stores_edges()) {
         return mst_edges.edges_as_std_vector();
     }
-    return RedistributeMstEdges{ctx, alltoall_config}.execute(
-        reference_edges,
-        std::span<GlobalEdgeId const>{mst_edges.ids()}
-    );
+    auto resolved =
+        RedistributeMstEdges{ctx, alltoall_config}.execute(reference_edges, std::span<GlobalEdgeId const>{mst_edges.ids()});
+    if constexpr (std::is_same_v<RefEdgeType, WEdge>) {
+        return resolved;
+    } else {
+        std::vector<WEdge> widened(resolved.size());
+        parallel_for(0u, widened.size(), [&](std::size_t i) { widened[i] = static_cast<WEdge>(resolved[i]); });
+        return widened;
+    }
 }
 
 } // namespace kamsta
