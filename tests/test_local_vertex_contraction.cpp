@@ -95,12 +95,10 @@ TEST(LocalVertexContractionTest, unsplit_boundary_vertices_are_contracted) {
     auto const                    params   = gridless_parameters();
     auto const                    comm_ctx = make_comm_ctx(params, comm.mpi_communicator());
 
-    auto edges = make_augmented_edges<WEdgeId>(
-        triangle_chain(comm.rank_signed(), comm.size_signed()),
-        EdgeIdEncoding::positional
-    );
-    VertexRange const range{std::span<WEdgeId const>{edges}};
-    auto const        result = local_vertex_contraction(std::span<WEdgeId>{edges}, range, params, comm_ctx.view());
+    auto              edges = narrow_edges<WEdge>(triangle_chain(comm.rank_signed(), comm.size_signed()));
+    VertexRange const range{std::span<WEdge const>{edges}};
+    auto const        result =
+        local_vertex_contraction<WEdge, WEdgeId>(std::move(edges), range, params, comm_ctx.view());
 
     // both light edges are incident to a boundary vertex, and both are found locally
     EXPECT_EQ(result.mst_edges.size(), 2u);

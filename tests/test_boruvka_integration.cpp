@@ -59,8 +59,9 @@ using EdgeKey = std::array<std::uint64_t, 3>;
 /// @brief \param edge as (min endpoint, max endpoint, weight), so that its two directions compare
 /// equal.
 EdgeKey edge_key(kamsta::WEdge const& edge) {
-    auto const [u, v] = std::minmax(edge.get_src(), edge.get_dst());
-    return {u, v, edge.get_weight()};
+    auto const src = edge.get_src();
+    auto const dst = edge.get_dst();
+    return {std::min(src, dst), std::max(src, dst), edge.get_weight()};
 }
 
 /// @brief All of \param edges, on every rank, as sorted \ref edge_key s.
@@ -149,16 +150,13 @@ TEST_P(BoruvkaGraphTest, compactification_does_not_grow_the_id_space) {
     auto const max_vertex_after_reduction = [&](bool compactify) {
         auto params                                = compactifying_params(*this);
         params.local_reduction.compactify_vertices = compactify;
-        auto edges = kamsta::make_augmented_edges<kamsta::WEdgeId>(
-            generate_graph(std::get<0>(GetParam())),
-            kamsta::EdgeIdEncoding::positional
-        );
+        auto edges = kamsta::narrow_edges<kamsta::WEdge>(generate_graph(std::get<0>(GetParam())));
 
         kamsta::mpi::MultithreadComm comm;
         auto const                   comm_ctx = kamsta::make_comm_ctx(params, comm.mpi_communicator());
-        auto [remaining_edges, mst_edges] =
-            kamsta::preprocessing_inplace(params, std::span{edges}, comm_ctx.view());
-        return kamsta::global_max_vertex_id(remaining_edges, comm_ctx.view().comm());
+        auto const                   reduced =
+            kamsta::preprocessing<kamsta::WEdge, kamsta::WEdgeId>(params, std::move(edges), comm_ctx.view());
+        return kamsta::global_max_vertex_id(reduced.edges, comm_ctx.view().comm());
     };
     EXPECT_LE(max_vertex_after_reduction(true), max_vertex_after_reduction(false));
 }
@@ -239,12 +237,13 @@ TEST_P(BoruvkaGraphTest, packed_edge_ids_report_the_mst_edges_on_their_input_ran
 /// Zero means it was skipped for lack of locality, which leaves the test below vacuous.
 std::uint64_t locally_reduced_mst_edges(kamsta::AlgoParameters const& params, std::vector<kamsta::WEdge> const& input) {
     using namespace kamping;
-    auto edges = kamsta::make_augmented_edges<kamsta::WEdgeId>(input, kamsta::EdgeIdEncoding::positional);
+    auto edges = kamsta::narrow_edges<kamsta::WEdge>(input);
 
     kamsta::mpi::MultithreadComm comm;
     auto const                   comm_ctx = kamsta::make_comm_ctx(params, comm.mpi_communicator());
-    auto [remaining_edges, mst_edges]     = kamsta::preprocessing_inplace(params, std::span{edges}, comm_ctx.view());
-    return comm_world().allreduce_single(send_buf(mst_edges.size()), op(ops::plus<std::uint64_t>{}));
+    auto const                   reduced =
+        kamsta::preprocessing<kamsta::WEdge, kamsta::WEdgeId>(params, std::move(edges), comm_ctx.view());
+    return comm_world().allreduce_single(send_buf(reduced.mst_edges.size()), op(ops::plus<std::uint64_t>{}));
 }
 
 /// The local contraction renames the edges it keeps, so an edge id derived after it names a
@@ -252,16 +251,21 @@ std::uint64_t locally_reduced_mst_edges(kamsta::AlgoParameters const& params, st
 TEST_P(BoruvkaGraphTest, mst_edges_are_input_edges_and_form_a_forest) {
     using namespace kamping;
     struct Case {
-        MstAlgorithm            algorithm;
-        kamsta::EdgeIdEncoding  encoding;
-        bool                    compactify;
+        MstAlgorithm                algorithm;
+        kamsta::EdgeIdEncoding      encoding;
+        kamsta::LocalReductionLevel level;
+        bool                        compactify;
     };
-    // a full run per case is expensive, so these cover each option twice instead of crossing them
+    using enum kamsta::LocalReductionLevel;
+    // a full run per case is expensive, so these cover each option twice instead of crossing them.
+    // The two reduction levels differ in where the surviving edges become known: only
+    // reduce_edges_then_contract compacts them before the renaming
     auto const cases = std::array{
-        Case{kamsta::boruvka, kamsta::EdgeIdEncoding::positional, false},
-        Case{kamsta::boruvka, kamsta::EdgeIdEncoding::packed_endpoints, true},
-        Case{kamsta::filter_boruvka, kamsta::EdgeIdEncoding::positional, true},
-        Case{kamsta::filter_boruvka, kamsta::EdgeIdEncoding::packed_endpoints, false},
+        Case{kamsta::boruvka, kamsta::EdgeIdEncoding::positional, local_contraction, false},
+        Case{kamsta::boruvka, kamsta::EdgeIdEncoding::packed_endpoints, local_contraction, true},
+        Case{kamsta::filter_boruvka, kamsta::EdgeIdEncoding::positional, local_contraction, true},
+        Case{kamsta::filter_boruvka, kamsta::EdgeIdEncoding::packed_endpoints, reduce_edges_then_contract, false},
+        Case{kamsta::boruvka, kamsta::EdgeIdEncoding::positional, reduce_edges_then_contract, true},
     };
 
     auto const input           = generate_graph(std::get<0>(GetParam()));
@@ -273,9 +277,11 @@ TEST_P(BoruvkaGraphTest, mst_edges_are_input_edges_and_form_a_forest) {
 
     for (auto const& test_case: cases) {
         auto params                                = compactifying_params(*this);
+        params.local_reduction.level               = test_case.level;
         params.local_reduction.compactify_vertices = test_case.compactify;
         params.edge_id_encoding                    = test_case.encoding;
-        SCOPED_TRACE(::testing::Message() << "encoding=" << static_cast<int>(test_case.encoding)
+        SCOPED_TRACE(::testing::Message() << "encoding=" << static_cast<int>(test_case.encoding) << " level="
+                                          << static_cast<int>(test_case.level)
                                           << " compactify=" << test_case.compactify);
 
         auto const mst      = test_case.algorithm(params, std::vector<kamsta::WEdge>{input});

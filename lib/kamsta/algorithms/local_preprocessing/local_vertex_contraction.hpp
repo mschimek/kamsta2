@@ -147,48 +147,41 @@ default_init_vector<LocalWEdgeId> reduce_to_local_mst(
 }
 
 namespace internal {
-/// @brief Replaces \param edges by the ones that can still end up in the mst: those leaving the
-/// owned range, followed by \param reduced_edges back in the global id space and with their reverse
-/// edge. An edge inside the owned range that the local mst left out is the heaviest edge of a cycle,
-/// so no mst of the whole graph contains it either. Returns the prefix of \param edges holding them.
+/// @brief The edges of \param edges that can still end up in the mst: those leaving the owned range,
+/// followed by the ones \param reduced_edges survived with, each with its reverse edge. An edge
+/// inside the owned range that the local mst left out is the heaviest edge of a cycle, so no mst of
+/// the whole graph contains it either.
 ///
-/// \param reduced_edges are the ones the contraction ran on, so their endpoints are representatives
-/// already - which the renaming below maps to themselves. The ones it contracted are self loops by
-/// now and are left out here instead of being removed after the renaming.
+/// The contraction has renamed \param reduced_edges by now, so the survivors are read back out of
+/// \param edges, which still holds them under their original endpoints. The ones it contracted are
+/// self loops by now and are left out here instead of being removed after the renaming.
 template <typename EdgeType>
-std::span<EdgeType> keep_mst_candidates(
-    std::span<EdgeType>           edges,
+default_init_vector<EdgeType> keep_mst_candidates(
+    std::span<EdgeType const>     edges,
     std::span<EdgeType const>     non_relevant_edges,
-    std::span<LocalWEdgeId const> reduced_edges,
-    VertexRange                   vertex_range
+    std::span<LocalWEdgeId const> reduced_edges
 ) {
     auto const is_needed = parlay::delayed_tabulate(reduced_edges.size(), [&](std::size_t i) noexcept {
         return reduced_edges[i].get_src() != reduced_edges[i].get_dst();
     });
     auto const        surviving = parlay::pack_index<std::uint64_t>(is_needed);
     std::size_t const offset    = non_relevant_edges.size();
-    std::size_t const num_edges = offset + (2u * surviving.size());
-    KASSERT(num_edges <= edges.size());
-    // a reduced edge only knows its position in \param edges, which is overwritten below
-    default_init_vector<GlobalEdgeId> global_ids(surviving.size());
+
+    // a reduced edge still knows its position in \param edges, so the survivors are gathered from
+    // there rather than rebuilt - the reduction has renamed their endpoints by now
+    default_init_vector<EdgeType> candidates(offset + (2u * surviving.size()));
+    parallel_for(0u, offset, [&](std::size_t i) { candidates[i] = non_relevant_edges[i]; });
     parallel_for(0u, surviving.size(), [&](std::size_t i) {
-        global_ids[i] = edges[reduced_edges[surviving[i]].get_edge_id()].get_edge_id();
+        auto const index = reduced_edges[surviving[i]].get_edge_id();
+        KASSERT(index < edges.size());
+        auto const& original = edges[index];
+        auto        reversed = original;
+        reversed.set_src(original.get_dst());
+        reversed.set_dst(original.get_src());
+        candidates[offset + (2u * i)]      = original;
+        candidates[offset + (2u * i) + 1u] = reversed;
     });
-    parallel_for(0u, offset, [&](std::size_t i) { edges[i] = non_relevant_edges[i]; });
-    parallel_for(0u, surviving.size(), [&](std::size_t i) {
-        auto const& reduced = reduced_edges[surviving[i]];
-        auto const  src     = vertex_range.to_global_index(reduced.get_src());
-        auto const  dst     = vertex_range.to_global_index(reduced.get_dst());
-        EdgeType    edge;
-        edge.set_weight_and_edge_id(reduced.get_weight(), global_ids[i]);
-        edge.set_src(src);
-        edge.set_dst(dst);
-        edges[offset + (2u * i)] = edge;
-        edge.set_src(dst);
-        edge.set_dst(src);
-        edges[offset + (2u * i) + 1u] = edge;
-    });
-    return edges.first(num_edges);
+    return candidates;
 }
 
 template <typename EdgeType>
@@ -266,21 +259,21 @@ inline void shift_parent_array(std::span<std::atomic<VId>> parents, VertexRange 
 }
 } // namespace internal
 
-/// @brief Contracts the locally computable part of the MST. \param edges is renamed and compacted
-/// in place; the edges of the returned result are the prefix of \param edges holding the remaining
-/// ones, described by the vertex ranges of the result.
+/// @brief Contracts the locally computable part of the MST. \param edges is consumed: the surviving
+/// candidates become the reference edges of the result, and the edges of the result are those
+/// renamed and tagged with the index of the reference edge they came from.
 ///
 /// A boundary vertex is shared with a neighbouring rank after the contraction iff it was before: a
 /// shared vertex survives, and both ranks derive the same new name for it.
-template <typename EdgeType>
+template <typename RefEdgeType, typename EdgeType>
 auto local_vertex_contraction(
-    std::span<EdgeType>   edges,
-    VertexRange           vertex_range,
-    AlgoParameters const& algo_params,
-    mpi::CommCtxView      ctx
-) -> LocalContractionResult<EdgeType> {
+    default_init_vector<RefEdgeType>&& edges,
+    VertexRange                        vertex_range,
+    AlgoParameters const&              algo_params,
+    mpi::CommCtxView                   ctx
+) -> LocalContractionResult<RefEdgeType, EdgeType> {
     using namespace kamping::measurements;
-    auto vertex_locator = make_vertex_locator(std::span<EdgeType const>{edges});
+    auto vertex_locator = make_vertex_locator(std::span<RefEdgeType const>{edges});
     auto const agg_ops = {GlobalAggregationMode::sum, GlobalAggregationMode::max, GlobalAggregationMode::min};
 
     SPDLOG_LOGGER_DEBUG(spdlog::get("gather"), "edges: {}", edges);
@@ -294,8 +287,8 @@ auto local_vertex_contraction(
     bool const shares_max_vertex =
         vertex_range.size() > 0u && vertex_locator.get_max_pe(vertex_range.end() - 1u) != kamping::world_rank_signed();
     timer().synchronize_and_start("local_vertex_contraction_preprocessing");
-    EdgeView<EdgeType> edge_view(std::span<EdgeType const>{edges}, vertex_range, false);
-    auto               min_cut_weights = compute_min_cut_weights(edge_view, owned_range);
+    EdgeView<RefEdgeType> edge_view(std::span<RefEdgeType const>{edges}, vertex_range, false);
+    auto                  min_cut_weights = compute_min_cut_weights(edge_view, owned_range);
     timer().start("local_vertex_contraction_alternative_edges");
     // discarding the edges the local mst leaves out is only sound if it saw all of them, so this
     // policy takes every edge inside the owned range, not just the ones the cut weights allow
@@ -315,7 +308,7 @@ auto local_vertex_contraction(
             timer().start("local_vertex_contraction_edge_reduction");
             reduced_edges = reduce_to_local_mst(
                 std::span{relevant_edges},
-                std::span<EdgeType const>{edges},
+                std::span<RefEdgeType const>{edges},
                 vertex_range,
                 shifted_vertex_range,
                 algo_params.local_reduction.filter_basecase_degree_threshold
@@ -350,25 +343,32 @@ auto local_vertex_contraction(
     timer().stop_and_append();
     timer().start("local_reduction_write_mst_edges");
     internal::shift_parent_array(std::span{parents}, vertex_range);
-    auto mst_edges_ = internal::write_mst_edges(std::span{mst_edges_from_contraction}, edges);
+    auto mst_edges_ = internal::write_mst_edges(std::span{mst_edges_from_contraction}, std::span{edges});
     timer().stop_and_append();
 
+    // the surviving candidates, still with their original endpoints - the ids attached below name
+    // them, and the renaming that follows only touches the augmented copy
+    default_init_vector<RefEdgeType> reference_edges;
     if (reduce_edges) {
         timer().start("local_reduction_discard_non_mst_edges");
-        edges = internal::keep_mst_candidates(
-            edges,
-            std::span<EdgeType const>{non_relevant_edges},
-            std::span<LocalWEdgeId const>{reduced_edges},
-            vertex_range
+        reference_edges = internal::keep_mst_candidates(
+            std::span<RefEdgeType const>{edges},
+            std::span<RefEdgeType const>{non_relevant_edges},
+            std::span<LocalWEdgeId const>{reduced_edges}
         );
-        counter().append("num_edges_after_local_edge_reduction", static_cast<std::int64_t>(edges.size()), agg_ops);
+        dump(std::move(edges));
+        counter()
+            .append("num_edges_after_local_edge_reduction", static_cast<std::int64_t>(reference_edges.size()), agg_ops);
         timer().stop_and_append();
+    } else {
+        reference_edges = std::move(edges);
     }
+    auto augmented_edges = augment_with_local_ids<EdgeType>(reference_edges);
 
     timer().synchronize_and_start("exchange_vertex_names");
     constexpr bool compact_vertices = false;
 
-    DistributedGraph<EdgeType, compact_vertices> graph(
+    DistributedGraph<RefEdgeType, compact_vertices> graph(
         std::move(non_relevant_edges),
         vertex_range,
         std::move(vertex_locator)
@@ -390,33 +390,37 @@ auto local_vertex_contraction(
     timer().synchronize_and_start("rename");
     // parents is indexed relative to vertex_range, so the handler has to be built from it
     TrivialVertexStorage vertex_handler{vertex_range};
-    edge_processing::rename_edges(edges, vertex_handler, parents, remote_vertex_representatives);
-    edges = edge_processing::remove_self_loops_inplace(edges);
+    std::span<EdgeType>  kept{augmented_edges};
+    edge_processing::rename_edges(kept, vertex_handler, parents, remote_vertex_representatives);
+    kept = edge_processing::remove_self_loops_inplace(kept);
     timer().stop_and_append();
 
     counter()
-        .append("num_edges_after_local_mst_before_deduplication", static_cast<std::int64_t>(edges.size()), agg_ops);
+        .append("num_edges_after_local_mst_before_deduplication", static_cast<std::int64_t>(kept.size()), agg_ops);
 
     timer().synchronize_and_start("duplicate_removal");
     if (algo_params.local_reduction.duplicate_removal == DuplicateRemovalMode::sampling) {
         timer().start("prefilter_parallel_edges");
         edge_processing::prefilter_parallel_edges_mutating(
-            edges,
+            kept,
             vertex_range,
             algo_params.local_reduction.duplicate_removal_target_set_size
         );
-        counter().append("num_edges_after_prefiltering", static_cast<std::int64_t>(edges.size()), agg_ops);
+        counter().append("num_edges_after_prefiltering", static_cast<std::int64_t>(kept.size()), agg_ops);
         timer().stop_and_append();
     }
     timer().start("sorting_graph_edges");
-    ips4o::parallel::sort(edges.begin(), edges.end(), SrcDstWeightOrder<EdgeType>{});
+    ips4o::parallel::sort(kept.begin(), kept.end(), SrcDstWeightOrder<EdgeType>{});
     timer().stop_and_append();
     timer().synchronize_and_start("remove_duplicates");
-    edges = DuplicateRemoval::execute_inplace(edges, ctx.comm());
+    kept = DuplicateRemoval::execute_inplace(kept, ctx.comm());
     timer().stop_and_append();
+    augmented_edges.resize(kept.size());
+    compact_reference_edges(augmented_edges, reference_edges);
     timer().stop_and_append();
-    return LocalContractionResult<EdgeType>{
-        edges,
+    return LocalContractionResult<RefEdgeType, EdgeType>{
+        std::move(augmented_edges),
+        std::move(reference_edges),
         std::move(mst_edges_),
         contracted_vertex_range,
         owned_vertices(contracted_vertex_range, shares_min_vertex, shares_max_vertex)
