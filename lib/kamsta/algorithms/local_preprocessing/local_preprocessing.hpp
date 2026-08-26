@@ -31,17 +31,27 @@ LocalContractionResult<EdgeType> local_vertex_contraction(
     mpi::CommCtxView      ctx
 );
 
-// explicit instantiations elsewhere
+// explicit instantiations elsewhere. Only for the augmented edge types: the preprocessing renames
+// the edges it keeps, so they have to carry an id naming the original edge
 extern template void discard_local_non_mst_edges(
-    std::span<WEdge>&, VertexRange vertex_range, VertexRange owned_vertex_range, bool sort_output
+    std::span<WEdgeId>&, VertexRange vertex_range, VertexRange owned_vertex_range, bool sort_output
+);
+extern template void discard_local_non_mst_edges(
+    std::span<SmallWEdgeId>&, VertexRange vertex_range, VertexRange owned_vertex_range, bool sort_output
 );
 // std::span<EdgeType>& edges, VertexRange vertex_range, VertexRange owned_vertex_range, bool sort_output
 
-extern template LocalContractionResult<WEdge> local_vertex_contraction(
-    std::span<WEdge>      edges,
+extern template LocalContractionResult<WEdgeId> local_vertex_contraction(
+    std::span<WEdgeId>    edges,
     VertexRange           vertex_range,
     AlgoParameters const& algo_params,
     mpi::CommCtxView      ctx
+);
+extern template LocalContractionResult<SmallWEdgeId> local_vertex_contraction(
+    std::span<SmallWEdgeId> edges,
+    VertexRange             vertex_range,
+    AlgoParameters const&   algo_params,
+    mpi::CommCtxView        ctx
 );
 
 } // namespace kamsta

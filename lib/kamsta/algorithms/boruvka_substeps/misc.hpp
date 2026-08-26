@@ -10,6 +10,8 @@
 
 #include "kamsta/algorithms/boruvka_substeps/component_root_computation.hpp"
 #include "kamsta/algorithms/parameters.hpp"
+#include "kamsta/datastructures/vertex_locator.hpp"
+#include "kamsta/datastructures/vertex_range.hpp"
 #include "kamsta/utils/mpi/comm_ctx.hpp"
 #include "kamsta/utils/mst_edges.hpp"
 
@@ -193,6 +195,36 @@ std::vector<WEdgeType> RedistributeMstEdges::execute(
     // send information about MST edge to rank originally owning the edge
     auto const recv_mst_edge_ids = exchange_global_ids(max_id, mst_edge_global_ids);
     return write_mst_edges(min_id, reference_edges, recv_mst_edge_ids);
+}
+
+/// @brief Sends every mst edge back to the rank whose \param input_range held its source.
+///
+/// The packed-id counterpart of \ref RedistributeMstEdges: the records already describe their edge,
+/// so nothing has to be looked up. The input is not sorted, only block-distributed by source vertex,
+/// which is what \ref VertexLocator needs.
+inline std::vector<WEdge> redistribute_packed_mst_edges(
+    std::span<WEdge const> mst_edges,
+    VertexRange            input_range,
+    mpi::CommCtxView       ctx,
+    AlltoallConfig const&  alltoall_config
+) {
+    Edge const max_input_edge = input_range.size() == 0u ? Edge{VID_UNDEFINED, VID_UNDEFINED}
+                                                        : Edge{input_range.end() - 1u, VID_MAX};
+    VertexLocator const input_locator{max_input_edge, kamping::comm_world()};
+
+    auto generate = [&](std::size_t index) {
+        return mst_edges[index];
+    };
+    auto get_destination = [&](std::size_t index) {
+        auto const& edge = mst_edges[index];
+        auto const  rank = input_locator.get_pe(edge.get_src(), edge.get_dst());
+        KASSERT(rank != mpi::NO_TARGET_RANK, "no input rank holds the source of mst edge " << edge);
+        return rank;
+    };
+    auto [s_buffer, s_counts, s_displs] =
+        kamsta::mpi::prepare_send_buf(mst_edges.size(), generate, get_destination, ctx.num_threads(), ctx.comm());
+    auto const recv = dispatch_alltoallv(alltoall_config, ctx, s_buffer, s_counts, s_displs);
+    return std::vector<WEdge>(recv.begin(), recv.end());
 }
 
 } // namespace kamsta

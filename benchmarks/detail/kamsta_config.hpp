@@ -56,7 +56,6 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_ONLY_SERIALIZE(
     vertex_compaction_level,
     enable_multilevel_sorting,
     twolevel_sorting_threshold,
-    redistribute_input,
     unsplit_neighborhoods,
     filter_parameters,
     edge_width,

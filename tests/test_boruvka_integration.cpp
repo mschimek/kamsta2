@@ -1,15 +1,22 @@
+#include <algorithm>
+#include <array>
+
 #include <gtest/gtest.h>
 #include <kagen/context.h>
+#include <kamping/collectives/allgather.hpp>
 #include <kamping/collectives/allreduce.hpp>
 #include <kamping/communicator.hpp>
 #include <mpi.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
 
+#include "kamsta/algorithms/augmented_edges.hpp"
 #include "kamsta/algorithms/base_mst_algorithms.hpp"
 #include "kamsta/algorithms/edge_width.hpp"
 #include "kamsta/algorithms/local_preprocessing/dispatcher.hpp"
 #include "kamsta/algorithms/mst_algorithms.hpp"
 #include "kamsta/algorithms/parameters.hpp"
+#include "kamsta/datastructures/union_find.hpp"
+#include "kamsta/datastructures/vertex_range.hpp"
 #include "kamsta/definitions.hpp"
 #include "kamsta/utils/utils.hpp"
 
@@ -45,6 +52,33 @@ std::uint64_t total_mst_weight(std::vector<kamsta::WEdge> const& mst_edges) {
     using namespace kamping;
     auto local_weight = kamsta::accumulate_edge_weights(mst_edges);
     return comm_world().allreduce_single(send_buf(local_weight), op(ops::plus<std::uint64_t>{}));
+}
+
+using EdgeKey = std::array<std::uint64_t, 3>;
+
+/// @brief \param edge as (min endpoint, max endpoint, weight), so that its two directions compare
+/// equal.
+EdgeKey edge_key(kamsta::WEdge const& edge) {
+    auto const [u, v] = std::minmax(edge.get_src(), edge.get_dst());
+    return {u, v, edge.get_weight()};
+}
+
+/// @brief All of \param edges, on every rank, as sorted \ref edge_key s.
+std::vector<EdgeKey> gather_edge_keys(std::vector<kamsta::WEdge> const& edges) {
+    using namespace kamping;
+    std::vector<std::uint64_t> flat;
+    flat.reserve(3u * edges.size());
+    for (auto const& edge: edges) {
+        auto const key = edge_key(edge);
+        flat.insert(flat.end(), key.begin(), key.end());
+    }
+    auto const           all = comm_world().allgatherv(send_buf(flat));
+    std::vector<EdgeKey> keys(all.size() / 3u);
+    for (std::size_t i = 0; i < keys.size(); ++i) {
+        keys[i] = {all[3u * i], all[(3u * i) + 1u], all[(3u * i) + 2u]};
+    }
+    std::ranges::sort(keys);
+    return keys;
 }
 
 /// Both widths are forced explicitly: the test graphs are small enough that `EdgeWidth::adaptive`
@@ -115,7 +149,10 @@ TEST_P(BoruvkaGraphTest, compactification_does_not_grow_the_id_space) {
     auto const max_vertex_after_reduction = [&](bool compactify) {
         auto params                                = compactifying_params(*this);
         params.local_reduction.compactify_vertices = compactify;
-        auto edges                                 = generate_graph(std::get<0>(GetParam()));
+        auto edges = kamsta::make_augmented_edges<kamsta::WEdgeId>(
+            generate_graph(std::get<0>(GetParam())),
+            kamsta::EdgeIdEncoding::positional
+        );
 
         kamsta::mpi::MultithreadComm comm;
         auto const                   comm_ctx = kamsta::make_comm_ctx(params, comm.mpi_communicator());
@@ -169,6 +206,93 @@ TEST_P(BoruvkaGraphTest, unsplit_neighborhoods) {
     auto params                  = make_params(kamsta::LocalReductionLevel::local_contraction);
     params.unsplit_neighborhoods = true;
     run_and_compare(params);
+}
+
+/// Packed edge ids drop the exchange that puts an mst edge back onto the rank that held it, so the
+/// redistribution has to reproduce that placement on its own.
+TEST_P(BoruvkaGraphTest, packed_edge_ids_report_the_mst_edges_on_their_input_rank) {
+    if (std::get<1>(GetParam()) != kamsta::EdgeWidth::bits32) {
+        GTEST_SKIP() << "packed edge ids need vertex ids that fit into 32 bit";
+    }
+    for (auto algorithm: {MstAlgorithm{kamsta::boruvka}, MstAlgorithm{kamsta::filter_boruvka}}) {
+        auto params             = make_params(kamsta::LocalReductionLevel::none);
+        params.edge_id_encoding = kamsta::EdgeIdEncoding::packed_endpoints;
+
+        auto                      edges      = generate_graph(std::get<0>(GetParam()));
+        auto const                edges_copy = edges;
+        kamsta::VertexRange const input_range{std::span<kamsta::WEdge const>{edges}};
+
+        auto const mst = algorithm(params, std::move(edges));
+        for (auto const& edge: mst) {
+            EXPECT_TRUE(input_range.is_contained(edge.get_src()))
+                << "mst edge " << edge << " is reported by a rank that covers " << input_range;
+        }
+        EXPECT_EQ(
+            total_mst_weight(mst),
+            total_mst_weight(kamsta::gather_mst(std::span<kamsta::WEdge const>{edges_copy}))
+        );
+    }
+}
+
+/// @brief The number of mst edges the local reduction finds with \param params, over all ranks.
+///
+/// Zero means it was skipped for lack of locality, which leaves the test below vacuous.
+std::uint64_t locally_reduced_mst_edges(kamsta::AlgoParameters const& params, std::vector<kamsta::WEdge> const& input) {
+    using namespace kamping;
+    auto edges = kamsta::make_augmented_edges<kamsta::WEdgeId>(input, kamsta::EdgeIdEncoding::positional);
+
+    kamsta::mpi::MultithreadComm comm;
+    auto const                   comm_ctx = kamsta::make_comm_ctx(params, comm.mpi_communicator());
+    auto [remaining_edges, mst_edges]     = kamsta::preprocessing_inplace(params, std::span{edges}, comm_ctx.view());
+    return comm_world().allreduce_single(send_buf(mst_edges.size()), op(ops::plus<std::uint64_t>{}));
+}
+
+/// The local contraction renames the edges it keeps, so an edge id derived after it names a
+/// contracted edge. The reported mst edges have to be input edges, and they have to form a forest.
+TEST_P(BoruvkaGraphTest, mst_edges_are_input_edges_and_form_a_forest) {
+    using namespace kamping;
+    struct Case {
+        MstAlgorithm            algorithm;
+        kamsta::EdgeIdEncoding  encoding;
+        bool                    compactify;
+    };
+    // a full run per case is expensive, so these cover each option twice instead of crossing them
+    auto const cases = std::array{
+        Case{kamsta::boruvka, kamsta::EdgeIdEncoding::positional, false},
+        Case{kamsta::boruvka, kamsta::EdgeIdEncoding::packed_endpoints, true},
+        Case{kamsta::filter_boruvka, kamsta::EdgeIdEncoding::positional, true},
+        Case{kamsta::filter_boruvka, kamsta::EdgeIdEncoding::packed_endpoints, false},
+    };
+
+    auto const input           = generate_graph(std::get<0>(GetParam()));
+    auto const input_keys      = gather_edge_keys(input);
+    auto const expected_weight = total_mst_weight(kamsta::gather_mst(std::span<kamsta::WEdge const>{input}));
+    auto const num_vertices    = kamsta::global_max_vertex_id(input, comm_world()) + 1u;
+
+    ASSERT_GT(locally_reduced_mst_edges(compactifying_params(*this), input), 0u);
+
+    for (auto const& test_case: cases) {
+        auto params                                = compactifying_params(*this);
+        params.local_reduction.compactify_vertices = test_case.compactify;
+        params.edge_id_encoding                    = test_case.encoding;
+        SCOPED_TRACE(::testing::Message() << "encoding=" << static_cast<int>(test_case.encoding)
+                                          << " compactify=" << test_case.compactify);
+
+        auto const mst      = test_case.algorithm(params, std::vector<kamsta::WEdge>{input});
+        auto const mst_keys = gather_edge_keys(mst);
+        EXPECT_EQ(total_mst_weight(mst), expected_weight);
+
+        for (auto const& key: mst_keys) {
+            EXPECT_TRUE(std::ranges::binary_search(input_keys, key))
+                << "(" << key[0] << ", " << key[1] << ", " << key[2] << ") is not an input edge";
+        }
+        kamsta::UnionFind union_find{num_vertices};
+        for (auto const& key: mst_keys) {
+            EXPECT_NE(union_find.find(key[0]), union_find.find(key[1]))
+                << "(" << key[0] << ", " << key[1] << ") closes a cycle";
+            union_find.unite(key[0], key[1]);
+        }
+    }
 }
 
 TEST_P(BoruvkaGraphTest, filter_boruvka) {

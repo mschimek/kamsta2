@@ -94,10 +94,9 @@ public:
         return size() == 0u;
     }
 
-    /// @brief The stored edges, in the container the result is reported in. Only non-empty for
-    /// \c EdgeIdEncoding::packed_endpoints.
-    std::vector<WEdge> edges_as_std_vector() const {
-        return std::vector<WEdge>(edges_.begin(), edges_.end());
+    /// @brief The stored edges. Only non-empty for \c EdgeIdEncoding::packed_endpoints.
+    default_init_vector<WEdge> const& edges() const {
+        return edges_;
     }
 
     /// @brief The stored ids. Only non-empty for \c EdgeIdEncoding::positional.

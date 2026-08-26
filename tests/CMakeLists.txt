@@ -3,8 +3,10 @@ include(KaTestrophe)
 include(KampingTestHelper)
 include(GoogleTest)
 
+# `check` runs the entries in parallel while each already occupies up to 8 ranks, so they take
+# several times longer there than standalone (~80 s against ~25 s for the boruvka integration tests)
 set(KAMSTA_TEST_TIMEOUT
-    "30"
+    "180"
     CACHE STRING "Test timeout in seconds"
 )
 message(STATUS "Test timeout set to ${KAMSTA_TEST_TIMEOUT} seconds.")

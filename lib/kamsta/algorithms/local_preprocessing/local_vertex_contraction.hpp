@@ -169,13 +169,18 @@ std::span<EdgeType> keep_mst_candidates(
     std::size_t const offset    = non_relevant_edges.size();
     std::size_t const num_edges = offset + (2u * surviving.size());
     KASSERT(num_edges <= edges.size());
+    // a reduced edge only knows its position in \param edges, which is overwritten below
+    default_init_vector<GlobalEdgeId> global_ids(surviving.size());
+    parallel_for(0u, surviving.size(), [&](std::size_t i) {
+        global_ids[i] = edges[reduced_edges[surviving[i]].get_edge_id()].get_edge_id();
+    });
     parallel_for(0u, offset, [&](std::size_t i) { edges[i] = non_relevant_edges[i]; });
     parallel_for(0u, surviving.size(), [&](std::size_t i) {
         auto const& reduced = reduced_edges[surviving[i]];
         auto const  src     = vertex_range.to_global_index(reduced.get_src());
         auto const  dst     = vertex_range.to_global_index(reduced.get_dst());
         EdgeType    edge;
-        edge.set_weight(reduced.get_weight());
+        edge.set_weight_and_edge_id(reduced.get_weight(), global_ids[i]);
         edge.set_src(src);
         edge.set_dst(dst);
         edges[offset + (2u * i)] = edge;

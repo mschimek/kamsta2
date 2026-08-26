@@ -12,6 +12,8 @@ std::vector<WEdge> run_dense_boruvka_allreduce(AlgoParameters const &algo_params
                                                mpi::CommCtxView ctx) {
   using namespace kamping::params;
   auto augmented_edges = make_augmented_edges<EdgeType>(edges, encoding);
+  // taken before the edges are dropped
+  auto const input_range = input_vertex_range(edges, encoding);
   if (encoding == EdgeIdEncoding::packed_endpoints) {
     dump(std::move(edges));
   }
@@ -23,8 +25,8 @@ std::vector<WEdge> run_dense_boruvka_allreduce(AlgoParameters const &algo_params
       send_buf(max_vertex + 1ull), op(kamping::ops::max<>{}));
   MstEdges mst_edges{encoding};
   dense_boruvka_allreduce(n, std::span{augmented_edges}, mst_edges);
-  return resolve_mst_edges(mst_edges, std::span<WEdge const>{edges}, ctx,
-                           algo_params.alltoall_config);
+  return resolve_mst_edges(mst_edges, std::span<WEdge const>{edges}, input_range,
+                           ctx, algo_params.alltoall_config);
 }
 } // namespace
 
