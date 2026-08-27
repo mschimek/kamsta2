@@ -19,17 +19,10 @@ set(SPDLOG_ACTIVE_LEVEL
 
 include(cmake/dependencies.cmake)
 
-add_library(base_target INTERFACE)
-target_link_libraries(base_target INTERFACE tlx)
-target_link_libraries(base_target INTERFACE KaGen::KaGen kamping::kamping kamping::v2
-                                            kassert::kassert kadis parlay)
-target_include_directories(base_target
-                           INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-
 if(KAMSTA_WARNINGS)
   message(STATUS "Applying custom warnings: ${KAMSTA_WARNINGS}")
+  # Turns a space-separated value into a list; lib/ and benchmarks/ inherit it.
   separate_arguments(KAMSTA_WARNINGS)
-  target_compile_options(base_target INTERFACE ${KAMSTA_WARNINGS})
 endif()
 
 set(MPI_DETERMINE_LIBRARY_VERSION TRUE)
@@ -49,12 +42,7 @@ target_include_directories(
   INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/extern/growt/growt>
 )
 
-target_link_libraries(base_target INTERFACE growt)
-target_link_libraries(base_target INTERFACE ips4o)
-
 if(SPDLOG_ACTIVE_LEVEL)
-  target_compile_definitions(
-    base_target INTERFACE SPDLOG_ACTIVE_LEVEL=${SPDLOG_ACTIVE_LEVEL})
   message(STATUS "SPDLOG_ACTIVE_LEVEL set to ${SPDLOG_ACTIVE_LEVEL}")
 else()
   message(
@@ -62,20 +50,8 @@ else()
       "SPDLOG_ACTIVE_LEVEL is empty; SPDLOG_ACTIVE_LEVEL will not be defined")
 endif()
 
-# option(USE_ADDRESS_SANITIZER "Compile with Thread Sanitizer enabled" OFF)
-# if(USE_ADDRESS_SANITIZER) message("USE_ADDRESS_SANITIZER: "
-# ${USE_ADDRESS_SANITIZER}) target_compile_options(base_target INTERFACE
-# -fsanitize=address -g -fno-omit-frame-pointer) target_link_options(base_target
-# INTERFACE -fsanitize=address) endif()
-
 add_subdirectory(lib)
 
-# cmake/presets/mst-benchmark-support-flags.json is a verbatim copy of the support library's own
-# flags preset. It has to be a copy: CMakePresets "include" is resolved before configure, so it
-# cannot point into the not-yet-fetched source tree. Warn when the copy goes stale.
-#
-# Only relevant standalone. As a subproject the enclosing project owns the presets, and its own copy
-# is the one that has to stay in sync.
 if(PROJECT_IS_TOP_LEVEL)
   FetchContent_GetProperties(mst_benchmark_support SOURCE_DIR _mst_bs_src)
   execute_process(

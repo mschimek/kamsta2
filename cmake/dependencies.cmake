@@ -120,8 +120,8 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(kadis)
 
 # Unconditional, although only the benchmarks use the harness itself: KaGen comes with it, and both
-# base_target below and tests/ link KaGen::KaGen regardless of the benchmark options. The declare is
-# first-wins, so an enclosing project's pin takes precedence over this one.
+# tests/ links KaGen::KaGen regardless of the benchmark options. The declare is first-wins, so an
+# enclosing project's pin takes precedence over this one.
 FetchContent_Declare(
   mst_benchmark_support
   GIT_REPOSITORY https://github.com/mschimek/mst_benchmark_support.git
