@@ -143,7 +143,7 @@ FetchContent_MakeAvailable(kadis)
 FetchContent_Declare(
   mst_benchmark_support
   GIT_REPOSITORY https://github.com/mschimek/mst_benchmark_support.git
-  GIT_TAG 28f079a0)
+  GIT_TAG 7d2421c583c)
 FetchContent_MakeAvailable(mst_benchmark_support)
 
 message(STATUS "CMAKE_CXX_FLAGS after configuring deps:  ${CMAKE_CXX_FLAGS}")
