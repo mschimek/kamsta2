@@ -8,6 +8,9 @@
 #include <mst_benchmark/parsing.hpp>
 #include <mst_benchmark/run_experiments.hpp>
 
+#include <kamping/environment.hpp>
+#include <kamping/thread_levels.hpp>
+
 #if defined(__GNUC__) || defined(__clang__)
     #pragma GCC diagnostic push
     #pragma GCC diagnostic ignored "-Wsign-conversion"
@@ -24,8 +27,12 @@ int main(int argc, char** argv) {
     using Algo                          = mst_algo::Kamsta;
     auto const entry_memory_consumption = get_max_memory_mb();
 
-    kamping::Environment env;
+    kamping::Environment<kamping::InitMPIMode::NoInitFinalize> env;
+    auto const provided_thread_level = env.init(argc, argv, kamping::ThreadLevel::funneled);
     kamping::logging::setup_logging();
+    if (provided_thread_level < kamping::ThreadLevel::funneled) {
+        spdlog::warn("MPI provides thread level {} < MPI_THREAD_FUNNELED", static_cast<int>(provided_thread_level));
+    }
 
     CLI::App      app{"MST Benchmark"};
     Parameters    params;
@@ -35,7 +42,9 @@ int main(int argc, char** argv) {
     try {
         app.parse(argc, argv);
     } catch (CLI::ParseError const& e) {
-        return app.exit(e);
+        auto const exit_code = app.exit(e);
+        env.finalize();
+        return exit_code;
     }
     finalize(params);
     Algo::setup(argc, argv, params, options);
@@ -47,4 +56,5 @@ int main(int argc, char** argv) {
     run_experiments<Algo::Edge>(params, Algo::factory(options), Algo::verifier());
 
     Algo::teardown();
+    env.finalize();
 }
