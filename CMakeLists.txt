@@ -174,14 +174,14 @@ find_package(TBB REQUIRED)
 find_package(OpenMP REQUIRED)
 find_package(Threads REQUIRED)
 
-add_subdirectory(external2/growt/growt EXCLUDE_FROM_ALL)
+add_subdirectory(extern/growt/growt EXCLUDE_FROM_ALL)
 add_library(growt INTERFACE)
 target_include_directories(
   growt SYSTEM
-  INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/external2/growt>)
+  INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/extern/growt>)
 target_include_directories(
   growt SYSTEM
-  INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/external2/growt/growt>
+  INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/extern/growt/growt>
 )
 
 target_compile_definitions(kadis PRIVATE RQUICK_WITHOUT_OPENMP)
